@@ -1,4 +1,4 @@
-import {MoodSelector} from "./MoodSelector";
+import { MoodSelector } from "./MoodSelector";
 import { t as tr } from "../i18n";
 import { useEffect, useState } from "react";
 import { stage, lapTime, cars, type Replay } from "@gravelday/shared";
@@ -124,7 +124,7 @@ export function ReplayControls() {
           {tr("Exit")}
         </button>
       </div>
-      <MoodSelector compact/>
+      <MoodSelector compact />
       <div className="replay-bar">
         <Timeline />
         <div className="row">

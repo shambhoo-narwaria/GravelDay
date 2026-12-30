@@ -38,7 +38,11 @@ class Remote {
     car.wheelSpin = (a.progress * this.g.track.length) / 0.34;
     this.model.root.visible = this.badge.visible = true;
     this.model.sync(car);
-    this.model.applyLights(this.g.mood.state.beams,this.g.mood.state.lamps,this.g.settings.graphics);
+    this.model.applyLights(
+      this.g.mood.state.beams,
+      this.g.mood.state.lamps,
+      this.g.settings.graphics,
+    );
     this.badge.position.copy(this.model.root.position);
     this.badge.position.y += 2.45;
     this.badge.quaternion.copy(this.g.renderer.camera.quaternion);
@@ -54,8 +58,8 @@ export class RemoteCars {
   }
   dispose() {
     this.cars.forEach((c) => {
-      if(c.model.root.parent) dispose(c.model.root);
-      if(c.badge.parent) dispose(c.badge);
+      if (c.model.root.parent) dispose(c.model.root);
+      if (c.badge.parent) dispose(c.badge);
     });
   }
 }

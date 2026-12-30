@@ -1,7 +1,9 @@
-import {MoodSelector} from "./MoodSelector";
+import "./roam.css";
+import { MoodSelector } from "./MoodSelector";
 import { t as tr } from "../i18n";
 import {
   CircleHelp,
+  Compass,
   Settings,
   UserRound,
   Flag,
@@ -15,7 +17,6 @@ import {
   Timer,
   MapPin,
   CalendarDays,
-  Compass,
 } from "lucide-react";
 import { lapTime } from "@gravelday/shared";
 import { game, modal, ui } from "../store";
@@ -121,17 +122,17 @@ export function Landing() {
         <button className="go" onClick={() => game.start()}>
           {tr("DO A LAP")} <ArrowRight strokeWidth={3.6} />
         </button>
-        <button
-          className="go"
-          onClick={() => void game.freeRoam()}
-          disabled={game.freeLoading}
-        >
-          <Compass /> {game.freeLoading ? "Loading Free Roam…" : "Free Roam"}
-          <span>Unlimited · Bengaluru</span>
-        </button>
-        {game.freeError && <div className="toast">{game.freeError}</div>}
-        <PaceButton />
-        <MoodSelector compact/>
+        <div className="cruise-links">
+          <button
+            className="pace-link roam-link"
+            onClick={() => modal("Free Roam")}
+          >
+            <Compass size={19} />
+            Free Roam
+          </button>
+          <PaceButton />
+        </div>
+        <MoodSelector compact />
       </div>
       <div className="bottom">
         <nav className="dock">

@@ -5,7 +5,7 @@
   "scripts": {
     "map:fetch:city": "tsx scripts/free-roam/fetch-city.ts",
     "dev": "pnpm --parallel --filter @gravelday/server --filter @gravelday/web run dev",
-    "typecheck": "pnpm -r run typecheck",
+    "typecheck": "pnpm -r run typecheck && tsc -p scripts/free-roam",
     "test": "pnpm -r run test",
     "build": "pnpm -r run build",
     "smoke": "node tests/smoke.mjs",

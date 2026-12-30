@@ -9,6 +9,7 @@ const bengaluruModels = existsSync(bengaluruModelsDirectory)
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   define: {
+    __PLAYER_CAR__:JSON.stringify(existsSync("public/models/cars/player-car.glb")),
     __BENGALURU_MODELS__: JSON.stringify(bengaluruModels),
   },
   server: {

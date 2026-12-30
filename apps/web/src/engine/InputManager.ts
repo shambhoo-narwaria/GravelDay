@@ -1,4 +1,4 @@
-import { moods,type Headlights } from "./moodPresets";
+import { moods, type Headlights } from "./moodPresets";
 import { clamp, type Input } from "@gravelday/shared";
 import { TiltInput, TouchInput, type Steering } from "./TouchInput";
 
@@ -13,8 +13,8 @@ const lowEnd =
       4);
 
 export const defaults = {
-  mood:moods[0] as (typeof moods)[number],
-  headlights:"Auto" as Headlights,
+  mood: moods[0] as (typeof moods)[number],
+  headlights: "Auto" as Headlights,
   graphics: (lowEnd ? "Low" : "High") as import("./Renderer").Graphics,
   fps: lowEnd ? 30 : 60,
   camera: 0,
@@ -41,8 +41,9 @@ export type Settings = typeof defaults;
 export function loadSettings(): Settings {
   const saved = JSON.parse(localStorage.getItem("gd.settings") || "{}");
   const { tilt, ...values } = saved;
-  if(!moods.includes(values.mood))delete values.mood;
-  if(!["Auto","On","Off"].includes(values.headlights))delete values.headlights;
+  if (!moods.includes(values.mood)) delete values.mood;
+  if (!["Auto", "On", "Off"].includes(values.headlights))
+    delete values.headlights;
   return { ...defaults, steering: tilt ? "tilt" : "split", ...values };
 }
 

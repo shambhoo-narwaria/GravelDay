@@ -1,5 +1,8 @@
 import * as T from "three";
 import type { MoodState } from "./moodPresets";
+import {Cinema,Rain,Reflections} from "./Atmosphere";
+import {LampPool} from "./StreetLighting";
+import {releaseSurfaces,setTextureLimit} from "./textures/pbrTextures";
 export const palettes = [
   [
     "#63558b",
@@ -68,10 +71,19 @@ export class Renderer {
   camera = new T.PerspectiveCamera(56, 1, 0.045, 1800);
   world = new T.Scene();
   sun = new T.DirectionalLight(0xffd6ad, 2.35);
-  sky: T.Mesh<T.SphereGeometry,T.ShaderMaterial>;
+  sky: T.Mesh<T.SphereGeometry, T.ShaderMaterial>;
   private hemisphere = new T.HemisphereLight();
   private fog = new T.FogExp2(0x513362);
   detail = 1;
+  private graphics:Graphics="Potato";
+  private reflections?:Reflections;
+  private cinema?:Cinema;
+  private rain=new Rain();
+  private pool=new LampPool(this.world);
+  private lampPower=0;
+  private lightDirection=new T.Vector3();
+  private shadowRight=new T.Vector3();
+  private shadowUp=new T.Vector3();
   constructor(
     canvas: HTMLCanvasElement,
     public biome: number,
@@ -83,22 +95,17 @@ export class Renderer {
       alpha: false,
       powerPreference: "high-performance",
     }));
+    gl.outputColorSpace=T.SRGBColorSpace;
+    gl.toneMapping=T.ACESFilmicToneMapping;
+    setTextureLimit(gl);
     gl.shadowMap.type = T.PCFSoftShadowMap;
-    this.world.fog=this.fog;
-    this.world.add(this.hemisphere,this.sun,this.sun.target);
+    this.world.fog = this.fog;
+    this.world.add(this.hemisphere, this.sun, this.sun.target);
     this.sun.castShadow = true;
-    const size = mobile ? 512 : 1024;
-    this.sun.shadow.mapSize.set(size, size);
-    Object.assign(this.sun.shadow.camera, {
-      left: -23,
-      right: 23,
-      top: 23,
-      bottom: -23,
-      near: 1,
-      far: 130,
-    });
-    this.sun.shadow.normalBias = 0.035;
-    this.sun.shadow.bias = -0.0003;
+    Object.assign(this.sun.shadow.camera,{left:-28,right:28,top:28,bottom:-28,near:1,far:155});
+    this.sun.shadow.camera.updateProjectionMatrix();
+    this.sun.shadow.normalBias=.03;
+    this.sun.shadow.bias=-.0005;
     this.sky = new T.Mesh(
       new T.SphereGeometry(1350, 40, 24),
       new T.ShaderMaterial({
@@ -107,7 +114,8 @@ export class Renderer {
         uniforms: {
           topColor: { value: new T.Color() },
           lowColor: { value: new T.Color() },
-          stars: {value:0}, dawn: {value:0},
+          stars: { value: 0 },
+          dawn: { value: 0 },
           sunDir: { value: new T.Vector3(0.48, 0.23, -1).normalize() },
         },
         vertexShader:
@@ -131,26 +139,36 @@ export class Renderer {
    float spark=1.-smoothstep(.025,.17,length(fract(sky)-.5));
    col+=stars*vec3(1.,.91,.95)*spark*step(.968,noise)*smoothstep(.12,.32,d.y);
    col+=stars*vec3(.32,.079,.012)*exp(-abs(d.y-.045)*19.)*(.78+.22*sin(13.*d.x));
-   gl_FragColor=vec4(col,1.);
+   gl_FragColor=vec4(min(col,vec3(.98)),1.);
+   #include <tonemapping_fragment>
    #include <colorspace_fragment>
  }`,
       }),
     );
+    this.sky.add(this.rain);
     this.world.add(this.sky);
   }
-  applyMood(s:MoodState){
-    const u=this.sky.material.uniforms;
+  applyMood(s: MoodState,reduced=false) {
+    this.gl.toneMappingExposure=1+.05*s.stars-.05*s.dawn;
+    this.world.environmentIntensity=.85*s.stars+.95*s.wet+1.1*s.dawn;
+    this.world.environment=this.graphics==="Potato"?null:this.reflections?.apply(s)??null;
+    this.lampPower=s.lamps;
+    this.lightDirection.set(32,52-22*s.dawn,-24).normalize();
+    if(this.cinema)this.cinema.bloom.strength=.40*s.stars+.37*s.wet+.30*s.dawn;
+    this.rain.change(s,this.graphics==="High",reduced);
+    this.rain.visible=this.graphics!=="Potato"&&s.wet>.002;
+    const u = this.sky.material.uniforms;
     u.topColor.value.copy(s.zenith);
     u.lowColor.value.copy(s.horizon);
-    u.dawn.value=s.dawn;
-    u.stars.value=s.stars;
+    u.dawn.value = s.dawn;
+    u.stars.value = s.stars;
     this.fog.color.copy(s.haze);
-    this.fog.density=s.density;
+    this.fog.density = s.density;
     this.sun.color.copy(s.sun);
-    this.sun.intensity=s.direct;
+    this.sun.intensity = s.direct;
     this.hemisphere.color.copy(s.sky);
     this.hemisphere.groundColor.copy(s.bounce);
-    this.hemisphere.intensity=s.ambient;
+    this.hemisphere.intensity = s.ambient;
   }
   resize(graphics: Graphics) {
     const el = this.gl.domElement,
@@ -168,13 +186,37 @@ export class Renderer {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.detail = graphics === "High" ? 1 : graphics === "Low" ? 0.8 : 0.52;
-    this.gl.shadowMap.enabled = graphics === "High";
-    this.world.traverse((o) => { if(o.name==="ink")o.visible=graphics!=="Potato"; });
-
+    this.graphics=graphics;
+    this.gl.shadowMap.enabled=graphics!=="Potato";
+    const size=graphics==="High"?2048:1024;
+    if(this.sun.shadow.mapSize.x!==size||graphics==="Potato"){
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map=null;
+      this.sun.shadow.mapSize.set(size,size);
+    }
+    const hdr=this.gl.extensions.has("EXT_color_buffer_float")||this.gl.extensions.has("EXT_color_buffer_half_float");
+    if(graphics!=="Potato"&&hdr)this.reflections??=new Reflections(this.gl);
+    if(graphics==="High"&&hdr){
+      this.cinema??=new Cinema(this.gl,this.world,this.camera);
+      this.cinema.resize(this.gl);
+    }else if(this.cinema){this.cinema.dispose();this.cinema=undefined;}
+    this.pool.quality(graphics);
+    this.world.traverse((o) => {
+      if (o.name === "ink") o.visible = graphics !== "Potato";
+    });
   }
   draw(center: T.Vector3) {
-    this.sun.position.set(32,52,-24).add(center);
-    this.sun.target.position.copy(center);
+    // Snap in light space so movement along either shadow axis is a full texel.
+    const right=this.shadowRight.crossVectors(this.sun.up,this.lightDirection).normalize();
+    const up=this.shadowUp.crossVectors(this.lightDirection,right);
+    const step=56/this.sun.shadow.mapSize.x;
+    const target=this.sun.target.position.copy(center);
+    for(const axis of [right,up]){
+      const value=center.dot(axis);
+      target.addScaledVector(axis,Math.round(value/step)*step-value);
+    }
+    this.sun.position.copy(target).addScaledVector(this.lightDirection,72);
+    this.pool.update(center,this.camera,this.lampPower);
     for (const m of this.world.children) {
       if (
         m instanceof T.InstancedMesh &&
@@ -188,30 +230,40 @@ export class Renderer {
       }
     }
     this.sky.position.copy(this.camera.position);
-    this.gl.render(this.world, this.camera);
+    if(this.cinema)this.cinema.draw();else this.gl.render(this.world, this.camera);
   }
   dispose() {
+    this.cinema?.dispose();
+    this.reflections?.dispose();
+    this.rain.geometry.dispose();this.rain.material.dispose();
     dispose(this.world);
+    releaseSurfaces();
     this.world.clear();
     this.sun.shadow.dispose();
     this.gl.dispose();
   }
 }
-export function dispose(group:T.Object3D) {
-  const geometries=new Set<T.BufferGeometry>(), materials=new Set<T.Material>(), maps=new Set<T.Texture>();
-  group.traverse(o=>{
-    if(!(o instanceof T.Mesh)) return;
-    if(o instanceof T.InstancedMesh) o.dispose();
+export function dispose(group: T.Object3D) {
+  const geometries = new Set<T.BufferGeometry>(),
+    materials = new Set<T.Material>(),
+    maps = new Set<T.Texture>();
+  group.traverse((o) => {
+    o.userData.releaseModel?.();
+    if (!(o instanceof T.Mesh)) return;
+    if (o instanceof T.InstancedMesh) o.dispose();
     geometries.add(o.geometry);
-    for(const material of Array.isArray(o.material)?o.material:[o.material]){
-      if(materials.has(material)) continue;
+    for (const material of Array.isArray(o.material)
+      ? o.material
+      : [o.material]) {
+      if (materials.has(material)) continue;
       materials.add(material);
-      for(const map of Object.values(material))if(map instanceof T.Texture)maps.add(map);
+      for (const map of Object.values(material))
+        if (map instanceof T.Texture&&!map.userData.sharedPBR) maps.add(map);
     }
   });
-  geometries.forEach(g=>g.dispose());
-  materials.forEach(m=>m.dispose());
-  maps.forEach(t=>t.dispose());
+  geometries.forEach((g) => g.dispose());
+  materials.forEach((m) => m.dispose());
+  maps.forEach((t) => t.dispose());
   group.removeFromParent();
 }
 export function texture(

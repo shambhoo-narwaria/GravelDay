@@ -1,4 +1,4 @@
-import {MoodSelector} from "./MoodSelector";
+import { MoodSelector } from "./MoodSelector";
 import { SkipForward, Volume2, VolumeX } from "lucide-react";
 import { game as g, settings, toast, modal } from "../store";
 import { songs } from "../engine/AudioEngine";
@@ -128,10 +128,20 @@ export function Settings() {
         </label>
       </div>
       <b>{t("Bengaluru mood")}</b>
-      <MoodSelector/>
-      <label>{t("Headlights")}
-        <select value={s.headlights} onChange={e=>settings({headlights:e.target.value as typeof s.headlights})}>
-          {["Auto","On","Off"].map(key=><option key={key} value={key}>{t(key)}</option>)}
+      <MoodSelector />
+      <label>
+        {t("Headlights")}
+        <select
+          value={s.headlights}
+          onChange={(e) =>
+            settings({ headlights: e.target.value as typeof s.headlights })
+          }
+        >
+          {["Auto", "On", "Off"].map((key) => (
+            <option key={key} value={key}>
+              {t(key)}
+            </option>
+          ))}
         </select>
       </label>
       <b>{t("Graphics")}</b>

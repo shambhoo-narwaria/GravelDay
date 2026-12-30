@@ -1,23 +1,65 @@
 // Permanent order along a lap. The accent pair belongs to the location, not the weather.
 export const nightlife = [
-  ["CHURCH STREET", "Friday Night Lights", "ಚರ್ಚ್ ಸ್ಟ್ರೀಟ್", 0xff358c, 0xffbc4c],
+  [
+    "CHURCH STREET",
+    "Friday Night Lights",
+    "ಚರ್ಚ್ ಸ್ಟ್ರೀಟ್",
+    0xff358c,
+    0xffbc4c,
+  ],
   ["BRIGADE ROAD", "Neon Stretch", "ಬ್ರಿಗೇಡ್ ರಸ್ತೆ", 0x15ecff, 0xff3285],
   ["MG ROAD", "Under the Metro", "ಎಂ ಜಿ ರಸ್ತೆ", 0xad5cff, 0xf5f2ff],
   ["UB CITY", "Skyline Zone", "ಯುಬಿ ಸಿಟಿ", 0x50bdff, 0xffbe55],
   ["LAVELLE ROAD", "Late Night Drift", "ಲ್ಯಾವೆಲ್ ರಸ್ತೆ", 0xff932b, 0xffefd2],
   ["GARUDA MALL", "Weekend Crowd", "ಗರುಡ ಮಾಲ್", 0xff7431, 0xfff8eb],
-  ["KORAMANGALA 5TH BLOCK", "Cafe & Pub Hub", "ಕೋರಮಂಗಲ ೫ನೇ ಬ್ಲಾಕ್", 0xffb347, 0x28e8b8],
+  [
+    "KORAMANGALA 5TH BLOCK",
+    "Cafe & Pub Hub",
+    "ಕೋರಮಂಗಲ ೫ನೇ ಬ್ಲಾಕ್",
+    0xffb347,
+    0x28e8b8,
+  ],
   ["NEXUS MALL", "Koramangala", "ನೆಕ್ಸಸ್ ಮಾಲ್", 0x228aff, 0xf2fbff],
-  ["INDIRANAGAR 100FT RD", "Main Party Strip", "ಇಂದಿರಾನಗರ ೧೦೦ ಅಡಿ ರಸ್ತೆ", 0xff288d, 0xffaf3c],
-  ["INDIRANAGAR 12TH MAIN", "Open Late", "ಇಂದಿರಾನಗರ ೧೨ನೇ ಮುಖ್ಯ ರಸ್ತೆ", 0xffce74, 0x64ffc1],
-  ["HSR 27TH MAIN", "Dusk Hangout", "ಎಚ್ ಎಸ್ ಆರ್ ೨೭ನೇ ಮುಖ್ಯ ರಸ್ತೆ", 0xffad40, 0x14d5f3],
+  [
+    "INDIRANAGAR 100FT RD",
+    "Main Party Strip",
+    "ಇಂದಿರಾನಗರ ೧೦೦ ಅಡಿ ರಸ್ತೆ",
+    0xff288d,
+    0xffaf3c,
+  ],
+  [
+    "INDIRANAGAR 12TH MAIN",
+    "Open Late",
+    "ಇಂದಿರಾನಗರ ೧೨ನೇ ಮುಖ್ಯ ರಸ್ತೆ",
+    0xffce74,
+    0x64ffc1,
+  ],
+  [
+    "HSR 27TH MAIN",
+    "Dusk Hangout",
+    "ಎಚ್ ಎಸ್ ಆರ್ ೨೭ನೇ ಮುಖ್ಯ ರಸ್ತೆ",
+    0xffad40,
+    0x14d5f3,
+  ],
   ["VV PURAM", "Food Street", "ವಿ ವಿ ಪುರಂ", 0xffdf22, 0xff3c25],
   ["ORION MALL", "Lakeside Glow", "ಓರಿಯನ್ ಮಾಲ್", 0x1edecf, 0xffedd3],
-  ["PHOENIX MALL OF ASIA", "Hebbal Mega Mall", "ಫೀನಿಕ್ಸ್ ಮಾಲ್ ಆಫ್ ಏಷ್ಯಾ", 0xffbb34, 0xf932a8],
-  ["PHOENIX MARKETCITY", "Whitefield", "ಫೀನಿಕ್ಸ್ ಮಾರ್ಕೆಟ್‌ಸಿಟಿ", 0xb571ff, 0xffb343],
+  [
+    "PHOENIX MALL OF ASIA",
+    "Hebbal Mega Mall",
+    "ಫೀನಿಕ್ಸ್ ಮಾಲ್ ಆಫ್ ಏಷ್ಯಾ",
+    0xffbb34,
+    0xf932a8,
+  ],
+  [
+    "PHOENIX MARKETCITY",
+    "Whitefield",
+    "ಫೀನಿಕ್ಸ್ ಮಾರ್ಕೆಟ್‌ಸಿಟಿ",
+    0xb571ff,
+    0xffb343,
+  ],
   ["KAMMANAHALLI", "Late Night Bites", "ಕಮ್ಮನಹಳ್ಳಿ", 0xff3a39, 0x16e9ff],
 ] as const;
-export const landmarkT = (index: number) => (5+6*index)/100;
+export const landmarkT = (index: number) => (5 + 6 * index) / 100;
 
 export const districts = [
   ["Nandi Hills", "ನಂದಿ ಬೆಟ್ಟ", "hillFort"],
@@ -48,4 +90,5 @@ export const districts = [
   ["Basavanagudi", "ಬಸವನಗುಡಿ", "bugle"],
 ] as const;
 export type District = (typeof districts)[number][2];
-export const districtFor=(name:string)=>districts.find(([prefix])=>name.startsWith(prefix));
+export const districtFor = (name: string) =>
+  districts.find(([prefix]) => name.startsWith(prefix));

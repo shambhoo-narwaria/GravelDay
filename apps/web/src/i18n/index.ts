@@ -29,12 +29,14 @@ export function language(code: string) {
   );
 }
 const kannadaControls: Record<string, string> = {
-  "Bengaluru mood":"ಬೆಂಗಳೂರು ವಾತಾವರಣ",
-  "Friday Night":"ಶುಕ್ರವಾರ ರಾತ್ರಿ",
-  "Monsoon Dusk":"ಮಳೆಗಾಲದ ಸಂಜೆ",
-  "Morning Mist":"ಬೆಳಗಿನ ಮಂಜು",
-  "Headlights":"ಮುಂದಿನ ದೀಪಗಳು",
-  Auto:"ಸ್ವಯಂಚಾಲಿತ",On:"ಆನ್",Off:"ಆಫ್",
+  "Bengaluru mood": "ಬೆಂಗಳೂರು ವಾತಾವರಣ",
+  "Friday Night": "ಶುಕ್ರವಾರ ರಾತ್ರಿ",
+  "Monsoon Dusk": "ಮಳೆಗಾಲದ ಸಂಜೆ",
+  "Morning Mist": "ಬೆಳಗಿನ ಮಂಜು",
+  Headlights: "ಮುಂದಿನ ದೀಪಗಳು",
+  Auto: "ಸ್ವಯಂಚಾಲಿತ",
+  On: "ಆನ್",
+  Off: "ಆಫ್",
   "Split buttons": "ಎರಡು ಗುಂಡಿಗಳು",
   "Drag slider": "ಎಳೆದು ತಿರುಗಿಸಿ",
   "Touch controls": "ಸ್ಪರ್ಶ ನಿಯಂತ್ರಣಗಳು",

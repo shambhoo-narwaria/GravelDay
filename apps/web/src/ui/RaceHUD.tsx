@@ -1,4 +1,4 @@
-import {MoodSelector} from "./MoodSelector";
+import { MoodSelector } from "./MoodSelector";
 import { t as tr } from "../i18n";
 import {
   Camera,
@@ -80,7 +80,7 @@ export function RaceHUD() {
           <span className="tag">{g.tuning ? "Unranked" : g.track.name}</span>
           <h2>{tr("Paused")}</h2>
           <strong>{lapTime(s.lapTimeMs)}</strong>
-          <MoodSelector/>
+          <MoodSelector />
           <button className="red" onClick={() => g.action("Escape")}>
             {tr("Resume")}
           </button>
@@ -160,7 +160,7 @@ export function RaceHUD() {
         <b>{g.track.name}</b>
         <span>{g.track.tagline}</span>
       </div>
-      <MoodSelector compact/>
+      <MoodSelector compact />
       {!g.tuning && <MapPath live />}
       {(g.countdown > 0 || s.tick < 32) && (
         <div className="count">{Math.ceil(g.countdown / 60) || "GO!"}</div>

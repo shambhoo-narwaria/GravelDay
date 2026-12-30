@@ -32,7 +32,11 @@ export function bind(g: GameEngine) {
   recorder = new ClipRecorder(g, toast);
   g.afterDraw = () => recorder.draw();
   g.beforeDraw = () => {
-    ghost.model?.applyLights(g.mood.state.beams,g.mood.state.lamps,g.settings.graphics);
+    ghost.model?.applyLights(
+      g.mood.state.beams,
+      g.mood.state.lamps,
+      g.settings.graphics,
+    );
     onlineDraw();
   };
   ghost = new GhostManager(g);

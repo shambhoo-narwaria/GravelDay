@@ -1,85 +1,177 @@
 .moods {
-  display:flex;
-  max-width:100%;
+  display: flex;
+  max-width: 100%;
   gap: 3px;
   padding: 4px;
   background: #13101df2;
-  border:1px solid #ffffff38;
+  border: 1px solid #ffffff38;
   border-radius: 26px;
-  color:#ffe7bf;
-  pointer-events:auto;
-  box-shadow:0 2px 2px #0d071c66;
+  color: #ffe7bf;
+  pointer-events: auto;
+  box-shadow: 0 2px 2px #0d071c66;
 }
 .moods button {
   --tint: #dfbaff;
-  background:transparent;
-  border:none;
-  border-radius:22px;
-  flex:1;
-  display:flex;
-  align-items:center;
-  padding:6px 9px;
-  min-height:38px;
-  box-shadow:none;
-  text-transform:none;
-  font:700 16px/1 "Barlow Condensed","Noto Sans Kannada",sans-serif;
-  letter-spacing:0;
-  gap:6px;
-  color:#ddd9ea;
-  transform:none;
+  background: transparent;
+  border: none;
+  border-radius: 22px;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 6px 9px;
+  min-height: 38px;
+  box-shadow: none;
+  text-transform: none;
+  font:
+    700 16px/1 "Barlow Condensed",
+    "Noto Sans Kannada",
+    sans-serif;
+  letter-spacing: 0;
+  gap: 6px;
+  color: #ddd9ea;
+  transform: none;
 }
-.moods button:nth-child(2) {--tint:#97d8ff;}
-.moods button:nth-child(3) {--tint:#ffcd66;}
-.moods svg {color:var(--tint);width:19px;height:19px;}
-.moods button:hover {background:#fff2;}
-.moods button[aria-pressed="true"] {background:var(--tint);color:#18131e;}
-.moods button[aria-pressed="true"] svg {color:inherit;}
-.moods.compact {width:fit-content;}
-.moods.compact button {min-width:40px;flex:none;}
-.moods.compact button:not([aria-pressed="true"]) span {display:none;}
-.hud>.moods,.home .hero>.moods {
-  position:absolute;
-  right:24px;
-  top:82px;
+.moods button:nth-child(2) {
+  --tint: #97d8ff;
 }
-.home .hero>.moods {right:var(--pad);top:calc(4.6dvh + 58px);}
-.replay>.moods {position:absolute;top:68px;right:0;}
-@media(max-width:1060px){
-  .moods.compact button span {display:none;}
+.moods button:nth-child(3) {
+  --tint: #ffcd66;
 }
-@media(orientation:portrait) {
-  .hud .rotate-tip {top:140px;}
+.moods svg {
+  color: var(--tint);
+  width: 19px;
+  height: 19px;
 }
-@media(min-height:561px){
-  .hud .tuning {top:134px;max-height:calc(100% - 150px);}
-  .hud.touch .tuning {top:134px;max-height:calc(100% - var(--above) - 146px);}
+.moods button:hover {
+  background: #fff2;
 }
-@media(max-width:540px){
-  .moods:not(.compact) button,.finish .moods button {flex-direction:column; font-size:13px; padding:7px 4px;}
-  .hud>.moods {top:63px;right:10px;}
-  .hud .rotate-tip {top:118px;}
-  .hud .callouts {top:163px;}
-  .hud .callout {top:208px;}
-  .hud ~ .position {top:calc(var(--st) + 116px);}
+.moods button[aria-pressed="true"] {
+  background: var(--tint);
+  color: #18131e;
 }
-@media(max-aspect-ratio:10/11){
-  .home .hero>.moods {position:static;}
-  .home .hero>.moods button[aria-pressed="true"] span {display:inline;}
+.moods button[aria-pressed="true"] svg {
+  color: inherit;
 }
-@media(max-height:560px) and (orientation:landscape){
-  .hud>.moods,.home .hero>.moods {top:61px;right:18px;}
-  .moods.compact button {min-width:38px;min-height:34px;}
-  .hud ~ .position {top:calc(var(--st) + 113px);}
-  .replay>.moods {top:51px;}
-  .shade > .panel.finish {padding:10px 15px;gap:6px;width:min(460px,98%);}
-  .shade > .finish strong {font-size:25px;}
-  .shade > .finish h2 {font-size:24px;}
-  .shade > .finish > button {min-height:36px;padding:5px;}
-  .shade > .finish .tag {padding:4px 10px;}
-  .shade > .finish .moods button {font-size:14px;}
-  .hud:has(.tuning)>.moods {display:none;}
-
+.moods.compact {
+  width: fit-content;
 }
-@media(max-height:670px) and (orientation:portrait){
-  .home .hero>.moods {display:none;}
+.moods.compact button {
+  min-width: 40px;
+  flex: none;
+}
+.moods.compact button:not([aria-pressed="true"]) span {
+  display: none;
+}
+.hud > .moods,
+.home .hero > .moods {
+  position: absolute;
+  right: 24px;
+  top: 82px;
+}
+.home .hero > .moods {
+  right: var(--pad);
+  top: calc(4.6dvh + 58px);
+}
+.replay > .moods {
+  position: absolute;
+  top: 68px;
+  right: 0;
+}
+@media (max-width: 1060px) {
+  .moods.compact button span {
+    display: none;
+  }
+}
+@media (orientation: portrait) {
+  .hud .rotate-tip {
+    top: 140px;
+  }
+}
+@media (min-height: 561px) {
+  .hud .tuning {
+    top: 134px;
+    max-height: calc(100% - 150px);
+  }
+  .hud.touch .tuning {
+    top: 134px;
+    max-height: calc(100% - var(--above) - 146px);
+  }
+}
+@media (max-width: 540px) {
+  .moods:not(.compact) button,
+  .finish .moods button {
+    flex-direction: column;
+    font-size: 13px;
+    padding: 7px 4px;
+  }
+  .hud > .moods {
+    top: 63px;
+    right: 10px;
+  }
+  .hud .rotate-tip {
+    top: 118px;
+  }
+  .hud .callouts {
+    top: 163px;
+  }
+  .hud .callout {
+    top: 208px;
+  }
+  .hud ~ .position {
+    top: calc(var(--st) + 116px);
+  }
+}
+@media (max-aspect-ratio: 10/11) {
+  .home .hero > .moods {
+    position: static;
+  }
+  .home .hero > .moods button[aria-pressed="true"] span {
+    display: inline;
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .hud > .moods,
+  .home .hero > .moods {
+    top: 61px;
+    right: 18px;
+  }
+  .moods.compact button {
+    min-width: 38px;
+    min-height: 34px;
+  }
+  .hud ~ .position {
+    top: calc(var(--st) + 113px);
+  }
+  .replay > .moods {
+    top: 51px;
+  }
+  .shade > .panel.finish {
+    padding: 10px 15px;
+    gap: 6px;
+    width: min(460px, 98%);
+  }
+  .shade > .finish strong {
+    font-size: 25px;
+  }
+  .shade > .finish h2 {
+    font-size: 24px;
+  }
+  .shade > .finish > button {
+    min-height: 36px;
+    padding: 5px;
+  }
+  .shade > .finish .tag {
+    padding: 4px 10px;
+  }
+  .shade > .finish .moods button {
+    font-size: 14px;
+  }
+  .hud:has(.tuning) > .moods {
+    display: none;
+  }
+}
+@media (max-height: 670px) and (orientation: portrait) {
+  .home .hero > .moods {
+    display: none;
+  }
 }
