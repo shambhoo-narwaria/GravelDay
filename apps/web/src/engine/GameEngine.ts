@@ -32,7 +32,8 @@ import { Blocks, FreeRoamPhysics } from "./freeRoam/FreeRoamPhysics";
 import { FreeRoamStreamer } from "./freeRoam/FreeRoamStreamer";
 import { CityTileBuilder } from "./freeRoam/CityTileBuilder";
 import { HeroLandmarkManager } from "./freeRoam/HeroLandmarkManager";
-import type { Manifest } from "./freeRoam/mapData";
+import type { Hub } from "./freeRoam/heroLandmarks";
+import type { Manifest, XY } from "./freeRoam/mapData";
 export type Mode = "home" | "race" | "finish" | "replay" | "garage" | "free";
 export class GameEngine {
   track = generate();
@@ -84,6 +85,8 @@ export class GameEngine {
   freeGround?: import("three").Mesh;
   freeLoading = false;
   freeError = "";
+  freeMapOpen = false;
+  freeGps?: XY;
   last = 0;
   uiLast = 0;
   acc = 0;
@@ -243,8 +246,23 @@ export class GameEngine {
     this.freeHeroes = undefined;
     this.freePhysics = undefined;
     this.freeMap = undefined;
+    this.freeMapOpen = false;
+    this.freeGps = undefined;
     this.load(generate());
     this.home();
+  }
+  fastTravel(hub: Hub) {
+    if (!this.freePhysics) return;
+    this.freePhysics.reset(hub.model);
+    this.freeStreamer?.update(hub.model, this.settings.graphics);
+    this.freeMapOpen = false;
+    this.model.sync(this.freePhysics.car, 0);
+    this.update();
+  }
+  setGps(hub: Hub) {
+    this.freeGps = { x: hub.model.x, z: hub.model.z };
+    this.freeMapOpen = false;
+    this.update();
   }
   action(key: string) {
     if (this.keyHook(key)) return;
@@ -254,6 +272,7 @@ export class GameEngine {
         if (nearest) this.freePhysics.reset(nearest);
       }
       if (key === "Escape") this.exitFreeRoam();
+      if (key === "KeyM") this.freeMapOpen = !this.freeMapOpen;
       this.update();
       return;
     }

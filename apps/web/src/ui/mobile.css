@@ -561,3 +561,29 @@ html[lang="kn"] :is(button, .tag, h2, h3, .section, label, .line) {
  }
  .free-roam-hud .free-roam-map { bottom: 4.4rem; }
  .free-roam-hud .free-roam-home { bottom: 1.25rem; }
+ .free-map-overlay {
+   position: fixed;
+   inset: 5vh 5vw;
+   z-index: 20;
+   border: 1px solid #ffffff33;
+   background:
+     linear-gradient(#111421dd, #090a12f2),
+     repeating-linear-gradient(0deg, transparent 0 49px, #ffffff12 49px 50px),
+     repeating-linear-gradient(90deg, transparent 0 49px, #ffffff12 49px 50px);
+   backdrop-filter: blur(18px);
+ }
+ .free-map-pins { position: absolute; inset: 2.5rem 2.5rem 2.25rem; }
+ .free-map-pins button {
+   position: absolute;
+   width: 0.65rem;
+   height: 0.65rem;
+   padding: 0;
+   border-radius: 50%;
+   background: #ffbd55;
+   box-shadow: 0 0 18px #ffbd55;
+   color: transparent;
+ }
+ .free-map-pins button:hover,
+ .free-map-pins button:focus-visible { color: white; width: auto; height: auto; padding: 0.35rem 0.55rem; }
+ .free-map-close { position: absolute; right: 1rem; top: 1rem; z-index: 2; }
+ .free-map-overlay small { position: absolute; left: 1rem; bottom: 0.75rem; color: #aaaabd; }
