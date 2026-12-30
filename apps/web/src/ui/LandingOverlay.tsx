@@ -15,6 +15,7 @@ import {
   Timer,
   MapPin,
   CalendarDays,
+  Compass,
 } from "lucide-react";
 import { lapTime } from "@gravelday/shared";
 import { game, modal, ui } from "../store";
@@ -120,6 +121,15 @@ export function Landing() {
         <button className="go" onClick={() => game.start()}>
           {tr("DO A LAP")} <ArrowRight strokeWidth={3.6} />
         </button>
+        <button
+          className="go"
+          onClick={() => void game.freeRoam()}
+          disabled={game.freeLoading}
+        >
+          <Compass /> {game.freeLoading ? "Loading Free Roam…" : "Free Roam"}
+          <span>Unlimited · Bengaluru</span>
+        </button>
+        {game.freeError && <div className="toast">{game.freeError}</div>}
         <PaceButton />
         <MoodSelector compact/>
       </div>

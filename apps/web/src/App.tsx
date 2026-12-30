@@ -15,6 +15,7 @@ import { refresh } from "./api/client";
 import { Landing } from "./ui/LandingOverlay";
 import { RaceHUD } from "./ui/RaceHUD";
 import { HowTo } from "./ui/common";
+import { FreeRoamHUD } from "./ui/FreeRoamHUD";
 export function App() {
   const ref = useRef<HTMLCanvasElement>(null),
     [ready, set] = useState(false);
@@ -75,6 +76,8 @@ export function App() {
             <Landing />
           ) : game.mode === "replay" ? (
             <ReplayControls />
+          ) : game.mode === "free" ? (
+            <FreeRoamHUD />
           ) : (
             <RaceHUD />
           )}

@@ -91,7 +91,7 @@ export class CityTileBuilder {
   private glow=new T.MeshBasicMaterial();
   private water=new T.MeshStandardMaterial({color:0x4289ad,metalness:.3,roughness:.12,side:T.DoubleSide,emissive:0x0c3758});
   private boards=new Set<T.MeshBasicMaterial>();
-  constructor(private world:T.Group){}
+  constructor(private world:T.Object3D){}
   build(data:CityTile,g:Graphics){
     const root=new T.Group(),road=new Batch(),facades=new Batch(),flat=new Batch(),water=new Batch();
     const boxes:Items=[],lights:Items=[],leaves:Items=[],polygons:Line[]=[];

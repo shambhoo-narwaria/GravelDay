@@ -19,6 +19,7 @@ import {
   type Input,
   type TrackData,
 } from "@gravelday/shared";
+import * as T from "three";
 import { Renderer, palettes, dispose } from "./Renderer";
 import { MoodTransition, beamStrength } from "./moodPresets";
 import { buildTrack } from "./TrackBuilder";
@@ -27,7 +28,12 @@ import { Effects } from "./Effects";
 import { CameraRig } from "./CameraRig";
 import { InputManager, loadSettings } from "./InputManager";
 import { AudioEngine } from "./AudioEngine";
-export type Mode = "home" | "race" | "finish" | "replay" | "garage";
+import { Blocks, FreeRoamPhysics } from "./freeRoam/FreeRoamPhysics";
+import { FreeRoamStreamer } from "./freeRoam/FreeRoamStreamer";
+import { CityTileBuilder } from "./freeRoam/CityTileBuilder";
+import { HeroLandmarkManager } from "./freeRoam/HeroLandmarkManager";
+import type { Manifest } from "./freeRoam/mapData";
+export type Mode = "home" | "race" | "finish" | "replay" | "garage" | "free";
 export class GameEngine {
   track = generate();
   sim = race(this.track);
@@ -71,6 +77,13 @@ export class GameEngine {
   beforeDraw = () => {};
   afterDraw = () => {};
   onStart = () => {};
+  freePhysics?: FreeRoamPhysics;
+  freeStreamer?: FreeRoamStreamer;
+  freeHeroes?: HeroLandmarkManager;
+  freeMap?: Manifest;
+  freeGround?: import("three").Mesh;
+  freeLoading = false;
+  freeError = "";
   last = 0;
   uiLast = 0;
   acc = 0;
@@ -177,8 +190,73 @@ export class GameEngine {
     this.countdown = 0;
     this.update();
   }
+  async freeRoam() {
+    if (this.freeLoading) return;
+    this.freeLoading = true;
+    this.freeError = "";
+    try {
+      const manifest = await fetch("/maps/bengaluru/manifest.json").then((r) => {
+        if (!r.ok) throw Error("Bengaluru map unavailable");
+        return r.json() as Promise<Manifest>;
+      });
+      this.renderer.dispose();
+      this.renderer = new Renderer(this.canvas, 4, this.input.mobile);
+      this.rig = new CameraRig(this.renderer.camera);
+      this.effects = new Effects(this.renderer.world, palettes[4][2], this.input.mobile);
+      this.model = this.createModel(this.car, this.paint);
+      this.renderer.world.add(this.model.root);
+      const builder = new CityTileBuilder(this.renderer.world);
+      this.freeStreamer = new FreeRoamStreamer(manifest, builder);
+      this.freePhysics = new FreeRoamPhysics(manifest.boundsM);
+      this.freeHeroes = new HeroLandmarkManager(this.renderer.world, manifest.heroes);
+      const ground = new T.Mesh(
+        new T.PlaneGeometry(40000, 40000),
+        new T.MeshLambertMaterial({ color: 0x171a2b }),
+      );
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = -0.08;
+      this.renderer.world.add(ground);
+      this.freeGround = ground;
+      this.freeMap = manifest;
+      const spawn = manifest.heroes[0];
+      this.freePhysics.reset({
+        x: spawn?.model.x ?? 0,
+        z: spawn?.model.z ?? 0,
+        yaw: spawn?.model.yaw ?? 0,
+      });
+      this.model.sync(this.freePhysics.car, 0);
+      this.mode = "free";
+      this.paused = false;
+      this.resize();
+      this.update();
+    } catch (error) {
+      this.freeError = error instanceof Error ? error.message : "Unable to load Free Roam";
+      this.update();
+    } finally {
+      this.freeLoading = false;
+    }
+  }
+  exitFreeRoam() {
+    this.freeStreamer?.dispose();
+    this.freeHeroes?.dispose();
+    this.freeStreamer = undefined;
+    this.freeHeroes = undefined;
+    this.freePhysics = undefined;
+    this.freeMap = undefined;
+    this.load(generate());
+    this.home();
+  }
   action(key: string) {
     if (this.keyHook(key)) return;
+    if (this.mode === "free") {
+      if (key === "KeyR" && this.freePhysics && this.freeStreamer) {
+        const nearest = this.freeStreamer.nearestRoad(this.freePhysics.car);
+        if (nearest) this.freePhysics.reset(nearest);
+      }
+      if (key === "Escape") this.exitFreeRoam();
+      this.update();
+      return;
+    }
     if (key === "Enter" && this.mode === "home") this.start();
     if (this.mode === "home" || this.mode === "garage") return;
     if (key === "KeyR") this.start(this.track, this.replay, true);
@@ -286,9 +364,39 @@ export class GameEngine {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     this.acc += dt * this.speed;
+    if (this.mode === "free") {
+      while (this.acc >= FIXED_DT) {
+        this.acc -= FIXED_DT;
+        const physics = this.freePhysics;
+        if (!physics || this.paused) break;
+        const input = this.input.read(this.settings);
+        physics.step(input, this.freeStreamer?.loaded ?? new Map(), this.freeHeroes?.blocks ?? new Blocks([]));
+        this.freeStreamer?.update(physics.car, this.settings.graphics);
+      }
+    } else {
     while (this.acc >= FIXED_DT) {
       this.acc -= FIXED_DT;
       this.tick();
+    }
+    }
+    if (this.mode === "free") {
+      const physics = this.freePhysics;
+      if (physics) {
+        const c: Vehicle = { ...physics.car };
+        const mood = this.mood.sample(this.settings.mood, now);
+        this.model.sync(c, 0);
+        this.rig.draw(c, this.sim, 0, now * 0.001, this.settings.reducedMotion, dt);
+        this.freeHeroes?.update(physics.car, mood, this.settings.graphics);
+        this.renderer.applyMood(mood);
+        this.model.applyLights(this.headlights, mood.lamps, this.settings.graphics);
+        this.effects.tint(mood.dust);
+        this.renderer.draw(this.model.root.position);
+        if (now - this.uiLast >= 55) {
+          this.uiLast = now;
+          this.update();
+        }
+      }
+      return;
     }
     const c: Vehicle = { ...this.sim.car };
     for (const key of ["x", "y", "z", "yaw", "wheelSpin"] as const)

@@ -79,7 +79,7 @@ class Landmark{
   label:ReturnType<typeof board>;
   glowing=new Map<T.MeshStandardMaterial,number>();
   live=true;
-  constructor(parent:T.Group,public h:Hub,g:Graphics){
+  constructor(parent:T.Object3D,public h:Hub,g:Graphics){
     const {x,z,yaw,size}=h.model;
     this.root.position.set(x,0,z);this.root.rotation.y=yaw;
     this.label=board(h);
@@ -128,7 +128,7 @@ export class HeroLandmarkManager{
   active=new Map<string,Landmark>();
   blocks:Blocks;
   private quality?:Graphics;
-  constructor(private root:T.Group,private heroes:Hub[]){
+  constructor(private root:T.Object3D,private heroes:Hub[]){
     this.blocks=new Blocks(heroes.map(({model:m})=>{
       const p:number[]=[];
       for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,1]]){

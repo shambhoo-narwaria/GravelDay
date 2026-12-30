@@ -538,3 +538,26 @@ html[lang="kn"] :is(button, .tag, h2, h3, .section, label, .line) {
     font-size: 24px;
   }
 }
+ .free-roam-hud .free-roam-stats {
+   position: absolute;
+   left: 1.25rem;
+   bottom: 1.25rem;
+   display: grid;
+   gap: 0.15rem;
+   padding: 0.65rem 0.85rem;
+   border: 1px solid #ffffff22;
+   background: #111321cc;
+   backdrop-filter: blur(12px);
+ }
+ .free-roam-hud .free-roam-stats strong { font-size: 1.25rem; }
+ .free-roam-hud .free-roam-stats span { color: #c7c5d5; font-size: 0.72rem; }
+ .free-roam-hud .free-roam-map,
+ .free-roam-hud .free-roam-home {
+   position: absolute;
+   right: 1.25rem;
+   display: flex;
+   align-items: center;
+   gap: 0.45rem;
+ }
+ .free-roam-hud .free-roam-map { bottom: 4.4rem; }
+ .free-roam-hud .free-roam-home { bottom: 1.25rem; }
