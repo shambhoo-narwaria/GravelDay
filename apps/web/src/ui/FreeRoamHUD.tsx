@@ -36,11 +36,28 @@ export function FreeRoamHUD() {
         <span>Session distance</span>
       </div>
       <MoodSelector compact />
-      <button className="free-roam-map" title="Full map" onClick={() => g.action("KeyM")}><Map /> Map</button>
+      <button
+        className="free-roam-map"
+        title="Full map"
+        onClick={() => {
+          g.freeMapOpen = !g.freeMapOpen;
+          g.update();
+        }}
+      >
+        <Map /> Map
+      </button>
       <button className="free-roam-home" title="Main menu" onClick={() => g.exitFreeRoam()}><Home /> Exit</button>
       {g.freeMapOpen && bounds && (
         <div className="free-map-overlay" role="dialog" aria-label="Bengaluru free roam map">
-          <button className="free-map-close" onClick={() => g.action("KeyM")}>Close</button>
+          <button
+            className="free-map-close"
+            onClick={() => {
+              g.freeMapOpen = false;
+              g.update();
+            }}
+          >
+            Close
+          </button>
           <div className="free-map-pins">
             {overview?.heroes.map((hub) => (
               <button
