@@ -1,0 +1,44 @@
+import Fastify from "fastify";
+import cookie from "@fastify/cookie";
+import limit from "@fastify/rate-limit";
+import { ZodError } from "zod";
+import { Prisma } from "@prisma/client";
+import { account, fail } from "./auth";
+import { economy } from "./routes/economy";
+import { laps } from "./routes/laps";
+import { multiplayer } from "./ws";
+export async function build(now = Date.now) {
+  const app = Fastify({ bodyLimit: 350000 });
+  await app.register(cookie);
+  await app.register(limit, { max: 180, timeWindow: "1 minute" });
+  app.addHook("onRequest", async (req) => {
+    if (
+      req.headers.origin &&
+      new URL(req.headers.origin).host !== req.headers.host
+    )
+      fail("Origin rejected", 403);
+  });
+  app.setErrorHandler((err: Error & { statusCode?: number }, req, res) => {
+    if (err instanceof ZodError)
+      return res.code(400).send({
+        error: err.issues[0].path.join(".") + " " + err.issues[0].message,
+      });
+    if (err instanceof Prisma.PrismaClientKnownRequestError) {
+      if (err.code === "P2002")
+        return res
+          .code(409)
+          .send({ error: "Already registered, claimed or submitted" });
+      if (err.code === "P2025")
+        return res.code(404).send({ error: "Record not found" });
+    }
+    if (!err.statusCode) req.log.error(err);
+    return res
+      .code(err.statusCode ?? 500)
+      .send({ error: err.statusCode ? err.message : "Internal server error" });
+  });
+  account(app);
+  laps(app);
+  economy(app);
+  await multiplayer(app, now);
+  return app;
+}

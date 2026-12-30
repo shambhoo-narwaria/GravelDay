@@ -1,0 +1,123 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id             String         @id @default(cuid())
+  username       String         @unique
+  email          String         @unique
+  passwordHash   String
+  countryCode    String
+  coins          Int            @default(400)
+  activeCarId    Int            @default(0)
+  activePaintId  Int            @default(1)
+  emailOptIn     Boolean        @default(false)
+  currentStreak  Int            @default(0)
+  longestStreak  Int            @default(0)
+  lastStreakDate String?
+  supporterPack  Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  sessions       Session[]
+  items          UserItem[]
+  crates         UserCrate[]
+  claims         StreakClaim[]
+  laps           LapRecord[]
+  scores         NationsScore[]
+  payouts        RewardPayout[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  userAgent String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId, expiresAt])
+}
+
+model UserItem {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  itemType   String
+  itemId     Int
+  acquiredAt DateTime @default(now())
+
+  @@unique([userId, itemType, itemId])
+}
+
+model UserCrate {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tier   Int
+  count  Int
+
+  @@unique([userId, tier])
+}
+
+model StreakClaim {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dayNumber     Int
+  streakCycleId String
+  claimedAt     DateTime @default(now())
+
+  @@unique([userId, dayNumber, streakCycleId])
+}
+
+model LapRecord {
+  id                 String   @id @default(cuid())
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stageDate          String
+  lapTimeMs          Int
+  platform           String
+  verified           Boolean
+  stateHash          String
+  replayBase64       String
+  carId              Int
+  paintId            Int
+  isBestForUserStage Boolean
+  createdAt          DateTime @default(now())
+
+  @@unique([userId, stageDate, stateHash])
+  @@index([stageDate, verified, lapTimeMs])
+  @@index([stageDate, platform, lapTimeMs])
+  @@index([userId, stageDate, isBestForUserStage])
+}
+
+model NationsScore {
+  id          String @id @default(cuid())
+  userId      String
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  weekKey     String
+  countryCode String
+  points      Int
+
+  @@unique([weekKey, userId])
+  @@index([weekKey, countryCode, points])
+}
+
+model RewardPayout {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind         String
+  periodKey    String
+  rank         Int
+  coinsAwarded Int
+  crateTier    Int?
+  createdAt    DateTime @default(now())
+
+  @@unique([kind, periodKey, userId])
+}

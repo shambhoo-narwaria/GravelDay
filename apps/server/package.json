@@ -1,0 +1,28 @@
+{
+  "name": "@gravelday/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "node scripts/init.mjs && node scripts/client.mjs && prisma db push --skip-generate",
+    "dev": "tsx src/index.ts",
+    "typecheck": "node scripts/client.mjs && tsc",
+    "build": "node scripts/client.mjs && tsc --noEmit false --outDir dist",
+    "test": "node scripts/client.mjs && tsx scripts/test.ts",
+    "rewards": "tsx src/jobs/run.ts",
+    "seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@gravelday/shared": "workspace:*",
+    "fastify": "^5.6.0",
+    "@fastify/cookie": "^11.0.0",
+    "@fastify/rate-limit": "^10.3.0",
+    "@fastify/websocket": "^11.2.0",
+    "@prisma/client": "6.19.0",
+    "ws": "^8.18.3",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.1",
+    "prisma": "6.19.0"
+  }
+}

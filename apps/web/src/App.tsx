@@ -1,0 +1,95 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { GameEngine } from "./engine/GameEngine";
+import { bind, game, ui } from "./store";
+import { MyClips, ReplayControls } from "./ui/ReplayControls";
+import { online } from "./api/online";
+import { invite } from "./api/online";
+import { Online, Position } from "./ui/Online";
+import { PaceCars } from "./ui/Challenge";
+import { Settings } from "./ui/Settings";
+import { Economy } from "./ui/Economy";
+import { Account, Archive, Standings } from "./ui/Accounts";
+import { refresh } from "./api/client";
+import { Landing } from "./ui/LandingOverlay";
+import { RaceHUD } from "./ui/RaceHUD";
+import { HowTo } from "./ui/common";
+export function App() {
+  const ref = useRef<HTMLCanvasElement>(null),
+    [ready, set] = useState(false);
+  const { modal, notice, offline } = ui();
+  useLayoutEffect(() => {
+    const g = new GameEngine(ref.current!);
+    bind(g);
+    invite();
+    const check = () => {
+      if (!navigator.onLine) ui.setState({ offline: true });
+      else void refresh().catch(() => {});
+    };
+    const interval = setInterval(() => {
+      if (
+        g.mode === "home" &&
+        g.track.date !== new Date().toISOString().slice(0, 10)
+      )
+        g.home();
+      if (ui.getState().offline && navigator.onLine) check();
+    }, 30000);
+    const suspend = () => {
+      if (
+        document.hidden &&
+        !online.getState().racing &&
+        (g.mode === "race" || g.mode === "replay")
+      ) {
+        g.paused = true;
+        g.input.clear();
+        g.update();
+      }
+    };
+    document.addEventListener("visibilitychange", suspend);
+    addEventListener("offline", check);
+    addEventListener("online", check);
+    check();
+    if (import.meta.env.DEV) Object.assign(window, { game: g });
+    set(true);
+    return () => {
+      document.removeEventListener("visibilitychange", suspend);
+      clearInterval(interval);
+      removeEventListener("online", check);
+      removeEventListener("offline", check);
+      g.dispose();
+    };
+  }, []);
+  return (
+    <>
+      <canvas ref={ref} id="world" />
+      {ready && (
+        <>
+          {game.mode === "garage" ? null : game.mode === "home" ? (
+            <Landing />
+          ) : game.mode === "replay" ? (
+            <ReplayControls />
+          ) : (
+            <RaceHUD />
+          )}
+          {["Garage", "Shop", "Crates", "Streak", "Nations Cup"].includes(
+            modal,
+          ) && <Economy page={modal} />}
+          <Position />
+          {(modal === "Friends" || modal === "Online") && (
+            <Online quick={modal === "Online"} />
+          )}
+          {modal === "Pace cars" && <PaceCars />}
+          {modal === "Settings" && <Settings />}
+          {modal === "Account" && <Account />}
+          {modal === "Archive" && <Archive />}
+          {modal === "Standings" && <Standings />}
+          {modal === "My clips" && <MyClips />}
+          {modal === "How to play" && <HowTo />}
+          {offline && (
+            <div className="offline">Timing offline — Practice available</div>
+          )}
+          {notice && <div className="toast">{notice}</div>}
+        </>
+      )}
+    </>
+  );
+}

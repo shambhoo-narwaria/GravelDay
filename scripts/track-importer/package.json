@@ -1,0 +1,15 @@
+{
+  "name": "@gravelday/track-importer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc",
+    "build": "tsc",
+    "import": "tsx import-osm.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gravelday/shared": "workspace:*",
+    "geotiff": "2.1.3"
+  }
+}

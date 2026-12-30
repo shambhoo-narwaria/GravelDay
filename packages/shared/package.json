@@ -1,0 +1,14 @@
+{
+  "name": "@gravelday/shared",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "build": "tsc --noEmit false --declaration --outDir dist"
+  },
+  "dependencies": {
+    "zod": "3.25.76"
+  }
+}

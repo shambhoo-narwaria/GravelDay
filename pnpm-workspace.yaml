@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+  - scripts/*
+allowBuilds:
+  esbuild: true
+  '@prisma/engines': true
+  '@prisma/client': true
+  prisma: true
+  '@tailwindcss/oxide': true
+  sharp: false
