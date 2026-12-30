@@ -1,3 +1,4 @@
+import {MoodSelector} from "./MoodSelector";
 import { t as tr } from "../i18n";
 import {
   CircleHelp,
@@ -15,7 +16,7 @@ import {
   MapPin,
   CalendarDays,
 } from "lucide-react";
-import { biomes, lapTime } from "@gravelday/shared";
+import { lapTime } from "@gravelday/shared";
 import { game, modal, ui } from "../store";
 import { best } from "../engine/GhostManager";
 import { PaceButton } from "./Challenge";
@@ -29,15 +30,37 @@ const menu = [
   ["Garage", CarFront],
   ["My clips", Clapperboard],
 ] as const;
+function stageLines(name: string) {
+  const words = name.split(" ");
+  let split = 1;
+  let shortest = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const longest = Math.max(
+      words.slice(0, i).join(" ").length,
+      words.slice(i).join(" ").length,
+    );
+    if (longest <= shortest) {
+      shortest = longest;
+      split = i;
+    }
+  }
+  return [words.slice(0, split).join(" "), words.slice(split).join(" ")];
+}
 export function Landing() {
   const me = ui((s) => s.me),
     t = game.track,
-    pb = best(t.date);
+    pb = best(t.date),
+    lines = stageLines(t.name);
   const day = new Date(t.date).toLocaleDateString(
     document.documentElement.lang === "en"
       ? "en-GB"
       : document.documentElement.lang,
-    { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" },
+    {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "Asia/Kolkata",
+    },
   );
   return (
     <main className="home">
@@ -68,9 +91,16 @@ export function Landing() {
           </span>
           <span className="date">{day}</span>
         </div>
-        <h1>
-          {t.name.split(" ").map((x) => (
-            <span key={x}>{x}</span>
+        <h1
+          aria-label={t.name}
+          style={
+            {
+              "--letters": Math.max(10, ...lines.map((x) => x.length)),
+            } as React.CSSProperties
+          }
+        >
+          {lines.map((x) => (
+            <span key={x}>{x} </span>
           ))}
         </h1>
         <div className="stats">
@@ -78,7 +108,7 @@ export function Landing() {
           <div>
             <div className="row">
               <MapPin />
-              {biomes[t.biome]} <i /> {(t.length / 1000).toFixed(2)} km
+              {t.tagline} <i /> {(t.length / 1000).toFixed(2)} km
             </div>
             <div className="row pb">
               <Timer />
@@ -91,6 +121,7 @@ export function Landing() {
           {tr("DO A LAP")} <ArrowRight strokeWidth={3.6} />
         </button>
         <PaceButton />
+        <MoodSelector compact/>
       </div>
       <div className="bottom">
         <nav className="dock">

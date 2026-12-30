@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "map:fetch:city": "tsx scripts/free-roam/fetch-city.ts",
     "dev": "pnpm --parallel --filter @gravelday/server --filter @gravelday/web run dev",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",

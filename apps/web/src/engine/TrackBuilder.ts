@@ -7,6 +7,8 @@ import {
   type TrackData,
   type Point,
 } from "@gravelday/shared";
+import { NightlifeProps } from "./NightlifeProps";
+import { RoadLighting } from "./RoadLighting";
 import { gateFlags } from "./GateFlags";
 import { palettes, sign, texture } from "./Renderer";
 import { mat, mesh, box, black, batch, mergeStatic } from "./geometry";
@@ -18,6 +20,7 @@ export function xyz(p: Point, d: number, y = 0) {
     p.z + Math.sin(p.h) * d,
   );
 }
+
 function roadMap(seed: number, tint: string) {
   const r = random(seed);
   const map = texture(1024, 1024, (c) => {
@@ -49,10 +52,16 @@ export function buildTrack(world: T.Scene, track: TrackData) {
     n = p.length,
     r = random(seed),
     query = trackQuery(track);
-  const [, horizon, road, earth, rock, peak, tree, tip] = palettes[b];
+  const city=new NightlifeProps(world,track);
+  const open = /^(NICE Road|Electronic City|Hesaraghatta|Yelahanka)/.test(
+    track.name,
+  );
+  const [, horizon, road, earth, rock, peak, foliage, tips] = palettes[b];
+  const tree=b===5||b===3?"#20524b":foliage,tip=b===5?"#75a239":b===3?"#399b75":tips;
   const terrain = mat(earth),
     dirt = mat("#ffffff");
   dirt.map = roadMap(seed, road);
+  const lighting=new RoadLighting(dirt,track.length);
   const at = (i: number) => p[(i + n) % n];
   function strip(
     offsets: ((a: Point) => number)[],
@@ -80,7 +89,9 @@ export function buildTrack(world: T.Scene, track: TrackData) {
     g.setIndex(idx);
     g.computeVertexNormals();
     m.side = T.DoubleSide;
-    mesh(world, g, m).castShadow = false;
+    const surface=mesh(world,g,m);
+    surface.castShadow=false;
+    if(m===dirt)surface.name="road";
   }
   strip(
     [-1, -0.5, 0, 0.5, 1].map((s) => (a) => a.width * s),
@@ -111,16 +122,15 @@ export function buildTrack(world: T.Scene, track: TrackData) {
       z = pos.getZ(i),
       q = query(x, z),
       d = Math.hypot(x - q.cx, z - q.cz);
-    const fade = clamp((d - 14) / 28, 0, 1);
+    const fade = clamp((d - 28) / 28, 0, 1);
     pos.setY(
       i,
-      q.y - 2 + fade * (8 + r() * 4 + 5 * Math.sin(x / 25) * Math.cos(z / 30)),
+      q.y - clamp(q.d,-12,12)*q.bank - 1.5 + fade * (8 + r() * 4 + 5 * Math.sin(x / 25) * Math.cos(z / 30)),
     );
   }
   field.computeVertexNormals();
   mesh(world, field, terrain).castShadow = false;
   const mountains: number[][] = [],
-    snow: number[][] = [],
     rocks: number[][] = [],
     leaves: number[][] = [],
     trunks: number[][] = [],
@@ -131,7 +141,7 @@ export function buildTrack(world: T.Scene, track: TrackData) {
       rad = 375 + r() * 210,
       x = Math.cos(a) * rad,
       z = Math.sin(a) * rad,
-      h = 85 + r() * 130,
+      h = (85 + r() * 130) * (open ? 0.2 : b === 1 ? .68 : b===5 ? .30 : 0.21),
       w = 55 + r() * 95;
     mountains.push([
       x,
@@ -143,17 +153,7 @@ export function buildTrack(world: T.Scene, track: TrackData) {
       a,
       color(r() > 0.4 ? peak : rock),
     ]);
-    if (b === 1 || b === 3)
-      snow.push([
-        x,
-        h * 0.85 - 25,
-        z,
-        w * 0.31,
-        h * 0.3,
-        w * 0.31,
-        a,
-        0xfce5ed,
-      ]);
+
     if (i % 3 === 0)
       clouds.push([
         x,
@@ -172,12 +172,12 @@ export function buildTrack(world: T.Scene, track: TrackData) {
     mountains,
     false,
   );
-  batch(world, new T.ConeGeometry(1, 1, 7), snow, false);
   batch(world, new T.DodecahedronGeometry(1), clouds, false);
   const metal = mat("#bfb9ba"),
     wood = mat("#52404a"),
     red = mat("#f73023"),
-    white = mat("#fffbea");
+    white = mat("#fffbea"),
+    yellow = mat("#ffbc10");
   const rail = new T.Group();
   world.add(rail);
   const arrowMat = new T.MeshBasicMaterial({
@@ -236,16 +236,16 @@ export function buildTrack(world: T.Scene, track: TrackData) {
         }
       }
       if (i % 5 === 0) {
-        const o = spot(a.width + 1);
+        const o = spot(a.width + 6.4);
         for (const [m, y, h] of [
-          [white, 0.47, 0.94],
-          [red, 0.76, 0.18],
-          [wood, 0.12, 0.24],
+          [white, 0.48, .32],
+          [yellow, 0.79, 0.3],
+          [black, 0.16, 0.32],
         ] as const)
           box(rail, m, 0.18, h, 0.18, o.x, o.y + y, o.z);
       }
       if (i % 32 === 0 && i > 0 && side === 1) {
-        const o = spot(a.width + 2, 1.2);
+        const o = spot(a.width + 6.5, 1.2);
         box(rail, wood, 0.09, 1.55, 0.09, o.x, o.y - 0.5, o.z);
         box(
           rail,
@@ -258,8 +258,12 @@ export function buildTrack(world: T.Scene, track: TrackData) {
           o.z,
         ).rotation.y = -a.h;
       }
-      for (let j = 0; j < 7; j++) {
-        const d = a.width + 1.4 + r() * 8,
+      // Open up the approach to every sign so a canopy never obscures its text.
+      const station=spot(15);
+      const busy=city.layout.used.some(lot=>(station.x-lot.x)**2+(station.z-lot.z)**2<(lot.w>=4.6?15:5)**2);
+      if(busy)continue;
+      for (let j = 0; j < 5; j++) {
+        const d = a.width + 9 + r() * 3,
           o = spot(d, -0.1),
           s = 0.1 + r() ** 4 * (d > 11 ? 1.65 : 0.38);
         o.z += (r() - 0.5) * 1.8;
@@ -286,10 +290,10 @@ export function buildTrack(world: T.Scene, track: TrackData) {
             color(r() > 0.5 ? tree : tip),
           ]);
       }
-      if (r() < 0.52) {
-        const d = 12 + r() * 4,
-          o = spot(d, -0.72),
-          s = (b === 0 ? 1 : b === 5 ? 3 : 5) * (r() + 0.7);
+      if (r() < (open ? 0.12 : 0.52)) {
+        const d = 17 + r() * 2,
+          o = spot(d, -1.1),
+          s = (b === 0 || b === 5 ? 3 : 5) * (r() + 0.7);
         trunks.push([
           o.x,
           o.y + s * 0.31,
@@ -302,12 +306,12 @@ export function buildTrack(world: T.Scene, track: TrackData) {
         ]);
         for (let k = 0; k < 3; k++)
           leaves.push([
-            o.x,
-            o.y + s * (0.48 + k * 0.23),
+            o.x+(k-1)*s*.22,
+            o.y + s * (0.74 + k * 0.12),
             o.z,
-            s * (0.34 - k * 0.06),
-            s * 0.62,
-            s * (0.34 - k * 0.06),
+            s * .32,
+            s * .31,
+            s * .32,
             i,
             color(k === 2 || (b === 2 && r() > 0.45) ? tip : tree),
           ]);
@@ -320,9 +324,9 @@ export function buildTrack(world: T.Scene, track: TrackData) {
   batch(world, new T.CylinderGeometry(1, 1, 1, 6), trunks, true, 275);
   batch(
     world,
-    b === 2 || b === 0
+    b !== 1
       ? new T.DodecahedronGeometry(1)
-      : new T.CylinderGeometry(b === 5 ? 0.9 : 0, 1, 1, 7),
+      : new T.CylinderGeometry(0, 1, 1, 7),
     leaves,
     true,
     275,
@@ -352,8 +356,28 @@ export function buildTrack(world: T.Scene, track: TrackData) {
   }
   box(gate, black, 14.9, 1.84, 0.71, 0, 5.93, 0, 0.015);
   box(gate, checker, 14.7, 1.52, 0.73, 0, 5.93, 0);
-  box(gate, sign("GRAVELDAY.IO", "#e82d25"), 9.7, 1.66, 0.75, 0, 5.93, 0);
-  return [-1, 0, 1].map(
+  const banner = new T.MeshBasicMaterial({
+    map: texture(1024, 176, (c) => {
+      c.fillStyle = "#ce231b";
+      c.fillRect(0, 0, 1024, 176);
+      c.fillStyle = "#fff9e9";
+      c.textAlign = "center";
+      c.font = "italic 900 86px Arial";
+      c.fillText(track.name.toUpperCase(), 512, 89, 970);
+      c.fillStyle = "#17141e";
+      c.fillRect(0, 111, 1024, 65);
+      c.font = "bold 40px Arial";
+      c.fillStyle = "#ffcd30";
+      c.fillText(
+        "GRAVELDAY.IO" + (track.tagline ? "   /   " + track.tagline : ""),
+        512,
+        157,
+        980,
+      );
+    }),
+  });
+  box(gate, banner, 9.7, 1.66, 0.75, 0, 5.93, 0);
+  const lights = [-1, 0, 1].map(
     (x) =>
       mesh(
         gate,
@@ -364,4 +388,5 @@ export function buildTrack(world: T.Scene, track: TrackData) {
         0.12,
       ).material as T.MeshBasicMaterial,
   );
+  return {lights,city,lighting};
 }

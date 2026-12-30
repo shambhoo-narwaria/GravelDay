@@ -73,7 +73,7 @@ export function CoDriver() {
               {t(label)} <b dir="ltr">{lapTime(goal.claimedTimeMs)}</b>
             </span>
           )}
-          {!g.input.mobile && (
+          {!o.showTouch && (
             <span>
               <kbd>W</kbd> {t("Gas")} <kbd>A</kbd>
               <kbd>D</kbd> {t("Steering")} <kbd>S</kbd> {t("Brake")}

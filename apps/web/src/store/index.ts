@@ -31,7 +31,10 @@ export function bind(g: GameEngine) {
   language(g.settings.language);
   recorder = new ClipRecorder(g, toast);
   g.afterDraw = () => recorder.draw();
-  g.beforeDraw = onlineDraw;
+  g.beforeDraw = () => {
+    ghost.model?.applyLights(g.mood.state.beams,g.mood.state.lamps,g.settings.graphics);
+    onlineDraw();
+  };
   ghost = new GhostManager(g);
   g.update = () => ui.setState((s) => ({ frame: s.frame + 1 }));
   g.keyHook = (k) => {
@@ -74,6 +77,7 @@ export function bind(g: GameEngine) {
 }
 export function settings(change: Partial<GameEngine["settings"]>) {
   Object.assign(game.settings, change);
+  if (change.steering) game.input.listenForTilt(change.steering === "tilt");
   if (change.language) language(change.language);
   localStorage.setItem("gd.settings", JSON.stringify(game.settings));
   if (change.graphics) game.resize();

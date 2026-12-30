@@ -3,11 +3,10 @@ import { useState, useEffect, type FormEvent } from "react";
 import {
   archive,
   stage,
-  utc,
+  rallyDate,
   lapTime,
   flag,
   countries,
-  biomes,
   type Lap,
   type Replay,
   type Profile,
@@ -176,7 +175,7 @@ export function Archive() {
           <div>
             {a.name}
             <p>
-              {a.date} · {biomes[a.biome]}
+              {a.date} · {a.tagline}
             </p>
           </div>
           <button
@@ -193,7 +192,7 @@ export function Archive() {
   );
 }
 export function Standings() {
-  const [date, D] = useState(utc()),
+  const [date, D] = useState(rallyDate()),
     [platform, P] = useState("all"),
     [tab, T] = useState("verified"),
     [page, N] = useState(1),
@@ -256,7 +255,7 @@ export function Standings() {
             N(1);
           }}
         >
-          {platform === "all" ? "All devices" : "Mobile"}
+          {platform === "all" ? "All devices" : tr("Mobile")}
         </button>
         <button onClick={() => modal("Nations Cup")}>
           {tr("Nations Cup")}
@@ -274,7 +273,10 @@ export function Standings() {
             #{(page - 1) * 25 + i + 1} {flag(l.user.countryCode)}{" "}
             {l.user.username}
           </b>
-          <span className="mono">{lapTime(l.lapTimeMs)}</span>
+          <span className="mono">
+            {lapTime(l.lapTimeMs)}{" "}
+            {l.platform === "mobile" && <small> · {tr("Mobile")}</small>}
+          </span>
           <button onClick={() => load(l.id, false)}>{tr("Race ghost")}</button>
           <button onClick={() => load(l.id, true)}>Watch</button>
         </div>

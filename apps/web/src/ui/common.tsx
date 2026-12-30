@@ -92,10 +92,27 @@ export function HowTo() {
   return (
     <Modal title="How to play">
       <p>
-        One new stage every midnight UTC. Cross all ten gates in order and beat
-        your best time. Anyone can drive. Sign in for verified times and
-        rewards.
+        A new Bengaluru stage opens at midnight IST. Cross all ten gates in
+        order and beat your best time. Anyone can drive. Sign in for verified
+        times and rewards.
       </p>
+      <h3>{tr("Touch controls")}</h3>
+      <p>
+        {tr(
+          "Hold Gas to accelerate. Brake slows the car, then reverses. Hold both pedals or use the optional HB button to slide.",
+        )}
+      </p>
+      <p>
+        {tr(
+          "Slide between arrows to steer, or use Settings to choose Drag slider or Tilt. On HTTPS, tap Tilt to allow access, hold the phone level and tap Calibrate.",
+        )}
+      </p>
+      <p>
+        {tr(
+          "Auto-accelerate drives until you brake. Swap sides with Left-handed layout. Adjust size, opacity and vibration in Settings. Use the top buttons for camera, restart, pause and fullscreen where available.",
+        )}
+      </p>
+      <h3>{tr("Controls")}</h3>
       {[
         "W / ↑   Accelerate",
         "S / ↓   Brake • hold for reverse",
@@ -113,10 +130,7 @@ export function HowTo() {
         Lift off before a bend, turn in and use a short handbrake tap to rotate.
         Feed in power as you straighten up.
       </p>
-      <p>
-        On touchscreens press both pedals to slide. With a controller use the
-        left stick, triggers, X, Y and D-pad up.
-      </p>
+      <p>With a controller use the left stick, triggers, X, Y and D-pad up.</p>
       <h3>{tr("Pace cars")}</h3>
       <p>
         {tr(
@@ -129,10 +143,11 @@ export function HowTo() {
         at least 5 metres above 38 km/h and straighten up to record a drift.
         Only lap time counts for the leaderboard.
       </p>
-      <h3>iPhone fullscreen</h3>
+      <h3>{tr("Add to Home Screen")}</h3>
       <p>
-        Open in Safari, tap Share → Add to Home Screen, then launch from your
-        new icon.
+        {tr(
+          "Use HTTPS. On iPhone open Safari → Share → Add to Home Screen. On Android use Chrome → Menu → Add to Home screen or Install app.",
+        )}
       </p>
     </Modal>
   );

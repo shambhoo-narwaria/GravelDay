@@ -1,5 +1,6 @@
 import { rally } from "./rally";
 const copy: Record<string, string> = {
+  kn: "ಕನ್ನಡ|ಓಟ ಆರಂಭಿಸಿ|ಇಂದಿನ ಹಂತ|ನಿಮ್ಮ ದಾಖಲೆ|ಫಲಿತಾಂಶ|ಹಿಂದಿನ ಓಟ|ಆನ್‌ಲೈನ್|ಸ್ನೇಹಿತರು|ಗ್ಯಾರೇಜ್|ಕ್ಲಿಪ್‌ಗಳು|ಸೆಟ್ಟಿಂಗ್‌ಗಳು|ಲಾಗಿನ್|ಭಾಷೆ|ಕ್ಯಾಮೆರಾ|ಗ್ರಾಫಿಕ್ಸ್|ಫ್ರೇಮ್ ದರ|ಒಟ್ಟು ಧ್ವನಿ|ಧ್ವನಿ ಪರಿಣಾಮ|ಸಂಗೀತ|ನಿಯಂತ್ರಣಗಳು|ಓರೆ ಮಾಡಿ|ಸೂಕ್ಷ್ಮತೆ|ಸ್ಟೀರಿಂಗ್|ನಿಧಾನ|ತಕ್ಷಣ|ಗುಂಡಿಗಳು|ಗಾತ್ರ|ಆಡುವ ವಿಧಾನ|ಟ್ಯೂನಿಂಗ್|ಮತ್ತೆ ಆರಂಭಿಸಿ|ವಿರಾಮ|ಮುಂದುವರಿಸಿ|ಮುಖ್ಯ ಪುಟ|ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ|ಓಟ ಮುಗಿದಿದೆ|ಸತತ ದಿನಗಳು|ರಾಷ್ಟ್ರಗಳ ಕಪ್|ಅಂಗಡಿ|ಪೆಟ್ಟಿಗೆಗಳು|ಖಾತೆ|ಖಾತೆ ತೆರೆಯಿರಿ|ಇಮೇಲ್|ಗುಪ್ತಪದ|ದೇಶ|ಬಳಕೆದಾರರ ಹೆಸರು|ನೋಂದಣಿ|ಹೊರಬನ್ನಿ|ಮರುಪ್ರಸಾರ|ಆಡಿ|ಮುಚ್ಚಿ|ಘೋಸ್ಟ್ ಜೊತೆ ಓಡಿ|ಗೇಟ್‌ಗಳು|ವೇಗ|ಬ್ರೇಕ್|ಸಂಗೀತ ಪಟ್ಟಿ|ಲಾಗ್ ಔಟ್|ಖಾತೆ ಅಳಿಸಿ|ತ್ವರಿತ ಓಟ|ಓಟ ಆಯೋಜಿಸಿ|ಓಟ ಸೇರಿ|ಅಭ್ಯಾಸದ ಓಟಗಳು|ಮರುಹೊಂದಿಸಿ|ಟ್ಯೂನಿಂಗ್ ಮುಗಿಸಿ|ಹೊಸ ದಾಖಲೆ!|ವಿರಾಮ",
   en: "English|DO A LAP|Daily stage|Personal best|Standings|Archive|Online|Friends|Garage|My clips|Settings|Sign in|Language|Camera|Graphics|Frame rate|Master|Effects|Music|Controls|Tilt|Tilt strength|Steering|Smooth|Instant|Buttons|UI size|How to play|Tuning|Restart|Pause|Resume|Main menu|Retry|Lap complete|Streak|Nations Cup|Shop|Crates|Account|Create account|Email|Password|Country|Username|Register|Exit|Replay|Play|Close|Race ghost|Gates|Gas|Brake|Soundtrack|Sign out|Delete account|Quick match|Host a race|Join race|Unranked test laps|Reset|Exit tuning|Personal best!|Paused",
   zh: "简体中文|跑一圈|每日赛段|个人最佳|排行榜|历史赛道|在线|好友|车库|我的片段|设置|登录|语言|镜头|画质|帧率|主音量|音效|音乐|控制|倾斜|倾斜强度|转向|平滑|即时|按钮|界面大小|玩法|调校|重启|暂停|继续|主菜单|重试|完赛|连续挑战|国家杯|商店|宝箱|账户|创建账户|电子邮件|密码|国家|用户名|注册|退出|回放|播放|关闭|挑战幽灵|检查点|油门|刹车|配乐|退出登录|删除账户|快速匹配|创建比赛|加入比赛|非排位测试|重置|退出调校|个人最佳！|已暂停",
   es: "Español|Dar una vuelta|Etapa diaria|Mejor marca|Clasificación|Archivo|En línea|Amigos|Garaje|Mis clips|Ajustes|Acceder|Idioma|Cámara|Gráficos|Fotogramas|Volumen|Efectos|Música|Controles|Inclinación|Sensibilidad|Dirección|Suave|Instantánea|Botones|Tamaño de interfaz|Cómo jugar|Ajuste|Reiniciar|Pausa|Continuar|Menú principal|Reintentar|Vuelta completa|Racha|Copa de Naciones|Tienda|Cajas|Cuenta|Crear cuenta|Correo|Contraseña|País|Usuario|Registrarse|Salir|Repetición|Reproducir|Cerrar|Correr contra fantasma|Puertas|Acelerar|Frenar|Banda sonora|Salir de cuenta|Eliminar cuenta|Partida rápida|Crear carrera|Unirse|Pruebas sin clasificar|Restablecer|Salir de ajustes|¡Récord personal!|Pausa",
@@ -27,6 +28,54 @@ export function language(code: string) {
     (copy.en + "|" + rally.en).split("|").map((x, i) => [x, values[i]]),
   );
 }
+const kannadaControls: Record<string, string> = {
+  "Bengaluru mood":"ಬೆಂಗಳೂರು ವಾತಾವರಣ",
+  "Friday Night":"ಶುಕ್ರವಾರ ರಾತ್ರಿ",
+  "Monsoon Dusk":"ಮಳೆಗಾಲದ ಸಂಜೆ",
+  "Morning Mist":"ಬೆಳಗಿನ ಮಂಜು",
+  "Headlights":"ಮುಂದಿನ ದೀಪಗಳು",
+  Auto:"ಸ್ವಯಂಚಾಲಿತ",On:"ಆನ್",Off:"ಆಫ್",
+  "Split buttons": "ಎರಡು ಗುಂಡಿಗಳು",
+  "Drag slider": "ಎಳೆದು ತಿರುಗಿಸಿ",
+  "Touch controls": "ಸ್ಪರ್ಶ ನಿಯಂತ್ರಣಗಳು",
+  "Tilt sensitivity": "ಓರೆಯ ಸೂಕ್ಷ್ಮತೆ",
+  Calibrate: "ಮಧ್ಯಕ್ಕೆ ಹೊಂದಿಸಿ",
+  "Tilt centered": "ಮಧ್ಯಕ್ಕೆ ಹೊಂದಿಸಲಾಗಿದೆ",
+  "Tilt requires HTTPS": "ಓರೆ ನಿಯಂತ್ರಣಕ್ಕೆ HTTPS ಅಗತ್ಯ",
+  "No sensor data. Tap Tilt to allow access.":
+    "ಸೆನ್ಸರ್ ಮಾಹಿತಿ ಇಲ್ಲ. ಅನುಮತಿಗಾಗಿ ಓರೆ ಮಾಡಿ ಒತ್ತಿ.",
+  "Orientation unavailable or permission denied":
+    "ಸೆನ್ಸರ್ ಲಭ್ಯವಿಲ್ಲ ಅಥವಾ ಅನುಮತಿ ಸಿಗಲಿಲ್ಲ",
+  Left: "ಎಡ",
+  Right: "ಬಲ",
+  "Auto-accelerate": "ಸ್ವಯಂ ವೇಗ",
+  "Handbrake button": "ಹ್ಯಾಂಡ್‌ಬ್ರೇಕ್ ಗುಂಡಿ",
+  "Haptic vibration": "ಕಂಪನ",
+  "Left-handed layout": "ಎಡಗೈ ವಿನ್ಯಾಸ",
+  "Button size": "ಗುಂಡಿಯ ಗಾತ್ರ",
+  "Button opacity": "ಗುಂಡಿಯ ಅಪಾರದರ್ಶಕತೆ",
+  "Rotate for wide view": "ಅಡ್ಡವಾಗಿ ತಿರುಗಿಸಿ",
+  Fullscreen: "ಪೂರ್ಣ ತೆರೆ",
+  "Fullscreen unavailable": "ಪೂರ್ಣ ತೆರೆ ಲಭ್ಯವಿಲ್ಲ",
+  Mobile: "ಮೊಬೈಲ್",
+  Download: "ಡೌನ್‌ಲೋಡ್",
+  "Share clip": "ಕ್ಲಿಪ್ ಹಂಚಿಕೊಳ್ಳಿ",
+  "Add to Home Screen": "ಮುಖಪುಟಕ್ಕೆ ಸೇರಿಸಿ",
+  "Use HTTPS. On iPhone open Safari → Share → Add to Home Screen. On Android use Chrome → Menu → Add to Home screen or Install app.":
+    "HTTPS ಬಳಸಿ. ಐಫೋನ್‌ನಲ್ಲಿ Safari → Share → Add to Home Screen ಆಯ್ಕೆ ಮಾಡಿ. ಆಂಡ್ರಾಯ್ಡ್‌ನಲ್ಲಿ Chrome → Menu → Add to Home screen ಅಥವಾ Install app ಒತ್ತಿ.",
+  "Hold Gas to accelerate. Brake slows the car, then reverses. Hold both pedals or use the optional HB button to slide.":
+    "ವೇಗ ಹೆಚ್ಚಿಸಲು ವೇಗ ಗುಂಡಿ ಒತ್ತಿ ಹಿಡಿಯಿರಿ. ಬ್ರೇಕ್ ಹಿಡಿದರೆ ಕಾರು ನಿಧಾನವಾಗಿ ನಿಂತು ಹಿಂದಕ್ಕೆ ಚಲಿಸುತ್ತದೆ. ಜಾರಲು ಎರಡೂ ಪೆಡಲ್‌ಗಳನ್ನು ಒತ್ತಿ ಅಥವಾ HB ಬಳಸಿ.",
+  "Slide between arrows to steer, or use Settings to choose Drag slider or Tilt. On HTTPS, tap Tilt to allow access, hold the phone level and tap Calibrate.":
+    "ತಿರುಗಲು ಬಾಣಗಳ ನಡುವೆ ಬೆರಳನ್ನು ಸರಿಸಿ. ಸೆಟ್ಟಿಂಗ್‌ಗಳಲ್ಲಿ ಎಳೆಯುವ ಅಥವಾ ಓರೆ ಮಾಡುವ ಆಯ್ಕೆ ಇದೆ. HTTPS ಪುಟದಲ್ಲಿ ಓರೆ ಮಾಡಲು ಅನುಮತಿ ನೀಡಿ, ಫೋನ್ ಸಮವಾಗಿ ಹಿಡಿದು ಮಧ್ಯಕ್ಕೆ ಹೊಂದಿಸಿ ಒತ್ತಿ.",
+  "Auto-accelerate drives until you brake. Swap sides with Left-handed layout. Adjust size, opacity and vibration in Settings. Use the top buttons for camera, restart, pause and fullscreen where available.":
+    "ಸ್ವಯಂ ವೇಗವು ಬ್ರೇಕ್ ಒತ್ತುವವರೆಗೆ ಕಾರನ್ನು ಓಡಿಸುತ್ತದೆ. ಎಡಗೈ ವಿನ್ಯಾಸದಿಂದ ಬದಿ ಬದಲಿಸಿ. ಸೆಟ್ಟಿಂಗ್‌ಗಳಲ್ಲಿ ಗಾತ್ರ, ಪಾರದರ್ಶಕತೆ ಮತ್ತು ಕಂಪನ ಬದಲಿಸಿ. ಕ್ಯಾಮೆರಾ, ಮರುಪ್ರಾರಂಭ, ವಿರಾಮ ಮತ್ತು ಪೂರ್ಣ ತೆರೆಗೆ ಮೇಲಿನ ಗುಂಡಿಗಳನ್ನು ಬಳಸಿ.",
+};
 export function t(key: string) {
-  return dictionary.get(key) ?? key;
+  return (
+    dictionary.get(key) ??
+    (document.documentElement.lang === "kn"
+      ? kannadaControls[key]
+      : undefined) ??
+    key
+  );
 }

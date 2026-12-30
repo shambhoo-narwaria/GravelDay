@@ -9,23 +9,24 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource/barlow-condensed": "^5.2.0",
+    "@fontsource/noto-sans-kannada": "^6.0.0",
     "@gravelday/shared": "workspace:*",
+    "idb": "8.0.3",
+    "lucide-react": "0.548.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "three": "0.180.0",
-    "zustand": "5.0.8",
-    "idb": "8.0.3",
-    "@fontsource/barlow-condensed": "^5.2.0",
-    "lucide-react": "0.548.0"
+    "zustand": "5.0.8"
   },
   "devDependencies": {
-    "@types/three": "0.180.0",
+    "@tailwindcss/vite": "4.1.16",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "vite": "^7.2.0",
+    "@types/three": "0.180.0",
     "@vitejs/plugin-react": "^5.0.0",
-    "@tailwindcss/vite": "4.1.16",
+    "fake-indexeddb": "6.2.4",
     "tailwindcss": "4.1.16",
-    "fake-indexeddb": "6.2.4"
+    "vite": "^7.2.0"
   }
 }

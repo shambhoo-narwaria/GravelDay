@@ -3,17 +3,18 @@ import type { Vehicle } from "@gravelday/shared";
 export class Effects {
   dust: T.InstancedMesh;
   skids: T.InstancedMesh;
-  clouds = Array.from({ length: 86 }, () => ({
-    v: new T.Vector3(),
-    age: 1,
-    size: 0,
-    dx: 0,
-    dz: 0,
-  }));
+  clouds;
   k = 0;
   j = 0;
   obj = new T.Object3D();
-  constructor(world: T.Scene, color: string) {
+  constructor(world: T.Scene, color: string, mobile: boolean) {
+    this.clouds = Array.from({ length: mobile ? 42 : 86 }, () => ({
+      v: new T.Vector3(),
+      age: 1,
+      size: 0,
+      dx: 0,
+      dz: 0,
+    }));
     this.dust = new T.InstancedMesh(
       new T.IcosahedronGeometry(1),
       new T.MeshBasicMaterial({
@@ -22,7 +23,7 @@ export class Effects {
         opacity: 0.27,
         depthWrite: false,
       }),
-      86,
+      this.clouds.length,
     );
     this.skids = new T.InstancedMesh(
       new T.PlaneGeometry(0.22, 1.12),
@@ -40,6 +41,9 @@ export class Effects {
       m.frustumCulled = false;
       m.count = 0;
     }
+  }
+  tint(color:T.Color) {
+    (this.dust.material as T.MeshBasicMaterial).color.copy(color);
   }
   update(c: Vehicle) {
     const slip = Math.abs(c.slipAngleDeg),
@@ -59,7 +63,7 @@ export class Effects {
           this.skids.count = Math.min(this.j, 640);
           this.skids.instanceMatrix.needsUpdate = true;
         }
-        const cloud = this.clouds[this.k++ % 86];
+        const cloud = this.clouds[this.k++ % this.clouds.length];
         cloud.age = 0;
         const intensity = Math.min(1, Math.abs(c.forwardSpeedKmh) / 110);
         cloud.size = Math.min(0.85, 0.19 + slip * 0.036) * intensity;
@@ -79,7 +83,7 @@ export class Effects {
       o.updateMatrix();
       this.dust.setMatrixAt(i, o.matrix);
     });
-    this.dust.count = Math.min(this.k, 86);
+    this.dust.count = Math.min(this.k, this.clouds.length);
     this.dust.instanceMatrix.needsUpdate = true;
   }
 }

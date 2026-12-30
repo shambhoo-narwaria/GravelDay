@@ -30,7 +30,7 @@ export class GhostManager {
   constructor(public game: GameEngine) {}
   reset() {
     const g = this.game;
-    if (this.model) dispose(this.model.root);
+    if (this.model?.root.parent) dispose(this.model.root);
     this.model = undefined;
     this.ghost = undefined;
     this.delta = undefined;

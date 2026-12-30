@@ -8,7 +8,7 @@ import {
   generate,
   race,
   stage,
-  utc,
+  rallyDate,
   verifyReplay,
   snapshot,
   mapDate,
@@ -132,7 +132,7 @@ export async function multiplayer(app: FastifyInstance, now = Date.now) {
         code,
         host: m.peer.id,
         expires: now() + 840000,
-        date: utc(),
+        date: rallyDate(),
         laps: 1,
         players: [],
       },
@@ -317,7 +317,7 @@ export async function multiplayer(app: FastifyInstance, now = Date.now) {
         paintId: user.activePaintId,
       });
       const best = await db.lapRecord.findFirst({
-        where: { userId: user.id, stageDate: utc() },
+        where: { userId: user.id, stageDate: rallyDate() },
         orderBy: { lapTimeMs: "asc" },
       });
       if (best)

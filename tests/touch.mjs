@@ -40,6 +40,66 @@ try {
   console.log(
     "Touch acceleration, two-pedal slide, release, pause, rotation and retry passed",
   );
+  if (await p.evaluate(() => window.isSecureContext)) {
+    await p.getByTitle("Pause").tap();
+    await tap("Main menu");
+    // Exercise the permission/gesture path without using real hardware.
+    await p.evaluate(() => {
+      window.probes = { requests: 0, locks: 0, vibrations: [] };
+      DeviceOrientationEvent.requestPermission = async () => {
+        probes.requests++;
+        return "granted";
+      };
+      Object.defineProperties(navigator, {
+        wakeLock: {
+          value: {
+            request: async () => {
+              probes.locks++;
+              return {
+                released: false,
+                async release() {
+                  probes.locks--;
+                  this.released = true;
+                },
+              };
+            },
+          },
+        },
+        vibrate: { value: (ms) => probes.vibrations.push(ms) },
+      });
+    });
+    await p.getByTitle("Settings").tap();
+    await tap("Tilt");
+    await p.getByLabel("Haptic vibration").check();
+    const orient = (gamma) =>
+      p.evaluate((gamma) => {
+        window.dispatchEvent(
+          new DeviceOrientationEvent("deviceorientation", { gamma, beta: 0 }),
+        );
+      }, gamma);
+    await p.setViewportSize({ width: 390, height: 844 });
+    await orient(3);
+    await tap("Calibrate");
+    await p.locator("header button").tap();
+    await tap("DO A LAP");
+    await p.waitForFunction(
+      () =>
+        probes.locks === 1 &&
+        probes.requests === 1 &&
+        probes.vibrations.includes(12),
+    );
+    await orient(23);
+    assert(await p.evaluate(() => game.input.tilt.read(5) > 0.5));
+    assert(!(await p.locator(".pad-left").isVisible()));
+    await p.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await p.waitForFunction(() => game.paused && probes.locks === 0);
+    await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await tap("Resume");
+    await p.waitForFunction(() => probes.locks === 1);
+    console.log(
+      "Simulated tilt permission, calibration, haptics, blur and wake lock passed",
+    );
+  }
   await end();
 } finally {
   await browser.close();

@@ -1,9 +1,30 @@
+import { moods,type Headlights } from "./moodPresets";
 import { clamp, type Input } from "@gravelday/shared";
+import { TiltInput, TouchInput, type Steering } from "./TouchInput";
+
+const mobile =
+  navigator.maxTouchPoints > 0 ||
+  matchMedia("(any-pointer: coarse)").matches ||
+  /Android|iPhone|iPad/.test(navigator.userAgent);
+const lowEnd =
+  mobile &&
+  ((navigator.hardwareConcurrency || 8) <= 4 ||
+    ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <=
+      4);
+
 export const defaults = {
-  graphics: "High" as import("./Renderer").Graphics,
-  fps: 60,
+  mood:moods[0] as (typeof moods)[number],
+  headlights:"Auto" as Headlights,
+  graphics: (lowEnd ? "Low" : "High") as import("./Renderer").Graphics,
+  fps: lowEnd ? 30 : 60,
   camera: 0,
-  tilt: false,
+  steering: "split" as Steering,
+  showTouch: mobile,
+  autoGas: false,
+  leftHanded: false,
+  dedicatedHB: false,
+  haptics: false,
+  opacity: 90,
   strength: 5,
   smooth: true,
   guidance: true,
@@ -17,22 +38,39 @@ export const defaults = {
   language: navigator.language.split("-")[0],
 };
 export type Settings = typeof defaults;
+export function loadSettings(): Settings {
+  const saved = JSON.parse(localStorage.getItem("gd.settings") || "{}");
+  const { tilt, ...values } = saved;
+  if(!moods.includes(values.mood))delete values.mood;
+  if(!["Auto","On","Off"].includes(values.headlights))delete values.headlights;
+  return { ...defaults, steering: tilt ? "tilt" : "split", ...values };
+}
+
 export class InputManager {
   keys = new Set<string>();
   steer = 0;
-  tilt = 0;
+  tilt = new TiltInput();
+  touch = new TouchInput();
+  mobile = mobile;
   last = [false, false];
-  mobile =
-    matchMedia("(pointer:coarse)").matches ||
-    /Android|iPhone|iPad/.test(navigator.userAgent);
+  suspended = false;
   constructor(public action: (key: string) => void) {
     addEventListener("keydown", this.down);
     addEventListener("keyup", this.up);
-    addEventListener("blur", this.clear);
-    addEventListener("deviceorientation", this.orient);
+    addEventListener("focus", this.resume);
+  }
+  listenForTilt(active: boolean) {
+    removeEventListener("deviceorientation", this.orient);
+    if (active && window.isSecureContext)
+      addEventListener("deviceorientation", this.orient);
   }
   orient = (e: DeviceOrientationEvent) => {
-    this.tilt = (e.gamma ?? 0) / 125;
+    if (e.gamma != null && e.beta != null)
+      this.tilt.update(
+        e.gamma,
+        e.beta,
+        screen.orientation?.angle ?? window.orientation ?? 0,
+      );
   };
   down = (e: KeyboardEvent) => {
     if (
@@ -52,8 +90,21 @@ export class InputManager {
     this.keys.add(e.code);
   };
   up = (e: KeyboardEvent) => this.keys.delete(e.code);
-  clear = () => this.keys.clear();
+  clear = () => {
+    this.keys.clear();
+    this.touch.clear();
+    this.steer = 0;
+  };
+  suspend = () => {
+    this.suspended = true;
+    this.clear();
+  };
+  resume = () => {
+    this.suspended = false;
+  };
   read(o: Settings): Input {
+    if (this.suspended || document.hidden)
+      return { steer: 0, throttle: 0, brake: 0, handbrake: 0 };
     const p = navigator.getGamepads?.()[0],
       b = (i: number) => p?.buttons[i]?.value ?? 0,
       k = (...keys: string[]) => (keys.some((a) => this.keys.has(a)) ? 1 : 0);
@@ -63,27 +114,41 @@ export class InputManager {
       this.last[i] = !!b(n);
     });
     const desired = clamp(
-      (o.tilt ? this.tilt * o.strength : 0) +
+      (o.steering === "tilt" ? this.tilt.read(o.strength) : 0) +
+        this.touch.steer +
         (Math.abs(axis) > 0.1 ? axis : 0) +
         k("KeyD", "ArrowRight") -
         k("KeyA", "ArrowLeft"),
       -1,
       1,
     );
-    this.steer += (desired - this.steer) * (o.smooth ? 0.26 : 1);
-    const throttle = Math.max(k("KeyW", "ArrowUp"), b(7)),
-      brake = Math.max(k("KeyS", "ArrowDown"), b(6));
+    const recenter =
+      o.steering === "drag" && !this.touch.held("drag") && !desired;
+    this.steer += (desired - this.steer) * (o.smooth || recenter ? 0.26 : 1);
+    const brake = Math.max(
+      k("KeyS", "ArrowDown"),
+      b(6),
+      Number(this.touch.held("brake")),
+    );
+    const throttle = Math.max(
+      k("KeyW", "ArrowUp"),
+      b(7),
+      Number(this.touch.held("gas") || (o.autoGas && !brake)),
+    );
     return {
       steer: this.steer,
       throttle,
       brake,
-      handbrake: k("Space") || b(2) || (throttle && brake) ? 1 : 0,
+      handbrake:
+        this.touch.held("hb") || k("Space") || b(2) || (throttle && brake)
+          ? 1
+          : 0,
     };
   }
   dispose() {
     removeEventListener("keydown", this.down);
     removeEventListener("keyup", this.up);
-    removeEventListener("blur", this.clear);
+    removeEventListener("focus", this.resume);
     removeEventListener("deviceorientation", this.orient);
   }
 }

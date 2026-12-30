@@ -63,10 +63,12 @@ export function Online({ quick }: { quick: boolean }) {
         <Remaining end={r.expires} />
         <button
           onClick={() =>
-            navigator.clipboard
-              .writeText(location.origin + "/?room=" + r.code)
-              .then(() => toast("Link copied"))
-              .catch(() => toast("Share code " + r.code))
+            !navigator.clipboard
+              ? toast("Share code " + r.code)
+              : navigator.clipboard
+                  .writeText(location.origin + "/?room=" + r.code)
+                  .then(() => toast("Link copied"))
+                  .catch(() => toast("Share code " + r.code))
           }
         >
           Copy invite

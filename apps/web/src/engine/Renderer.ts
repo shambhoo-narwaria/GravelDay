@@ -1,17 +1,18 @@
 import * as T from "three";
+import type { MoodState } from "./moodPresets";
 export const palettes = [
   [
     "#63558b",
     "#ffce86",
-    "#cb6b3e",
-    "#ce7646",
+    "#ae462c",
+    "#b75438",
     "#a2422b",
     "#aa493a",
     "#817345",
     "#e49148",
   ],
   [
-    "#347fd1",
+    "#6988b8",
     "#ffe8c5",
     "#b9a390",
     "#8d9959",
@@ -23,22 +24,22 @@ export const palettes = [
   [
     "#5e8aaa",
     "#ffd193",
-    "#915b47",
-    "#cb8942",
+    "#b77d60",
+    "#79984a",
     "#78554b",
     "#8d5f6a",
-    "#c6461c",
-    "#ffac27",
+    "#2c6641",
+    "#fa96b5",
   ],
   [
     "#524691",
     "#ffb692",
     "#b49a9a",
-    "#a6a7cf",
+    "#756681",
     "#57547d",
     "#665693",
     "#25294e",
-    "#c0c9f4",
+    "#b76674",
   ],
   [
     "#12a7cd",
@@ -67,11 +68,14 @@ export class Renderer {
   camera = new T.PerspectiveCamera(56, 1, 0.045, 1800);
   world = new T.Scene();
   sun = new T.DirectionalLight(0xffd6ad, 2.35);
-  sky: T.Mesh;
+  sky: T.Mesh<T.SphereGeometry,T.ShaderMaterial>;
+  private hemisphere = new T.HemisphereLight();
+  private fog = new T.FogExp2(0x513362);
   detail = 1;
   constructor(
     canvas: HTMLCanvasElement,
     public biome: number,
+    private mobile: boolean,
   ) {
     const gl = (this.gl = new T.WebGLRenderer({
       canvas,
@@ -80,15 +84,11 @@ export class Renderer {
       powerPreference: "high-performance",
     }));
     gl.shadowMap.type = T.PCFSoftShadowMap;
-    const [top, low] = palettes[biome];
-    this.world.fog = new T.FogExp2(low, 0.003);
-    this.world.add(
-      new T.HemisphereLight(0xfff8ff, 0xb3a0c4, 1.8),
-      this.sun,
-      this.sun.target,
-    );
+    this.world.fog=this.fog;
+    this.world.add(this.hemisphere,this.sun,this.sun.target);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
+    const size = mobile ? 512 : 1024;
+    this.sun.shadow.mapSize.set(size, size);
     Object.assign(this.sun.shadow.camera, {
       left: -23,
       right: 23,
@@ -105,22 +105,52 @@ export class Renderer {
         side: T.BackSide,
         depthWrite: false,
         uniforms: {
-          topColor: { value: new T.Color(top) },
-          lowColor: { value: new T.Color(low) },
+          topColor: { value: new T.Color() },
+          lowColor: { value: new T.Color() },
+          stars: {value:0}, dawn: {value:0},
           sunDir: { value: new T.Vector3(0.48, 0.23, -1).normalize() },
         },
         vertexShader:
           "varying vec3 v; void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-        fragmentShader: `varying vec3 v;uniform vec3 topColor,lowColor,sunDir;
- void main(){vec3 d=normalize(v);float t=smoothstep(.04,.67,d.y);
- vec3 col=mix(lowColor,topColor,t);
- float a=distance(d,sunDir);col+=vec3(1.,.5,.15)*(.29*exp(-a*6.)+1.-smoothstep(.084,.087,a));
- gl_FragColor=vec4(col,1.);
- #include <colorspace_fragment>
+        fragmentShader: `varying vec3 v;
+ uniform vec3 topColor,lowColor,sunDir;
+ uniform float stars,dawn;
+ float hash21(vec2 p){
+   vec3 p3=fract(vec3(p.xyx)*.1031);
+   p3+=dot(p3,p3.yzx+33.33);
+   return fract((p3.x+p3.y)*p3.z);
+ }
+ void main(){
+   vec3 d=normalize(v);
+   float t=smoothstep(-.045,.36-.115*stars,d.y);
+   vec3 col=mix(lowColor,topColor,t);
+   float a=distance(d,sunDir);
+   col+=dawn*vec3(1.,.52,.15)*(.52*exp(-a*5.)+1.-smoothstep(.066,.069,a));
+   vec2 sky=vec2(atan(d.x,d.z),asin(clamp(d.y,-1.,1.)))*116.;
+   float noise=hash21(floor(sky));
+   float spark=1.-smoothstep(.025,.17,length(fract(sky)-.5));
+   col+=stars*vec3(1.,.91,.95)*spark*step(.968,noise)*smoothstep(.12,.32,d.y);
+   col+=stars*vec3(.32,.079,.012)*exp(-abs(d.y-.045)*19.)*(.78+.22*sin(13.*d.x));
+   gl_FragColor=vec4(col,1.);
+   #include <colorspace_fragment>
  }`,
       }),
     );
     this.world.add(this.sky);
+  }
+  applyMood(s:MoodState){
+    const u=this.sky.material.uniforms;
+    u.topColor.value.copy(s.zenith);
+    u.lowColor.value.copy(s.horizon);
+    u.dawn.value=s.dawn;
+    u.stars.value=s.stars;
+    this.fog.color.copy(s.haze);
+    this.fog.density=s.density;
+    this.sun.color.copy(s.sun);
+    this.sun.intensity=s.direct;
+    this.hemisphere.color.copy(s.sky);
+    this.hemisphere.groundColor.copy(s.bounce);
+    this.hemisphere.intensity=s.ambient;
   }
   resize(graphics: Graphics) {
     const el = this.gl.domElement,
@@ -129,19 +159,21 @@ export class Renderer {
     this.gl.setPixelRatio(
       graphics === "Potato"
         ? 0.7
-        : Math.min(devicePixelRatio, graphics === "Low" ? 1 : 1.65),
+        : Math.min(
+            devicePixelRatio,
+            graphics === "Low" ? 1 : this.mobile ? 1.5 : 1.65,
+          ),
     );
     this.gl.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.detail = graphics === "High" ? 1 : graphics === "Low" ? 0.8 : 0.52;
     this.gl.shadowMap.enabled = graphics === "High";
-    this.world.traverse((o) => {
-      if (o.name === "ink") o.visible = graphics !== "Potato";
-    });
+    this.world.traverse((o) => { if(o.name==="ink")o.visible=graphics!=="Potato"; });
+
   }
   draw(center: T.Vector3) {
-    this.sun.position.copy(center).add(new T.Vector3(32, 52, -24));
+    this.sun.position.set(32,52,-24).add(center);
     this.sun.target.position.copy(center);
     for (const m of this.world.children) {
       if (
@@ -160,23 +192,26 @@ export class Renderer {
   }
   dispose() {
     dispose(this.world);
+    this.world.clear();
     this.sun.shadow.dispose();
     this.gl.dispose();
   }
 }
-export function dispose(group: T.Object3D) {
-  group.traverse((o) => {
-    if (o instanceof T.Mesh) {
-      if (o instanceof T.InstancedMesh) o.dispose();
-      o.geometry.dispose();
-      for (const m of (Array.isArray(o.material)
-        ? o.material
-        : [o.material]) as T.MeshBasicMaterial[]) {
-        m.map?.dispose();
-        m.dispose();
-      }
+export function dispose(group:T.Object3D) {
+  const geometries=new Set<T.BufferGeometry>(), materials=new Set<T.Material>(), maps=new Set<T.Texture>();
+  group.traverse(o=>{
+    if(!(o instanceof T.Mesh)) return;
+    if(o instanceof T.InstancedMesh) o.dispose();
+    geometries.add(o.geometry);
+    for(const material of Array.isArray(o.material)?o.material:[o.material]){
+      if(materials.has(material)) continue;
+      materials.add(material);
+      for(const map of Object.values(material))if(map instanceof T.Texture)maps.add(map);
     }
   });
+  geometries.forEach(g=>g.dispose());
+  materials.forEach(m=>m.dispose());
+  maps.forEach(t=>t.dispose());
   group.removeFromParent();
 }
 export function texture(

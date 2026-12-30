@@ -1,3 +1,4 @@
+import {MoodSelector} from "./MoodSelector";
 import { SkipForward, Volume2, VolumeX } from "lucide-react";
 import { game as g, settings, toast, modal } from "../store";
 import { songs } from "../engine/AudioEngine";
@@ -29,14 +30,18 @@ export function Music() {
 }
 async function requestTilt() {
   try {
+    if (!window.isSecureContext) {
+      toast(t("Tilt requires HTTPS"));
+      return;
+    }
     const d = DeviceOrientationEvent as typeof DeviceOrientationEvent & {
       requestPermission?: () => Promise<string>;
     };
     if (d.requestPermission && (await d.requestPermission()) !== "granted")
       throw Error();
-    settings({ tilt: true });
+    settings({ steering: "tilt" });
   } catch {
-    toast("Orientation unavailable or permission denied");
+    toast(t("Orientation unavailable or permission denied"));
   }
 }
 async function custom(file: File) {
@@ -54,7 +59,7 @@ async function custom(file: File) {
 export function Settings() {
   const s = g.settings;
   function range(
-    k: "master" | "sfx" | "music" | "size" | "strength",
+    k: "master" | "sfx" | "music" | "size" | "opacity" | "strength",
     name: string,
     min = 0,
     max = 1,
@@ -62,9 +67,13 @@ export function Settings() {
   ) {
     return (
       <label>
-        {t(name)} · {max === 1 ? Math.round(s[k] * 100) + "%" : s[k]}
+        {t(name)} ·{" "}
+        {max === 1
+          ? Math.round(s[k] * 100) + "%"
+          : s[k] + (k === "size" || k === "opacity" ? "%" : "")}
         <input
           type="range"
+          aria-label={t(name)}
           min={min}
           max={max}
           step={step}
@@ -118,6 +127,13 @@ export function Settings() {
           </select>
         </label>
       </div>
+      <b>{t("Bengaluru mood")}</b>
+      <MoodSelector/>
+      <label>{t("Headlights")}
+        <select value={s.headlights} onChange={e=>settings({headlights:e.target.value as typeof s.headlights})}>
+          {["Auto","On","Off"].map(key=><option key={key} value={key}>{t(key)}</option>)}
+        </select>
+      </label>
       <b>{t("Graphics")}</b>
       <div className="row flex-wrap">
         {(["Potato", "Low", "High"] as const).map((graphics) => (
@@ -161,29 +177,77 @@ export function Settings() {
         </select>
       </label>
       <h3>{t("Controls")}</h3>
-      <div className="row">
+      <div className="row flex-wrap modes">
         <button
-          className={!s.tilt ? "active" : ""}
-          onClick={() => settings({ tilt: false })}
+          className={s.steering === "split" ? "active" : ""}
+          onClick={() => settings({ steering: "split" })}
         >
-          {t("Buttons")}
+          {t("Split buttons")}
         </button>
-        <button className={s.tilt ? "active" : ""} onClick={requestTilt}>
+        <button
+          className={s.steering === "drag" ? "active" : ""}
+          onClick={() => settings({ steering: "drag" })}
+        >
+          {t("Drag slider")}
+        </button>
+        <button
+          className={s.steering === "tilt" ? "active" : ""}
+          onClick={requestTilt}
+        >
           {t("Tilt")}
         </button>
       </div>
-      {range("strength", "Tilt strength", 1, 10, 1)}
-      <label>
-        {t("Steering")}
-        <select
-          value={Number(s.smooth)}
-          onChange={(e) => settings({ smooth: !!+e.target.value })}
-        >
-          <option value="1">{t("Smooth")}</option>
-          <option value="0">{t("Instant")}</option>
-        </select>
-      </label>
-      {range("size", "UI size", 75, 150, 5)}
+      {s.steering === "tilt" ? (
+        <>
+          {range("strength", "Tilt sensitivity", 1, 10, 1)}
+          <button
+            onClick={() =>
+              toast(
+                t(
+                  g.input.tilt.calibrate()
+                    ? "Tilt centered"
+                    : "No sensor data. Tap Tilt to allow access.",
+                ),
+              )
+            }
+          >
+            {t("Calibrate")}
+          </button>
+        </>
+      ) : (
+        <label>
+          {t("Steering")}
+          <select
+            value={Number(s.smooth)}
+            onChange={(e) => settings({ smooth: !!+e.target.value })}
+          >
+            <option value="1">{t("Smooth")}</option>
+            <option value="0">{t("Instant")}</option>
+          </select>
+        </label>
+      )}
+      <div className="option-list">
+        {(
+          [
+            ["showTouch", "Touch controls"],
+            ["autoGas", "Auto-accelerate"],
+            ["dedicatedHB", "Handbrake button"],
+            ["leftHanded", "Left-handed layout"],
+            ["haptics", "Haptic vibration"],
+          ] as const
+        ).map(([key, name]) => (
+          <label key={key}>
+            <input
+              type="checkbox"
+              checked={s[key]}
+              onChange={(e) => settings({ [key]: e.target.checked })}
+            />
+            {t(name)}
+          </label>
+        ))}
+      </div>
+      {range("size", "Button size", 75, 150, 5)}
+      {range("opacity", "Button opacity", 30, 100, 5)}
       <label>
         Custom stage · unranked
         <input

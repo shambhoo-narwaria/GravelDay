@@ -107,7 +107,7 @@ export function validateTrack(track: TrackData, daily = true) {
     }
   }
 }
-export function generate(meta = stage()): TrackData {
+export function generate(meta: Stage = stage()): TrackData {
   const r = random(meta.seed),
     n = 14 + Math.floor(r() * 9),
     base = 178 + r() * 44;

@@ -2,6 +2,27 @@ import { lapTime } from "@gravelday/shared";
 import type { GameEngine } from "./GameEngine";
 export class ClipRecorder {
   recorder?: MediaRecorder;
+  pending?: File;
+  download(file = this.pending) {
+    if (!file) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    this.pending = undefined;
+  }
+  async share() {
+    const file = this.pending;
+    if (!file) return;
+    try {
+      await navigator.share({ files: [file], title: "GRAVELDAY.IO" });
+      this.pending = undefined;
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError"))
+        this.download(file);
+    }
+  }
   canvas = document.createElement("canvas");
   start = 0;
   constructor(
@@ -34,9 +55,9 @@ export class ClipRecorder {
     try {
       const mimeType = [
         "video/mp4;codecs=avc1.42E01E",
+        "video/mp4",
         "video/webm;codecs=vp9,opus",
         "video/webm;codecs=vp8",
-        "video/mp4",
       ].find((t) => MediaRecorder.isTypeSupported(t));
       const rec = (this.recorder = new MediaRecorder(stream, {
         mimeType,
@@ -51,14 +72,29 @@ export class ClipRecorder {
       rec.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
         if (!chunks.length) return;
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob(chunks, { type: rec.mimeType }));
-        a.download =
+        const type = (rec.mimeType || chunks[0].type).split(";")[0];
+        const file = new File(
+          chunks,
           "GRAVELDAY-" +
-          Date.now() +
-          (rec.mimeType.includes("mp4") ? ".mp4" : ".webm");
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+            Date.now() +
+            (type === "video/mp4" ? ".mp4" : ".webm"),
+          { type },
+        );
+        // onstop has no reliable transient user activation. Offer a fresh tap.
+        try {
+          if (
+            this.g.mode === "replay" &&
+            typeof navigator.share === "function" &&
+            navigator.canShare?.({ files: [file] })
+          ) {
+            this.pending = file;
+            this.g.update();
+            return;
+          }
+        } catch {
+          /* Fall back if the platform disallows file sharing. */
+        }
+        this.download(file);
       };
       rec.start(500);
       this.start = performance.now();

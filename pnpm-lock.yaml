@@ -66,6 +66,9 @@ importers:
       '@fontsource/barlow-condensed':
         specifier: ^5.2.0
         version: 5.3.1
+      '@fontsource/noto-sans-kannada':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@gravelday/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -560,6 +563,9 @@ packages:
 
   '@fontsource/barlow-condensed@5.3.1':
     resolution: {integrity: sha512-SEowCWoitdlMlYn4zSME7DcmpLwU5KFOnoyetqwJ7FowreqvUlBVIF1vD4csKU8zEcRMOlcE8yBmf0nuJKXBrg==}
+
+  '@fontsource/noto-sans-kannada@6.0.0':
+    resolution: {integrity: sha512-gBdc5OKf8gMxliyp33Wqtx/NnM4tHVROt/kvDDK1hNIwvflDR9JZbgIJsYaOTvWKnxda0YrFAyfIyiEWUW/dbA==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -2059,6 +2065,8 @@ snapshots:
       - utf-8-validate
 
   '@fontsource/barlow-condensed@5.3.1': {}
+
+  '@fontsource/noto-sans-kannada@6.0.0': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

@@ -7,7 +7,8 @@ import {
   rarity,
   crates,
   milestones,
-  utc,
+  rallyDate,
+  midnightIST,
   dayMs,
   week,
   type Item,
@@ -70,6 +71,7 @@ function Garage({ items }: { items: Item[] }) {
       const m = ui.getState().me;
       game.mode = "home";
       game.equip(m?.activeCarId ?? 0, m?.activePaintId ?? 1);
+      game.update();
     };
   }, []);
   useEffect(() => game.equip(car, paint), [car, paint]);
@@ -205,7 +207,7 @@ export function Economy({ page }: { page: string }) {
       {page === "Shop" && (
         <>
           <p>
-            Refresh in <Remaining end={Date.parse(utc()) + dayMs} />
+            Refresh in <Remaining end={midnightIST(rallyDate()) + dayMs} />
           </p>
           {offers?.map((o) => {
             const owned = items.some((i) => itemName(i) === itemName(o));
@@ -220,7 +222,7 @@ export function Economy({ page }: { page: string }) {
                 <button
                   disabled={owned}
                   onClick={() =>
-                    act("shop/buy", { index: o.index, date: utc() })
+                    act("shop/buy", { index: o.index, date: rallyDate() })
                   }
                 >
                   {owned ? "Owned" : o.price + " coins"}
@@ -301,8 +303,8 @@ export function Economy({ page }: { page: string }) {
       {page === "Nations Cup" && (
         <>
           <p>
-            Monday UTC reset in{" "}
-            <Remaining end={Date.parse(week()) + 7 * dayMs} />
+            Monday IST reset in{" "}
+            <Remaining end={midnightIST(week()) + 7 * dayMs} />
           </p>
           <h3>Country standings</h3>
           {teams?.length === 0 && (

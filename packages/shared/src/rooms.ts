@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { archive, utc } from "./track/archive";
+import { archive, rallyDate } from "./track/archive";
 export const snapshot = z
   .object({
     tick: z.number().int().min(0).max(180000),
@@ -46,4 +46,4 @@ export type Message =
 export const mapDate = z
   .string()
   .date()
-  .refine((s) => s === utc() || archive().some((a) => a.date === s));
+  .refine((s) => s === rallyDate() || archive().some((a) => a.date === s));

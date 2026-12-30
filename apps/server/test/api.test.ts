@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { build } from "../src/app";
 import { drive, profile } from "./fixtures";
-import { utc, verifyReplay } from "@gravelday/shared";
+import { rallyDate, verifyReplay } from "@gravelday/shared";
 test("authentication, verification, rankings, session revocation and erasure", async () => {
   const app = await build();
   const payload = profile("pilot");
@@ -34,7 +34,7 @@ test("authentication, verification, rankings, session revocation and erasure", a
     payload: { ...r, finalHash: "00" },
   });
   expect(bad.statusCode).toBe(422);
-  const board = "/api/leaderboard/" + utc();
+  const board = "/api/leaderboard/" + rallyDate();
   expect((await app.inject(board)).json()[0].id).toBe(submit.json().id);
   expect((await app.inject(board + "?platform=mobile")).json()).toHaveLength(0);
   const phone = await app.inject({

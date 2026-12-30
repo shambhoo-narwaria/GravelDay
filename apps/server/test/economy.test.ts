@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { utc, dayMs, week } from "@gravelday/shared";
+import { rallyDate, dayMs, week } from "@gravelday/shared";
 import { db } from "../src/db";
 import { payout, crate } from "../src/jobs/rewards";
 import { drop } from "../src/routes/economy";
@@ -20,8 +20,8 @@ test("streak, inventory, duplicate conversion, Nations and exactly-once payouts"
     method: "POST" | "PATCH" | "GET" = "GET",
     payload?: object,
   ) => app.inject({ url: "/api/" + url, method, cookies, payload });
-  const yesterday = utc(Date.now() - dayMs);
-  expect(advance(utc(Date.now() - 2 * dayMs), 6)).toBe(1);
+  const yesterday = rallyDate(Date.now() - dayMs);
+  expect(advance(rallyDate(Date.now() - 2 * dayMs), 6)).toBe(1);
   await db.user.update({
     where: { id: userId },
     data: { lastStreakDate: yesterday, currentStreak: 6, coins: 5000 },
@@ -41,7 +41,7 @@ test("streak, inventory, duplicate conversion, Nations and exactly-once payouts"
     .find((i: { itemId: number }) => i.itemId !== 4);
   const buy = await request("shop/buy", "POST", {
     index: offer.index,
-    date: utc(),
+    date: rallyDate(),
   });
   expect(buy.statusCode, buy.body).toBe(200);
   const car = offer.itemType === "car",

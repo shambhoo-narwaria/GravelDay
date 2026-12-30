@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import {
   stage,
   archive,
-  utc,
+  rallyDate,
   verifyReplay,
   MAX_TICKS,
   dayMs,
@@ -14,7 +14,7 @@ import { db, type Tx } from "../db";
 const date = z
   .string()
   .date()
-  .refine((v) => v <= utc() && v >= utc(Date.now() - 14 * dayMs));
+  .refine((v) => v <= rallyDate() && v >= rallyDate(Date.now() - 14 * dayMs));
 export const replaySchema = z
   .object({
     version: z.literal(1),
@@ -39,10 +39,14 @@ export const meta = {
   stageDate: true,
   lapTimeMs: true,
 };
-export function advance(last: string | null, count: number, today = utc()) {
+export function advance(
+  last: string | null,
+  count: number,
+  today = rallyDate(),
+) {
   return last === today
     ? count
-    : last === utc(Date.parse(today) - dayMs)
+    : last === rallyDate(Date.parse(today) - dayMs)
       ? count + 1
       : 1;
 }
@@ -107,7 +111,7 @@ export function laps(app: FastifyInstance) {
           select: meta,
         });
         let coins = 0;
-        if (stageDate === utc()) {
+        if (stageDate === rallyDate()) {
           const count = advance(user.lastStreakDate, user.currentStreak);
           coins = !old ? 100 : isBest ? 45 : 10;
           await tx.user.update({

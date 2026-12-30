@@ -1,3 +1,4 @@
+import {MoodSelector} from "./MoodSelector";
 import { t as tr } from "../i18n";
 import {
   Camera,
@@ -12,6 +13,7 @@ import { online } from "../api/online";
 import { MapPath } from "./common";
 import { Results } from "./Challenge";
 import { CoDriver, Progress } from "./CoDriver";
+import { Fullscreen, RotateTip, TouchControls } from "./TouchControls";
 import { cameras } from "../engine/CameraRig";
 function Tuning() {
   const t = g.sim.tuning,
@@ -64,19 +66,6 @@ function Tuning() {
     </aside>
   );
 }
-function Touch({ name, code }: { name: string; code: string }) {
-  return (
-    <button
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        g.input.keys.add(code);
-      }}
-      onLostPointerCapture={() => g.input.keys.delete(code)}
-    >
-      {tr(name)}
-    </button>
-  );
-}
 export function RaceHUD() {
   const { sim: s } = g,
     c = s.car,
@@ -91,6 +80,7 @@ export function RaceHUD() {
           <span className="tag">{g.tuning ? "Unranked" : g.track.name}</span>
           <h2>{tr("Paused")}</h2>
           <strong>{lapTime(s.lapTimeMs)}</strong>
+          <MoodSelector/>
           <button className="red" onClick={() => g.action("Escape")}>
             {tr("Resume")}
           </button>
@@ -111,7 +101,15 @@ export function RaceHUD() {
       </section>
     );
   return (
-    <div className="hud">
+    <div
+      style={{ "--scale": g.settings.size / 100 } as React.CSSProperties}
+      className={
+        "hud" +
+        (g.settings.showTouch ? " touch" : "") +
+        (g.settings.dedicatedHB ? " has-hb" : "") +
+        (g.settings.leftHanded ? " left-handed" : "")
+      }
+    >
       <Progress />
       <CoDriver />
       <div className="top">
@@ -129,6 +127,7 @@ export function RaceHUD() {
           </div>
         </div>
         <nav>
+          <Fullscreen />
           {!multi && (
             <button
               title="Tuning"
@@ -157,6 +156,11 @@ export function RaceHUD() {
           )}
         </nav>
       </div>
+      <div className="stage-caption">
+        <b>{g.track.name}</b>
+        <span>{g.track.tagline}</span>
+      </div>
+      <MoodSelector compact/>
       {!g.tuning && <MapPath live />}
       {(g.countdown > 0 || s.tick < 32) && (
         <div className="count">{Math.ceil(g.countdown / 60) || "GO!"}</div>
@@ -169,21 +173,11 @@ export function RaceHUD() {
         </div>
         <small>SLIP {Math.abs(c.slipAngleDeg).toFixed()}°</small>
       </div>
-      {g.input.mobile && (
-        <div className="pedals" style={{ fontSize: g.settings.size + "%" }}>
-          <div>
-            {!g.settings.tilt && (
-              <>
-                <Touch code="KeyA" name="◀" />
-                <Touch code="KeyD" name="▶" />
-              </>
-            )}
-          </div>
-          <div>
-            <Touch code="KeyS" name="Brake" />
-            <Touch code="KeyW" name="Gas" />
-          </div>
-        </div>
+      {g.settings.showTouch && (
+        <>
+          <RotateTip />
+          <TouchControls />
+        </>
       )}
       {g.tuning && <Tuning />}
     </div>

@@ -1,4 +1,6 @@
+import { rallyDate } from "@gravelday/shared";
 import { useLayoutEffect, useRef, useState } from "react";
+import { useWakeLock } from "./engine/useWakeLock";
 import { GameEngine } from "./engine/GameEngine";
 import { bind, game, ui } from "./store";
 import { MyClips, ReplayControls } from "./ui/ReplayControls";
@@ -17,41 +19,47 @@ export function App() {
   const ref = useRef<HTMLCanvasElement>(null),
     [ready, set] = useState(false);
   const { modal, notice, offline } = ui();
+  useWakeLock(ready && game.mode === "race" && !game.paused);
   useLayoutEffect(() => {
     const g = new GameEngine(ref.current!);
     bind(g);
     invite();
+    let lastCheck = 0;
     const check = () => {
+      lastCheck = Date.now();
       if (!navigator.onLine) ui.setState({ offline: true });
       else void refresh().catch(() => {});
     };
     const interval = setInterval(() => {
+      if (g.mode === "home" && g.track.date !== rallyDate()) g.home();
       if (
-        g.mode === "home" &&
-        g.track.date !== new Date().toISOString().slice(0, 10)
+        ui.getState().offline &&
+        navigator.onLine &&
+        Date.now() - lastCheck > 30000
       )
-        g.home();
-      if (ui.getState().offline && navigator.onLine) check();
-    }, 30000);
+        check();
+    }, 1000);
     const suspend = () => {
+      g.input.suspend();
       if (
-        document.hidden &&
         !online.getState().racing &&
         (g.mode === "race" || g.mode === "replay")
       ) {
         g.paused = true;
-        g.input.clear();
         g.update();
       }
     };
-    document.addEventListener("visibilitychange", suspend);
+    const visibility = () => (document.hidden ? suspend() : g.input.resume());
+    document.addEventListener("visibilitychange", visibility);
+    addEventListener("blur", suspend);
     addEventListener("offline", check);
     addEventListener("online", check);
     check();
     if (import.meta.env.DEV) Object.assign(window, { game: g });
     set(true);
     return () => {
-      document.removeEventListener("visibilitychange", suspend);
+      document.removeEventListener("visibilitychange", visibility);
+      removeEventListener("blur", suspend);
       clearInterval(interval);
       removeEventListener("online", check);
       removeEventListener("offline", check);
@@ -72,7 +80,7 @@ export function App() {
           )}
           {["Garage", "Shop", "Crates", "Streak", "Nations Cup"].includes(
             modal,
-          ) && <Economy page={modal} />}
+          ) && <Economy key={game.track.date} page={modal} />}
           <Position />
           {(modal === "Friends" || modal === "Online") && (
             <Online quick={modal === "Online"} />
@@ -81,7 +89,7 @@ export function App() {
           {modal === "Settings" && <Settings />}
           {modal === "Account" && <Account />}
           {modal === "Archive" && <Archive />}
-          {modal === "Standings" && <Standings />}
+          {modal === "Standings" && <Standings key={game.track.date} />}
           {modal === "My clips" && <MyClips />}
           {modal === "How to play" && <HowTo />}
           {offline && (

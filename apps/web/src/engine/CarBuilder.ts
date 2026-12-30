@@ -17,6 +17,16 @@ export function buildCar(id = 0, paint = 1, ghost = false) {
     ink = mat(black),
     silver = mat("#b8b4bc"),
     stripe = mat(accent);
+  const lens=mat("#c6c4bb");
+  lens.emissive.set("#fff2c9");
+  const glow=new T.MeshBasicMaterial({
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,color:0xff2020,
+    map:texture(64,64,c=>{
+      const g=c.createRadialGradient(32,32,0,32,32,32);
+      g.addColorStop(0,"#fff");g.addColorStop(.38,"#ffffff59");g.addColorStop(1,"#ffffff00");
+      c.fillStyle=g;c.fillRect(0,0,64,64);
+    })
+  });
   const brake = mat("#bc1122"),
     reverse = mat("#e9cdaa");
   const length = [2.07, 2.03, 2.18, 1.92, 1.68, 2.24][id],
@@ -195,6 +205,7 @@ export function buildCar(id = 0, paint = 1, ghost = false) {
     }
     box(body, ink, 0.65, 0.21, 0.08, s * 0.54, 0.7, length);
     box(body, brake, 0.49, 0.14, 0.1, s * 0.58, 0.705, length + 0.01);
+    mesh(body,new T.PlaneGeometry(1.4,.8),glow,s*.58,.705,length+.086).castShadow=false;
     box(body, reverse, 0.12, 0.14, 0.1, s * 0.287, 0.705, length + 0.01);
     box(body, "#ff8526", 0.11, 0.14, 0.11, s * 0.79, 0.705, length + 0.013);
     box(body, ink, 0.095, 0.1, 0.28, s * 0.66, 0.48, length + 0.06);
@@ -211,7 +222,7 @@ export function buildCar(id = 0, paint = 1, ghost = false) {
       mesh(
         body,
         new T.CylinderGeometry(0.148, 0.16, 0.066, 16),
-        new T.MeshBasicMaterial({ color: "#fff9dc" }),
+        lens,
         s * 0.717,
         nose + 0.055,
         -length - 0.075,
@@ -220,7 +231,7 @@ export function buildCar(id = 0, paint = 1, ghost = false) {
     } else
       box(
         body,
-        "#fff6da",
+        lens,
         0.47,
         0.14,
         0.12,
@@ -296,7 +307,7 @@ export function buildCar(id = 0, paint = 1, ghost = false) {
       mesh(
         body,
         new T.CylinderGeometry(0.145, 0.145, 0.18, 12),
-        "#fff4ac",
+        lens,
         i * 0.32 - 0.48,
         0.838,
         -length - 0.12,
@@ -412,6 +423,16 @@ export function buildCar(id = 0, paint = 1, ghost = false) {
         o.castShadow = false;
       }
     });
+  const outlines = root.getObjectsByProperty("name","ink");
+  let braking=false;
+  function applyLights(headlights:number,night:number,graphics:string){
+    lens.emissiveIntensity=.04+headlights*2.2;
+    brake.emissiveIntensity=braking?1.45+.88*night:.22+.52*night;
+    glow.opacity=(braking?.49+.43*night:.18*night)*(ghost?.32:1);
+    for(const edge of outlines) edge.visible=graphics!=="Potato";
+    shadow.visible=graphics!=="Potato";
+    glow.visible=graphics!=="Potato";
+  }
   function sync(c: Vehicle, cam = 0) {
     root.position.set(c.x, c.y + 0.022, c.z);
     root.rotation.set(c.suspensionPitch, -c.yaw, c.suspensionRoll, "YXZ");
@@ -424,8 +445,9 @@ export function buildCar(id = 0, paint = 1, ghost = false) {
     flare.visible = pop-- > 0;
     steer.rotation.z = -c.steerAngle * 2;
     canopy.visible = cap.visible = cam !== 3;
-    brake.emissive.set(c.braking ? "#ff2532" : "#620003");
+    braking=c.braking;
+    brake.emissive.set(braking ? "#ff2532" : "#960005");
     reverse.emissive.set(c.gear === 0 ? "#ffffff" : "#000000");
   }
-  return { root, sync };
+  return { root, sync, applyLights };
 }

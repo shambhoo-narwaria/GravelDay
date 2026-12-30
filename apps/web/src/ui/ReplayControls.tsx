@@ -1,3 +1,4 @@
+import {MoodSelector} from "./MoodSelector";
 import { t as tr } from "../i18n";
 import { useEffect, useState } from "react";
 import { stage, lapTime, cars, type Replay } from "@gravelday/shared";
@@ -16,6 +17,7 @@ export function watch(r: Replay, tuning?: Clip["tuning"]) {
 }
 export function raceGhost(r: Replay) {
   recorder.stop();
+  recorder.pending = undefined;
   restore();
   g.tuning = false;
   ghost.selected = r;
@@ -40,7 +42,7 @@ export function MyClips() {
       {clips?.map((c) => (
         <div key={c.id} className="line">
           <div>
-            {c.stageName} · {lapTime(c.lapTimeMs)}
+            {stage(c.stageDate).name} · {lapTime(c.lapTimeMs)}
             <p>
               {c.stageDate} · {cars[c.carId]} {c.tuning ? "· Unranked" : ""}
             </p>
@@ -102,14 +104,19 @@ export function ReplayControls() {
       window.removeEventListener("pointerdown", show);
     };
   }, []);
-  if (hidden) return null;
+  if (hidden && !recorder.pending) return null;
   return (
     <div className="replay">
       <div className="top">
         <span className="timer">{lapTime(g.sim.lapTimeMs)}</span>
+        <div className="stage-caption">
+          <b>{g.track.name}</b>
+          <span>{g.track.tagline}</span>
+        </div>
         <button
           onClick={() => {
             recorder.stop();
+            recorder.pending = undefined;
             restore();
             g.home();
           }}
@@ -117,11 +124,12 @@ export function ReplayControls() {
           {tr("Exit")}
         </button>
       </div>
+      <MoodSelector compact/>
       <div className="replay-bar">
         <Timeline />
         <div className="row">
           <button onClick={g.sim.finished ? restart : () => g.action("Space")}>
-            {g.sim.finished ? "Play again" : g.paused ? "Play" : "Pause"}
+            {g.sim.finished ? "Play again" : tr(g.paused ? "Play" : "Pause")}
           </button>
           <button onClick={restart}>{tr("Restart")}</button>
           {[0.25, 0.5, 1].map((v) => (
@@ -164,7 +172,23 @@ export function ReplayControls() {
           <button onClick={() => g.action("KeyH")}>Hide (H)</button>
         </div>
         <div className="row">
-          {recorder.active ? (
+          {recorder.pending ? (
+            <>
+              <button className="red" onClick={() => void recorder.share()}>
+                {tr("Share clip")}
+              </button>
+              <button onClick={() => recorder.download()}>
+                {tr("Download")}
+              </button>
+              <button
+                onClick={() => {
+                  recorder.pending = undefined;
+                }}
+              >
+                {tr("Close")}
+              </button>
+            </>
+          ) : recorder.active ? (
             <button className="red" onClick={() => recorder.stop()}>
               ● Stop ·{" "}
               {((performance.now() - recorder.start) / 1000).toFixed(1)}s

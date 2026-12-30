@@ -1,6 +1,6 @@
 # GRAVELDAY.IO
 
-An original daily rally time trial for browsers. The UTC date chooses one course for everyone. The car models, road, scenery, effects, sound effects and six music sequences are generated locally.
+GRAVELDAY.IO is a daily rally time trial for browsers. Each midnight in Bengaluru (Asia/Kolkata, UTC+05:30), a new road opens for everyone. The 26 names and scenery themes celebrate Bengaluru. The courses are procedural and do not reproduce street maps. The car models, road, scenery, effects, sound effects and six music sequences are generated locally.
 
 ## Run
 
@@ -13,9 +13,31 @@ pnpm dev
 
 Open [the rally](http://127.0.0.1:5173/). Vite proxies the API and WebSocket to port 4000. The server prepares the Prisma client and SQLite file in `apps/server/prisma/dev.db`. No account or secret is required. Start one dev server per checkout.
 
+## Play directly on a phone
+
+1. Connect your PC and phone to the same trusted Wi-Fi. In PowerShell from this checkout run `pnpm dev` and wait for both servers. Install with `pnpm install` once after updating dependencies.
+2. Open the **Network** address printed by Vite on the phone, such as `http://192.168.1.15:5173/`. Choose your Wi-Fi adapter's IPv4 address from `ipconfig` if there are several. The address may change after reconnecting. Keep the PC awake and the command running.
+3. If blocked, check that guest/client isolation is off and that Windows Firewall allows Node on your private network for TCP 5173. Both dev servers bind to all interfaces. Phone traffic, including multiplayer, goes through port 5173. Use test accounts on plain HTTP. Do not expose the dev server to the public internet.
+
+**Optional HTTPS testing.** Use an access-controlled HTTPS tunnel such as ngrok to port 5173. Keep the public Host and Origin intact. Set `$env:TUNNEL_HOST = "your-assigned-host.ngrok.app"` (hostname only) before starting `pnpm dev`. A tunnel can expose development files and endpoints, so restrict access and stop it when done. For iOS tilt, open the HTTPS URL, tap **Settings → Tilt**, grant permission and tap **Calibrate** in your usual driving position. HTTP over Wi-Fi supports the arrow and drag controls. Wake lock, file sharing and home screen installation depend on browser support and HTTPS. Test offline installation with a production build served over HTTPS. Use **Share → Add to Home Screen** in Safari or **Menu → Add to Home screen** in Chrome on Android.
+
+### Touch controls
+
+- Hold **Gas** to accelerate. **Brake** slows you down, then reverses. Hold both to handbrake. With **Auto-accelerate**, Brake cuts automatic throttle. Use both pedals or enable **HB** for a slide.
+- Slide one thumb between arrows in **Split buttons**, or steer on the **Drag slider** and lift to recenter. Select Smooth or Instant response. **Tilt** uses a 2° dead zone and sensitivity from 1 to 10. Calibrate separately after rotating. Without sensor data, arrows stay visible.
+- **Left-handed layout** swaps sides. Adjust size (75–150%, limited by screen width), opacity (30–100%), optional vibration and the manual touch overlay under **Settings**. Landscape gives a wider view. Portrait also works.
+- The top row offers camera, fullscreen where supported, tuning, restart and pause. In multiplayer, leave using the position button. Solo races pause on loss of focus. Multiplayer releases inputs and continues.
+- Choose **ಕನ್ನಡ** in **Settings → Language** for Kannada navigation and controls. Noto Sans Kannada is bundled for offline play. Hindi is also available.
+
+### Desktop and progression
+
 **DO A LAP** starts a three-second countdown. Use WASD or arrow keys, Space for the handbrake, C for cameras, R to restart and Esc to pause. Hold brake near a stop for reverse. Lift off to turn in and apply power to stabilize the slide. On mobile, hold both pedals for handbrake. Tilt needs permission and a secure context. A standard gamepad uses the left stick, triggers, X, Y and D-pad Up.
 
-The default starter garage includes two paints. Sign in before a lap for timing and rewards. Ranked cars share one physics configuration. Tuning changes the session to unranked practice until **Exit tuning** restarts on standard settings. Archive boards accept times for the previous 14 UTC days. Only today's stage earns daily progression.
+The default starter garage includes two paints. Sign in before a lap for timing and rewards. Ranked cars share one physics configuration. Tuning changes the session to unranked practice until **Exit tuning** restarts on standard settings. Archive boards accept times for the previous 14 IST days. Only today's stage earns daily progression.
+
+### Upgrading an existing installation
+
+No database migration is required. Existing UTC day strings stay on their original keys. Each date keeps its seed and road geometry, so clips, records, unlocks and replays remain valid. Day boundaries now arrive 5 hours 30 minutes earlier than before. Nations Cup resets at Monday 00:00 IST and retains the existing country codes. The app keeps the original package, cookie and storage identifiers. Device settings, local bests and clips are scoped to the browser origin, so switching from localhost to a LAN or tunnel URL starts a separate local history.
 
 ## Racing a pace car
 
@@ -27,7 +49,7 @@ Open **Pace cars** on the start screen to follow Bronze, Silver or Gold. Each ti
 - Tap **Split times** at the finish to compare each section with your ghost. Select a play button to watch from just before that section. Drag the replay timeline or use its arrow keys to review a moment. Recording locks the timeline until you stop.
 - **Retry** restarts the same challenge. **Chase** selects the next medal. The share icon copies a short result to the clipboard for you to paste wherever you choose.
 
-**My clips** keeps the latest 12 completed runs in IndexedDB. Personal bests are stored separately in localStorage. During playback use 1–9 for cameras, Space for pause, H to hide the interface and R to restart. Drag in orbit view. Video recording starts at the current replay position and downloads on stop or finish. The recorder draws a centered crop from the active WebGL canvas. Output dimensions do not guarantee native detail. MediaRecorder codec, audio and 4K support depend on the browser and GPU.
+**My clips** keeps the latest 12 completed runs in IndexedDB. Personal bests are stored separately in localStorage. During playback use 1–9 for cameras, Space for pause, H to hide the interface and R to restart. Drag in orbit view. Video recording starts at the current replay position. On stop or finish, use **Share clip** or **Download** on supported devices. Other browsers download directly. The recorder prefers MP4, with WebM as a fallback. The recorder draws a centered crop from the active WebGL canvas. Output dimensions do not guarantee native detail. MediaRecorder codec, audio and 4K support depend on the browser and GPU.
 
 ## Workspace and checks
 
@@ -41,11 +63,11 @@ Open **Pace cars** on the start screen to follow Bronze, Silver or Gold. Each ti
 | `pnpm --filter @gravelday/server rewards` | Settle yesterday's two top-100 boards and last week's top ten per country |
 | `pnpm smoke` | Playwright browser test with a temporary local account and verified lap |
 
-Start `pnpm dev` in a separate terminal before browser checks. The runner finds Chrome or Edge on Windows. Else set `CHROME` to your Chromium executable or run `pnpm exec playwright install chromium`. To check offline reload, run `pnpm --filter @gravelday/web exec vite preview --host 127.0.0.1` after building, then run `node tests/offline.mjs`. Additional checks are `node tests/drive.mjs`, `node tests/hud.mjs`, `node tests/clips.mjs`, `node tests/challenge.mjs`, `node tests/touch.mjs` and `node tests/room.mjs`. The tests use a development-only game reference to advance real input frames quickly. Server tests use a disposable SQLite file and the checked-in migration. Never point browser tests at a public deployment.
+Start `pnpm dev` in a separate terminal before browser checks. The runner finds Chrome or Edge on Windows. Else set `CHROME` to your Chromium executable or run `pnpm exec playwright install chromium`. To check offline reload, run `pnpm --filter @gravelday/web exec vite preview --host 127.0.0.1` after building, then run `node tests/offline.mjs`. Run `node tests/mobile.mjs` for 1280×720 desktop and 390×844 / 844×390 touch checks. For LAN testing set `$env:GAME_URL` to your Vite Network URL. Additional checks are `node tests/drive.mjs`, `node tests/hud.mjs`, `node tests/clips.mjs`, `node tests/challenge.mjs`, `node tests/touch.mjs` and `node tests/room.mjs`. The tests use a development-only game reference to advance real input frames quickly. Server tests use a disposable SQLite file and the checked-in migration. Never point browser tests at a public deployment.
 
 - `packages/shared` contains pure simulation, track geometry and queries, input quantization, the replay codec, verification and network data types. Inputs are sampled at 60 ticks per second. The checksum includes the input sequence as well as final state.
 - `apps/web` owns the Three.js render loop, controls, procedural Web Audio, replay and UI. The service worker is generated during production builds. It caches only the application shell and assets. Visit once online for offline reload. Network features need a server.
-- `apps/server` provides Fastify, password and session handling, replay verification, room management and transactional rewards. A UTC settlement check runs every minute. Payout keys prevent repeat grants. A date argument to the rewards command can backfill a missed settlement, for example `pnpm --filter @gravelday/server rewards 2026-12-31`.
+- `apps/server` provides Fastify, password and session handling, replay verification, room management and transactional rewards. An IST settlement check runs every minute. Payout keys prevent repeat grants. A date argument to the rewards command can backfill a missed settlement, for example `pnpm --filter @gravelday/server rewards 2026-12-31`.
 - `scripts/track-importer` converts WGS84 circuits to the same geometry as daily tracks.
 
 ## Import a course
@@ -58,7 +80,7 @@ Paths are relative to `scripts/track-importer`. Supply a GeoJSON LineString, Pol
 
 ## Deployment notes
 
-Serve `apps/web/dist` over HTTPS with the API and WebSocket upgrade on the same origin. Preserve Host and Origin when proxying. Run the TypeScript server with `pnpm --filter @gravelday/server exec tsx src/index.ts` after generating the Prisma client and deploying migrations. Development binds loopback. Set NODE_ENV=production for secure cookies and to disable free checkout. The optional runtime variables are in [.env.example](.env.example). The Vite proxy targets port 4000 by default. Update it if PORT changes. Set environment variables in your process manager.
+Serve `apps/web/dist` over HTTPS with the API and WebSocket upgrade on the same origin. Preserve Host and Origin when proxying. Run the TypeScript server with `pnpm --filter @gravelday/server exec tsx src/index.ts` after generating the Prisma client and deploying migrations. Production binds to loopback. Set NODE_ENV=production for secure cookies and to disable free checkout. The optional runtime variables are in [.env.example](.env.example). The Vite proxy targets port 4000 by default. The dev proxy uses PORT when specified. Set environment variables in your process manager.
 
 For PostgreSQL, change the Prisma datasource provider to postgresql and its URL to env("DATABASE_URL"). Generate a fresh PostgreSQL migration history in a separate branch or deployment directory using `prisma migrate dev --name init` against a disposable PostgreSQL instance. Review the SQL, regenerate the client and use `prisma migrate deploy` on the target. Export and validate existing SQLite data separately before switching. The SQLite migration is dialect-specific.
 

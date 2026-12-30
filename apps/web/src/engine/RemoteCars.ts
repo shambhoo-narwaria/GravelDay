@@ -34,10 +34,11 @@ class Remote {
     for (const key of ["x", "y", "z", "yaw", "vx", "vz"] as const)
       car[key] = mix(a[key], b[key], u);
     car.steerAngle = a.steer;
-    car.braking = a.brake;
+    car.braking = a.brake || a.handbrake;
     car.wheelSpin = (a.progress * this.g.track.length) / 0.34;
     this.model.root.visible = this.badge.visible = true;
     this.model.sync(car);
+    this.model.applyLights(this.g.mood.state.beams,this.g.mood.state.lamps,this.g.settings.graphics);
     this.badge.position.copy(this.model.root.position);
     this.badge.position.y += 2.45;
     this.badge.quaternion.copy(this.g.renderer.camera.quaternion);
@@ -53,8 +54,8 @@ export class RemoteCars {
   }
   dispose() {
     this.cars.forEach((c) => {
-      dispose(c.model.root);
-      dispose(c.badge);
+      if(c.model.root.parent) dispose(c.model.root);
+      if(c.badge.parent) dispose(c.badge);
     });
   }
 }

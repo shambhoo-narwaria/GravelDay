@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@fontsource/noto-sans-kannada/kannada-600.css";
 @import "@fontsource/barlow-condensed/latin-600.css";
 @import "@fontsource/barlow-condensed/latin-700.css";
 @import "@fontsource/barlow-condensed/latin-800-italic.css";
@@ -6,6 +7,7 @@
 :root {
   font:
     600 18px/1.15 "Barlow Condensed",
+    "Noto Sans Kannada",
     Arial,
     sans-serif;
   color: #faf7ee;
@@ -27,13 +29,17 @@ body {
   inset: 0;
   width: 100%;
   height: 100dvh;
-  touch-action: none;
+  overscroll-behavior: none;
 }
 .home,
 .hud {
   pointer-events: none;
 }
-.home {
+.home::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
   background:
     linear-gradient(90deg, #100e1cdc 0%, #130e1e70 29%, transparent 56%),
     linear-gradient(
@@ -43,6 +49,8 @@ body {
       transparent 79%,
       #140d213f
     );
+}
+.home {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -182,13 +190,14 @@ h3,
   line-height: 0.9;
 }
 h1 {
-  font-size: min(8.1vw, 13.4vh);
+  font-size: min(calc(82vw / var(--letters)), 13.4dvh);
   letter-spacing: -0.026em;
   line-height: 0.86;
   text-shadow: 4px 5px 0 #15131e;
   margin: 0 0 0.05em -0.04em;
 }
 h1 span {
+  white-space: nowrap;
   display: block;
 }
 .stats {
@@ -476,21 +485,6 @@ input[type="checkbox"] {
   display: block;
   font-size: 12px;
 }
-.pedals {
-  position: absolute;
-  bottom: 20px;
-  left: 16px;
-  right: 16px;
-  display: flex;
-  justify-content: space-between;
-}
-.pedals button {
-  height: 4em;
-  width: 3.8em;
-  background: #12101dbb;
-  touch-action: none;
-  margin: 2px;
-}
 .toast,
 .offline {
   z-index: 10;
@@ -521,14 +515,6 @@ input[type="checkbox"] {
   }
   .hud nav span {
     display: none;
-  }
-}
-@media (pointer: coarse) {
-  .mini {
-    bottom: 118px;
-  }
-  .speed {
-    bottom: 120px;
   }
 }
 @media (max-width: 760px) {
@@ -584,8 +570,10 @@ input[type="checkbox"] {
   }
 }
 @media (max-aspect-ratio: 10/11) {
-  .home {
+  .home::before {
     background: linear-gradient(#100e1c95, transparent 58%, #12101e9c);
+  }
+  .home {
     padding: 3vh 4vw;
   }
   .hero {
@@ -603,7 +591,7 @@ input[type="checkbox"] {
     font-size: 26px;
   }
   h1 {
-    font-size: min(12vw, 7.6vh);
+    font-size: min(calc(142vw / var(--letters)), 7.6dvh);
   }
   .stats {
     font-size: 16px;

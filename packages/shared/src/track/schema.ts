@@ -3,6 +3,7 @@ const num = z.number().finite();
 export const trackSchema = z.object({
   date: z.string(),
   name: z.string(),
+  tagline: z.string().optional(),
   seed: num,
   biome: num.int().min(0).max(5),
   length: num.positive(),

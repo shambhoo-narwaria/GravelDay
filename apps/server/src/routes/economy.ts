@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { z } from "zod";
 import type { FastifyInstance } from "fastify";
 import {
-  utc,
+  rallyDate,
   week,
   dayMs,
   random,
@@ -23,7 +23,7 @@ const items = Array.from({ length: 15 }, (_, i) => ({
   grade: [0, 1, 0, 1, 0, 2, 1, 2, 3, 3, 1, 2, 2, 3, 3][i],
 }));
 export function shop() {
-  const rng = random(hash(utc() + "-shop")),
+  const rng = random(hash(rallyDate() + "-shop")),
     pool = [...items];
   return Array.from({ length: 5 }, (_, index) => {
     const item = pool.splice(Math.floor(rng() * pool.length), 1)[0];
@@ -93,7 +93,10 @@ export function economy(app: FastifyInstance, checkout?: Checkout) {
   app.post("/api/shop/buy", async (req) => {
     const { id: userId } = await auth(req);
     const { index, date } = z
-      .object({ index: z.number().int().min(0).max(4), date: z.literal(utc()) })
+      .object({
+        index: z.number().int().min(0).max(4),
+        date: z.literal(rallyDate()),
+      })
       .strict()
       .parse(req.body);
     const { itemType, itemId, price } = shop()[index];
@@ -122,22 +125,28 @@ export function economy(app: FastifyInstance, checkout?: Checkout) {
   app.get("/api/streak", async (req) => {
     const u = await auth(req);
     const count =
-      (u.lastStreakDate ?? "") >= utc(Date.now() - dayMs) ? u.currentStreak : 0;
+      (u.lastStreakDate ?? "") >= rallyDate(Date.now() - dayMs)
+        ? u.currentStreak
+        : 0;
     const day = count ? ((count - 1) % 30) + 1 : 0;
     const claimed = !!(await db.streakClaim.findFirst({
-      where: { userId: u.id, streakCycleId: utc() },
+      where: { userId: u.id, streakCycleId: rallyDate() },
     }));
-    return { count, day, claimable: u.lastStreakDate === utc() && !claimed };
+    return {
+      count,
+      day,
+      claimable: u.lastStreakDate === rallyDate() && !claimed,
+    };
   });
   app.post("/api/streak/claim", async (req) => {
     const u = await auth(req);
-    if (u.lastStreakDate !== utc()) fail("Finish today’s stage first");
+    if (u.lastStreakDate !== rallyDate()) fail("Finish today’s stage first");
     const dayNumber = ((u.currentStreak - 1) % 30) + 1,
       tier = milestones.indexOf(dayNumber),
       coins = tier < 0 ? 30 : (tier + 1) * 120;
     return db.$transaction(async (tx) => {
       await tx.streakClaim.create({
-        data: { userId: u.id, streakCycleId: utc(), dayNumber },
+        data: { userId: u.id, streakCycleId: rallyDate(), dayNumber },
       });
       if (tier >= 0) await crate(tx, u.id, tier);
       await tx.user.update({

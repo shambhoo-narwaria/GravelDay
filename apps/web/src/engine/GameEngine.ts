@@ -20,11 +20,12 @@ import {
   type TrackData,
 } from "@gravelday/shared";
 import { Renderer, palettes, dispose } from "./Renderer";
+import { MoodTransition, beamStrength } from "./moodPresets";
 import { buildTrack } from "./TrackBuilder";
 import { buildCar } from "./CarBuilder";
 import { Effects } from "./Effects";
 import { CameraRig } from "./CameraRig";
-import { InputManager, defaults } from "./InputManager";
+import { InputManager, loadSettings } from "./InputManager";
 import { AudioEngine } from "./AudioEngine";
 export type Mode = "home" | "race" | "finish" | "replay" | "garage";
 export class GameEngine {
@@ -43,13 +44,10 @@ export class GameEngine {
   model!: ReturnType<typeof buildCar>;
   rig!: CameraRig;
   effects!: Effects;
-  lights!: ReturnType<typeof buildTrack>;
-  settings = {
-    ...defaults,
-    ...(JSON.parse(localStorage.getItem("gd.settings") || "{}") as Partial<
-      typeof defaults
-    >),
-  };
+  scenery!: ReturnType<typeof buildTrack>;
+  settings = loadSettings();
+  mood = new MoodTransition(this.settings.mood);
+  get headlights(){return beamStrength(this.settings.headlights,this.mood.state);}
   audio = new AudioEngine(this.settings);
   input = new InputManager((key) => this.action(key));
   custom = false;
@@ -77,23 +75,38 @@ export class GameEngine {
   uiLast = 0;
   acc = 0;
   raf = 0;
-  drag = false;
+  private lastHit = -60;
+  private vibrate(ms: number) {
+    if (this.settings.haptics && !this.replay) navigator.vibrate?.(ms);
+  }
   constructor(
     public canvas: HTMLCanvasElement,
     private createModel: import("./CarBuilder").ModelFactory = buildCar,
   ) {
+    this.input.listenForTilt(this.settings.steering === "tilt");
     this.load(this.track);
     addEventListener("click", this.click);
     addEventListener("resize", this.resize);
     addEventListener("pointerdown", this.audio.unlock);
+    addEventListener("touchend", this.audio.unlock, { passive: true });
     addEventListener("keydown", this.audio.unlock);
+    let drag: { id: number; x: number } | undefined;
     canvas.onpointerdown = (e) => {
+      if (drag || (this.mode !== "garage" && !(this.replay && this.cam === 8)))
+        return;
       canvas.setPointerCapture(e.pointerId);
-      this.drag = true;
+      drag = { id: e.pointerId, x: e.clientX };
     };
-    canvas.onpointerup = () => (this.drag = false);
+    canvas.onpointerup =
+      canvas.onpointercancel =
+      canvas.onlostpointercapture =
+        (e: PointerEvent) => {
+          if (e.pointerId === drag?.id) drag = undefined;
+        };
     canvas.onpointermove = (e) => {
-      if (this.drag) this.rig.orbit += e.movementX * 0.009;
+      if (drag?.id !== e.pointerId) return;
+      this.rig.orbit += (e.clientX - drag.x) * 0.009;
+      drag.x = e.clientX;
     };
     this.raf = requestAnimationFrame(this.loop);
   }
@@ -105,26 +118,34 @@ export class GameEngine {
     this.sim = race(data);
     this.sim.car.suspensionRoll = data.points[0].bank;
     this.previous = { ...this.sim.car };
-    this.renderer = new Renderer(this.canvas, data.biome);
+    this.renderer = new Renderer(this.canvas, data.biome, this.input.mobile);
     this.rig = new CameraRig(this.renderer.camera);
-    this.lights = buildTrack(this.renderer.world, data);
+    this.scenery = buildTrack(this.renderer.world, data);
     this.gantry = this.renderer.world.getObjectByName("gantry");
-    this.effects = new Effects(this.renderer.world, palettes[data.biome][2]);
+    this.effects = new Effects(
+      this.renderer.world,
+      palettes[data.biome][2],
+      this.input.mobile,
+    );
     this.equip(this.car, this.paint);
   }
   equip(car: number, paint: number) {
-    if (this.model) dispose(this.model.root);
+    if (this.model?.root.parent) dispose(this.model.root);
     this.car = car;
     this.paint = paint;
     this.model = this.createModel(car, paint);
     this.renderer.world.add(this.model.root);
     this.resize();
   }
-  resize = () => this.renderer.resize(this.settings.graphics);
+  resize = () => {
+    this.renderer.resize(this.settings.graphics);
+    this.scenery.city.quality(this.settings.graphics);
+  };
   start(meta: Stage = this.track, replay?: Replay, short = false) {
     if (meta.date !== this.track.date) this.load(generate(meta));
     this.stats = new LapStats();
-    this.input.steer = 0;
+    this.input.clear();
+    this.lastHit = -60;
     this.mode = replay ? "replay" : "race";
     this.replay = replay;
     this.frames = replay ? decode(replay.inputs) : [];
@@ -166,6 +187,7 @@ export class GameEngine {
       this.cam = Number(key.slice(-1)) - 1;
     if (key === "Escape" || (this.replay && key === "Space"))
       this.paused = !this.paused;
+    if (this.paused) this.input.clear();
     this.update();
   }
   // Rebuild the same state from inputs. Skipping rendering and sound keeps seeks quiet.
@@ -194,8 +216,14 @@ export class GameEngine {
   tick(auto = false) {
     if (this.paused || !["race", "replay"].includes(this.mode)) return;
     if (this.countdown > 0) {
-      if (this.countdown % 60 === 0) this.audio.beep(740);
-      if (!--this.countdown) this.audio.beep(1330, 0.23);
+      if (this.countdown % 60 === 0) {
+        this.audio.beep(740);
+        this.vibrate(12);
+      }
+      if (!--this.countdown) {
+        this.audio.beep(1330, 0.23);
+        this.vibrate(25);
+      }
       return;
     }
     const s = this.sim;
@@ -210,10 +238,17 @@ export class GameEngine {
       if (!input) this.paused = true;
       return;
     }
-    if (!this.replay) this.frames.push(input);
+    if (!this.replay) {
+      if (input.handbrake && !this.frames.at(-1)?.handbrake) this.vibrate(14);
+      this.frames.push(input);
+    }
     this.previous = { ...s.car };
     s.step(input);
     if (!this.replay) {
+      if (s.car.hit && !this.previous.hit && s.tick - this.lastHit > 24) {
+        this.vibrate(32);
+        this.lastHit = s.tick;
+      }
       this.stats.step(s);
       const event = this.stats.event;
       if (
@@ -227,6 +262,8 @@ export class GameEngine {
     this.afterStep();
     if (this.settings.graphics !== "Potato") this.effects.update(s.car);
     if (s.finished) {
+      this.input.clear();
+      this.vibrate(55);
       if (this.replay) this.paused = true;
       else {
         this.mode = "finish";
@@ -284,7 +321,13 @@ export class GameEngine {
     this.audio.update(
       id < 0 || this.paused || this.mode === "finish" ? undefined : c,
     );
-    this.lights.forEach((m, i) =>
+    const mood=this.mood.sample(this.settings.mood,now);
+    this.renderer.applyMood(mood);
+    this.model.applyLights(this.headlights,mood.lamps,this.settings.graphics);
+    this.effects.tint(mood.dust);
+    this.scenery.city.applyMood(mood);
+    this.scenery.lighting.update(mood,this.model.root.position,c.yaw,this.headlights,this.settings.graphics);
+    this.scenery.lights.forEach((m, i) =>
       m.color.set(
         this.countdown > 0
           ? this.countdown > 120 - i * 60
@@ -310,6 +353,7 @@ export class GameEngine {
     this.renderer.dispose();
     removeEventListener("resize", this.resize);
     removeEventListener("pointerdown", this.audio.unlock);
+    removeEventListener("touchend", this.audio.unlock);
     removeEventListener("keydown", this.audio.unlock);
   }
 }

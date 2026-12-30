@@ -1,4 +1,4 @@
-import { dayMs, utc, week } from "@gravelday/shared";
+import { dayMs, rallyDate, week } from "@gravelday/shared";
 import { db, type Tx } from "../db";
 export async function crate(tx: Tx, userId: string, tier: number) {
   await tx.userCrate.upsert({
@@ -35,7 +35,7 @@ async function award(
   });
 }
 export async function payout(now = Date.now()) {
-  const stageDate = utc(now - dayMs),
+  const stageDate = rallyDate(now - dayMs),
     weekKey = week(now - 7 * dayMs);
   for (const mobile of [false, true]) {
     const drivers = await db.lapRecord.findMany({
