@@ -1,11 +1,15 @@
-import {readdirSync} from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+const bengaluruModelsDirectory = "public/models/bengaluru";
+const bengaluruModels = existsSync(bengaluruModelsDirectory)
+  ? readdirSync(bengaluruModelsDirectory).filter((file) => file.endsWith(".glb"))
+  : [];
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   define: {
-    __BENGALURU_MODELS__: JSON.stringify(readdirSync("public/models/bengaluru").filter(file=>file.endsWith(".glb")))
+    __BENGALURU_MODELS__: JSON.stringify(bengaluruModels),
   },
   server: {
     host: "0.0.0.0",
