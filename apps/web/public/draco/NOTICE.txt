@@ -1,0 +1,4 @@
+Draco geometry decoder. Copyright The Draco Authors.
+https://github.com/google/draco
+Distributed under Apache License 2.0. See LICENSE.txt.
+The GLTF decoder files are bundled locally from three/examples/jsm/libs/draco/gltf.

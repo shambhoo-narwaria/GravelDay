@@ -1,5 +1,5 @@
 import { rallyDate } from "@gravelday/shared";
-import { useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { useWakeLock } from "./engine/useWakeLock";
 import { GameEngine } from "./engine/GameEngine";
 import { bind, game, ui } from "./store";
@@ -15,12 +15,14 @@ import { refresh } from "./api/client";
 import { Landing } from "./ui/LandingOverlay";
 import { RaceHUD } from "./ui/RaceHUD";
 import { HowTo } from "./ui/common";
-import { FreeRoamHUD } from "./ui/FreeRoamHUD";
+const Roam = lazy(() => import("./ui/FreeRoamUI"));
 export function App() {
   const ref = useRef<HTMLCanvasElement>(null),
     [ready, set] = useState(false);
   const { modal, notice, offline } = ui();
-  useWakeLock(ready && game.mode === "race" && !game.paused);
+  useWakeLock(
+    ready && (game.mode === "race" || game.mode === "free") && !game.paused,
+  );
   useLayoutEffect(() => {
     const g = new GameEngine(ref.current!);
     bind(g);
@@ -44,7 +46,9 @@ export function App() {
       g.input.suspend();
       if (
         !online.getState().racing &&
-        (g.mode === "race" || g.mode === "replay")
+        (g.mode === "race" ||
+          g.mode === "replay" ||
+          (g.mode === "free" && !g.roam?.mapOpen))
       ) {
         g.paused = true;
         g.update();
@@ -72,12 +76,20 @@ export function App() {
       <canvas ref={ref} id="world" />
       {ready && (
         <>
-          {game.mode === "garage" ? null : game.mode === "home" ? (
+          {game.mode === "free" || modal === "Free Roam" ? (
+            <Suspense
+              fallback={
+                <div className="shade">
+                  Loading Free Roam · Map data © OpenStreetMap contributors
+                </div>
+              }
+            >
+              <Roam />
+            </Suspense>
+          ) : game.mode === "garage" ? null : game.mode === "home" ? (
             <Landing />
           ) : game.mode === "replay" ? (
             <ReplayControls />
-          ) : game.mode === "free" ? (
-            <FreeRoamHUD />
           ) : (
             <RaceHUD />
           )}

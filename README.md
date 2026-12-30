@@ -1,6 +1,16 @@
 # GRAVELDAY.IO
 
-GRAVELDAY.IO is a daily rally time trial for browsers. Each midnight in Bengaluru (Asia/Kolkata, UTC+05:30), a new road opens for everyone. The 26 names and scenery themes celebrate Bengaluru. The courses are procedural and do not reproduce street maps. The car models, road, scenery, effects, sound effects and six music sequences are generated locally.
+GRAVELDAY.IO is a daily rally time trial for browsers. Each midnight in Bengaluru (Asia/Kolkata, UTC+05:30), a new road opens for everyone. The 26 names and scenery themes celebrate Bengaluru. Daily Rally uses procedural courses. Free Roam uses a local, metre-scale OpenStreetMap network. The car models, road, scenery, effects, sound effects and six music sequences are generated locally.
+
+## Bengaluru driving modes
+
+Choose **Free Roam** and select **Start** and **Destination** from the 17 Bengaluru locations. You can also choose A or B and tap a landmark or a spot on the map. Swap the two points to preview the return journey. Leave the destination empty for unlimited cruising. **Start driving** begins the drive on the nearest connected street. The cyan road guide and radar lead to your destination. The turn card shows the next maneuver and remaining road distance.
+
+Press **M** or tap the radar to change your trip. Keep **Current position** as your start and choose **Set GPS Pin** to update guidance while staying in place. **Fast Travel** moves the car to the selected destination and clears the route. **R** places the car back on a nearby road. **C** changes camera. **Esc** pauses the session or closes the map. Discoveries near each of the 17 hubs are saved on this device. See the [offline map guide](scripts/free-roam/README.md) and [GLB model guide](apps/web/public/models/bengaluru/README.md). Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
+Choose **Do a Lap** for the timed Daily Rally. The same 16 signed stops appear on each lap, with an extra local streetscape on each of the 26 daily stages. Use the moon, rain or sunrise buttons on the driving HUD, pause panel or in Settings to switch between Friday Night, Monsoon Dusk and Morning Mist. Settings also offers automatic or manual headlights. Your preferences stay on this device. Mood changes leave car handling and replay data untouched.
+
+High targets 60 FPS with a 5×5 Free Roam tile window, venue signs, illuminated decorations and projected headlight beams. Low targets 30 FPS with a 3×3 window and fewer decorations. Potato uses a 3×3 window with simpler buildings and disables shadows, outlines and projected beams. Daily Rally keeps its 16 signed stops on every setting, with simple buildings on Low and signs alone on Potato.
 
 ## Run
 

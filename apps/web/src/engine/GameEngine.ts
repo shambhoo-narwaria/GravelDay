@@ -19,7 +19,6 @@ import {
   type Input,
   type TrackData,
 } from "@gravelday/shared";
-import * as T from "three";
 import { Renderer, palettes, dispose } from "./Renderer";
 import { MoodTransition, beamStrength } from "./moodPresets";
 import { buildTrack } from "./TrackBuilder";
@@ -28,12 +27,7 @@ import { Effects } from "./Effects";
 import { CameraRig } from "./CameraRig";
 import { InputManager, loadSettings } from "./InputManager";
 import { AudioEngine } from "./AudioEngine";
-import { Blocks, FreeRoamPhysics } from "./freeRoam/FreeRoamPhysics";
-import { FreeRoamStreamer } from "./freeRoam/FreeRoamStreamer";
-import { CityTileBuilder } from "./freeRoam/CityTileBuilder";
-import { HeroLandmarkManager } from "./freeRoam/HeroLandmarkManager";
-import type { Hub } from "./freeRoam/heroLandmarks";
-import type { Manifest, XY } from "./freeRoam/mapData";
+import type { FreeRoam } from "./freeRoam/FreeRoam";
 export type Mode = "home" | "race" | "finish" | "replay" | "garage" | "free";
 export class GameEngine {
   track = generate();
@@ -54,11 +48,14 @@ export class GameEngine {
   scenery!: ReturnType<typeof buildTrack>;
   settings = loadSettings();
   mood = new MoodTransition(this.settings.mood);
-  get headlights(){return beamStrength(this.settings.headlights,this.mood.state);}
+  get headlights() {
+    return beamStrength(this.settings.headlights, this.mood.state);
+  }
   audio = new AudioEngine(this.settings);
   input = new InputManager((key) => this.action(key));
   custom = false;
   mode: Mode = "home";
+  roam?: FreeRoam;
   cam = this.settings.camera;
   car = 0;
   paint = 1;
@@ -78,15 +75,6 @@ export class GameEngine {
   beforeDraw = () => {};
   afterDraw = () => {};
   onStart = () => {};
-  freePhysics?: FreeRoamPhysics;
-  freeStreamer?: FreeRoamStreamer;
-  freeHeroes?: HeroLandmarkManager;
-  freeMap?: Manifest;
-  freeGround?: import("three").Mesh;
-  freeLoading = false;
-  freeError = "";
-  freeMapOpen = false;
-  freeGps?: XY;
   last = 0;
   uiLast = 0;
   acc = 0;
@@ -149,7 +137,7 @@ export class GameEngine {
     if (this.model?.root.parent) dispose(this.model.root);
     this.car = car;
     this.paint = paint;
-    this.model = this.createModel(car, paint);
+    this.model = this.createModel(car, paint,false,true);
     this.renderer.world.add(this.model.root);
     this.resize();
   }
@@ -158,6 +146,7 @@ export class GameEngine {
     this.scenery.city.quality(this.settings.graphics);
   };
   start(meta: Stage = this.track, replay?: Replay, short = false) {
+    this.exitRoam();
     if (meta.date !== this.track.date) this.load(generate(meta));
     this.stats = new LapStats();
     this.input.clear();
@@ -182,7 +171,16 @@ export class GameEngine {
     this.onStart();
     this.update();
   }
+  private exitRoam() {
+    if (!this.roam) return;
+    this.roam.dispose();
+    this.roam = undefined;
+    this.input.clear();
+    this.resize();
+    this.rig.last = -1;
+  }
   home() {
+    this.exitRoam();
     if (this.custom) {
       this.custom = false;
       this.load(generate());
@@ -193,87 +191,10 @@ export class GameEngine {
     this.countdown = 0;
     this.update();
   }
-  async freeRoam() {
-    if (this.freeLoading) return;
-    this.freeLoading = true;
-    this.freeError = "";
-    try {
-      const manifest = await fetch("/maps/bengaluru/manifest.json").then((r) => {
-        if (!r.ok) throw Error("Bengaluru map unavailable");
-        return r.json() as Promise<Manifest>;
-      });
-      this.renderer.dispose();
-      this.renderer = new Renderer(this.canvas, 4, this.input.mobile);
-      this.rig = new CameraRig(this.renderer.camera);
-      this.effects = new Effects(this.renderer.world, palettes[4][2], this.input.mobile);
-      this.model = this.createModel(this.car, this.paint);
-      this.renderer.world.add(this.model.root);
-      const builder = new CityTileBuilder(this.renderer.world);
-      this.freeStreamer = new FreeRoamStreamer(manifest, builder);
-      this.freePhysics = new FreeRoamPhysics(manifest.boundsM);
-      this.freeHeroes = new HeroLandmarkManager(this.renderer.world, manifest.heroes);
-      const ground = new T.Mesh(
-        new T.PlaneGeometry(40000, 40000),
-        new T.MeshLambertMaterial({ color: 0x171a2b }),
-      );
-      ground.rotation.x = -Math.PI / 2;
-      ground.position.y = -0.08;
-      this.renderer.world.add(ground);
-      this.freeGround = ground;
-      this.freeMap = manifest;
-      const spawn = manifest.heroes[0];
-      this.freePhysics.reset({
-        x: spawn?.model.x ?? 0,
-        z: spawn?.model.z ?? 0,
-        yaw: spawn?.model.yaw ?? 0,
-      });
-      this.model.sync(this.freePhysics.car, 0);
-      this.mode = "free";
-      this.paused = false;
-      this.resize();
-      this.update();
-    } catch (error) {
-      this.freeError = error instanceof Error ? error.message : "Unable to load Free Roam";
-      this.update();
-    } finally {
-      this.freeLoading = false;
-    }
-  }
-  exitFreeRoam() {
-    this.freeStreamer?.dispose();
-    this.freeHeroes?.dispose();
-    this.freeStreamer = undefined;
-    this.freeHeroes = undefined;
-    this.freePhysics = undefined;
-    this.freeMap = undefined;
-    this.freeMapOpen = false;
-    this.freeGps = undefined;
-    this.load(generate());
-    this.home();
-  }
-  fastTravel(hub: Hub) {
-    if (!this.freePhysics) return;
-    this.freePhysics.reset(hub.model);
-    this.freeStreamer?.update(hub.model, this.settings.graphics);
-    this.freeMapOpen = false;
-    this.model.sync(this.freePhysics.car, 0);
-    this.update();
-  }
-  setGps(hub: Hub) {
-    this.freeGps = { x: hub.model.x, z: hub.model.z };
-    this.freeMapOpen = false;
-    this.update();
-  }
   action(key: string) {
     if (this.keyHook(key)) return;
-    if (this.mode === "free") {
-      if (key === "KeyR" && this.freePhysics && this.freeStreamer) {
-        const nearest = this.freeStreamer.nearestRoad(this.freePhysics.car);
-        if (nearest) this.freePhysics.reset(nearest);
-      }
-      if (key === "Escape") this.exitFreeRoam();
-      if (key === "KeyM") this.freeMapOpen = !this.freeMapOpen;
-      this.update();
+    if (this.roam) {
+      this.roam.action(key);
       return;
     }
     if (key === "Enter" && this.mode === "home") this.start();
@@ -382,40 +303,14 @@ export class GameEngine {
     if (now - this.last < 1000 / this.settings.fps - 1) return;
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
+    if (this.roam) {
+      this.roam.frame(now, dt);
+      return;
+    }
     this.acc += dt * this.speed;
-    if (this.mode === "free") {
-      while (this.acc >= FIXED_DT) {
-        this.acc -= FIXED_DT;
-        const physics = this.freePhysics;
-        if (!physics || this.paused) break;
-        const input = this.input.read(this.settings);
-        physics.step(input, this.freeStreamer?.loaded ?? new Map(), this.freeHeroes?.blocks ?? new Blocks([]));
-        this.freeStreamer?.update(physics.car, this.settings.graphics);
-      }
-    } else {
     while (this.acc >= FIXED_DT) {
       this.acc -= FIXED_DT;
       this.tick();
-    }
-    }
-    if (this.mode === "free") {
-      const physics = this.freePhysics;
-      if (physics) {
-        const c: Vehicle = { ...physics.car };
-        const mood = this.mood.sample(this.settings.mood, now);
-        this.model.sync(c, 0);
-        this.rig.draw(c, this.sim, 0, now * 0.001, this.settings.reducedMotion, dt);
-        this.freeHeroes?.update(physics.car, mood, this.settings.graphics);
-        this.renderer.applyMood(mood);
-        this.model.applyLights(this.headlights, mood.lamps, this.settings.graphics);
-        this.effects.tint(mood.dust);
-        this.renderer.draw(this.model.root.position);
-        if (now - this.uiLast >= 55) {
-          this.uiLast = now;
-          this.update();
-        }
-      }
-      return;
     }
     const c: Vehicle = { ...this.sim.car };
     for (const key of ["x", "y", "z", "yaw", "wheelSpin"] as const)
@@ -436,7 +331,7 @@ export class GameEngine {
       this.effects.dust.visible = false;
       if (arch) arch.visible = false;
     }
-    this.model.sync(c, result ? 0 : id);
+    this.model.sync(c, result ? 0 : id,this.settings.reducedMotion);
     this.rig.draw(
       c,
       this.sim,
@@ -448,12 +343,18 @@ export class GameEngine {
     this.audio.update(
       id < 0 || this.paused || this.mode === "finish" ? undefined : c,
     );
-    const mood=this.mood.sample(this.settings.mood,now);
-    this.renderer.applyMood(mood);
-    this.model.applyLights(this.headlights,mood.lamps,this.settings.graphics);
-    this.effects.tint(mood.dust);
+    const mood = this.mood.sample(this.settings.mood, now);
+    this.renderer.applyMood(mood,this.settings.reducedMotion);
+    this.model.applyLights(this.headlights, mood.lamps, this.settings.graphics);
+    this.effects.tint(mood.dust,mood.wet,this.settings.graphics,this.renderer.camera);
     this.scenery.city.applyMood(mood);
-    this.scenery.lighting.update(mood,this.model.root.position,c.yaw,this.headlights,this.settings.graphics);
+    this.scenery.lighting.update(
+      mood,
+      this.model.root.position,
+      c.yaw,
+      this.headlights,
+      this.settings.graphics,
+    );
     this.scenery.lights.forEach((m, i) =>
       m.color.set(
         this.countdown > 0
@@ -477,6 +378,7 @@ export class GameEngine {
     cancelAnimationFrame(this.raf);
     this.input.dispose();
     this.audio.dispose();
+    this.exitRoam();
     this.renderer.dispose();
     removeEventListener("resize", this.resize);
     removeEventListener("pointerdown", this.audio.unlock);

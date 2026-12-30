@@ -1,9 +1,11 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { heroLandmarks } from "../../apps/web/src/engine/freeRoam/heroLandmarks";
-import { originLat, originLon, project } from "./geometry";
+import { originLat, originLon, project, clipLine, eachCell } from "./geometry";
+import { extent } from "../../apps/web/src/engine/freeRoam/mapData";
 
 const tileSize = 500;
-const output = "apps/web/public/maps/bengaluru";
+// Keep the tiny synthetic fixture isolated from the real city bake.
+const output = "test-results/roam-sample";
 const boundsM = { minX: -2750, maxX: 2750, minZ: -2750, maxZ: 2750 };
 const heroes = heroLandmarks
   .map(([id, name, lat, lon, exclusionRadiusM]) => {
@@ -18,14 +20,21 @@ const heroes = heroLandmarks
       sign: { x: point.x + 18, z: point.z + 12, yaw: 0 },
     };
   })
-  .filter(({ x, z }) =>
-    x >= boundsM.minX &&
-    x <= boundsM.maxX &&
-    z >= boundsM.minZ &&
-    z <= boundsM.maxZ,
+  .filter(
+    ({ x, z }) =>
+      x >= boundsM.minX &&
+      x <= boundsM.maxX &&
+      z >= boundsM.minZ &&
+      z <= boundsM.maxZ,
   );
 
-const roads: Array<{ p: number[]; highway: string; widthM: number; name: string; oneway: number }> = [];
+const roads: Array<{
+  p: number[];
+  highway: string;
+  widthM: number;
+  name: string;
+  oneway: number;
+}> = [];
 const names = ["Bellary Rd", "Hebbal Flyover", "New BEL Rd", "Mall of Asia Rd"];
 for (let i = -5; i <= 5; i++) {
   roads.push({
@@ -44,16 +53,38 @@ for (let i = -5; i <= 5; i++) {
   });
 }
 
-const tiles = new Map<string, { roads: typeof roads; buildings: never[]; water: number[][]; parks: number[][]; metro: number[][]; pois: never[] }>();
-for (const road of roads) {
-  const keys = new Set<string>();
-  for (let i = 0; i < road.p.length; i += 2)
-    keys.add(`${Math.floor(road.p[i] / tileSize)}_${Math.floor(road.p[i + 1] / tileSize)}`);
-  for (const key of keys) {
-    const tile = tiles.get(key) ?? { roads: [], buildings: [], water: [], parks: [], metro: [], pois: [] };
-    tile.roads.push(road);
-    tiles.set(key, tile);
+const tiles = new Map<
+  string,
+  {
+    roads: typeof roads;
+    buildings: never[];
+    water: number[][];
+    parks: number[][];
+    metro: number[][];
+    pois: never[];
   }
+>();
+for (const road of roads) {
+  eachCell(extent(road.p), tileSize, (key) => {
+    const [i, j] = key.split("_").map(Number);
+    const pieces = clipLine(road.p, {
+      minX: i * tileSize,
+      maxX: (i + 1) * tileSize,
+      minZ: j * tileSize,
+      maxZ: (j + 1) * tileSize,
+    });
+    if (!pieces.length) return;
+    const tile = tiles.get(key) ?? {
+      roads: [],
+      buildings: [],
+      water: [],
+      parks: [],
+      metro: [],
+      pois: [],
+    };
+    for (const p of pieces) tile.roads.push({ ...road, p });
+    tiles.set(key, tile);
+  });
 }
 
 const manifest = {
@@ -72,7 +103,9 @@ const overview = {
     { x: 850, z: -750, name: "Bengaluru North" },
   ],
   lakes: [],
-  roads: roads.filter((road) => road.highway !== "residential").map((road) => road.p),
+  roads: roads
+    .filter((road) => road.highway !== "residential")
+    .map((road) => road.p),
 };
 
 mkdirSync(`${output}/tiles`, { recursive: true });
