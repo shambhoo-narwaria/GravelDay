@@ -91,7 +91,11 @@ export class FreeRoamPhysics {
   step(input: Input, loaded: Map<string, Loaded>, extra: Blocks) {
     const c = this.car,
       { x, z } = c;
-    stepCar(c, input, plane, ranked);
+    stepCar(c, input, plane, ranked, {
+      engineScale: 4.3,
+      dragScale: 1,
+      maxForwardSpeedMps: 250 / 3.6,
+    });
     for (let pass = 0; pass < 2; pass++) {
       for (const tile of loaded.values()) this.resolve(tile.blocks);
       this.resolve(extra);

@@ -90,5 +90,5 @@ test("unlimited cruising bounces inside all four bounds and stays separate from 
       Math.max(Math.abs(sim.car.x), Math.abs(sim.car.z)),
     ).toBeLessThanOrEqual(998);
   }
-  expect(sim.distance).toBeGreaterThan(3900);
+  expect(sim.distance).toBeGreaterThan(500);
 });

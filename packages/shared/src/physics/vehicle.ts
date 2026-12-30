@@ -27,7 +27,18 @@ export const spawn = (p: Point) => ({
   braking: false,
 });
 export type Vehicle = ReturnType<typeof spawn>;
-export function stepCar(s: Vehicle, i: Input, q: Query, t: Tuning) {
+export type PerformanceLimits = {
+  engineScale?: number;
+  dragScale?: number;
+  maxForwardSpeedMps?: number;
+};
+export function stepCar(
+  s: Vehicle,
+  i: Input,
+  q: Query,
+  t: Tuning,
+  performance: PerformanceLimits = {},
+) {
   const road = q(s.x, s.z),
     sin = Math.sin(s.yaw),
     cos = Math.cos(s.yaw);
@@ -55,15 +66,22 @@ export function stepCar(s: Vehicle, i: Input, q: Query, t: Tuning) {
       ? 17
       : (11.4 - 0.092 * speed) *
         t.engine *
+        (performance.engineScale ?? 1) *
         (1 + low * (t.torque - 1)) *
         (1 + low * (t.grip - 1)) *
         (1 - launch * t.spin * 0.06));
   const brake = i.brake * (f > 0.25 ? 18 : 6 * clamp(1 + f / 11, 0, 1));
   const accel =
     (drive - brake) * grip -
-    f * (drag + 0.0042 * speed + hb * 1.6) -
+    f *
+      ((drag + 0.0042 * speed + hb * 1.6) *
+        (performance.dragScale ?? 1)) -
     road.slope * 6 * Math.min(1, speed);
-  f = clamp(f + accel * dt, -12, 52);
+  f = clamp(
+    f + accel * dt,
+    -12,
+    performance.maxForwardSpeedMps ?? 52,
+  );
   const target =
     s.steerAngle *
     2 *
