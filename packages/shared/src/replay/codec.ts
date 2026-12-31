@@ -7,10 +7,18 @@ export const quantize = (i: Input): Input => ({
   brake: Math.round(clamp(i.brake, 0, 1) * 255) / 255,
   steer: Math.round(clamp(i.steer, -1, 1) * 127) / 127,
   handbrake: i.handbrake ? 1 : 0,
-  ...(i.analog?{analog:true}:{}),...(i.shift?{shift:i.shift}:{}),
+  ...(i.analog ? { analog: true } : {}),
+  ...(i.shift ? { shift: i.shift } : {}),
 });
 function bytes(i: Input) {
-  return [i.throttle * 255, i.brake * 255, i.steer * 127 + 127, i.handbrake | (i.analog?2:0) | (i.shift===1?4:i.shift===-1?8:0)];
+  return [
+    i.throttle * 255,
+    i.brake * 255,
+    i.steer * 127 + 127,
+    i.handbrake |
+      (i.analog ? 2 : 0) |
+      (i.shift === 1 ? 4 : i.shift === -1 ? 8 : 0),
+  ];
 }
 export function encode(inputs: Input[]) {
   const raw: number[] = [];
@@ -83,7 +91,11 @@ export function decode(s: string) {
         throttle: b[0] / 255,
         brake: b[1] / 255,
         steer: (b[2] - 127) / 127,
-        handbrake: (b[3]&1) as 0|1, ...(b[3]&2?{analog:true}:{}),...(b[3]&12?{shift:b[3]&4?1 as const:-1 as const}:{}),
+        handbrake: (b[3] & 1) as 0 | 1,
+        ...(b[3] & 2 ? { analog: true } : {}),
+        ...(b[3] & 12
+          ? { shift: b[3] & 4 ? (1 as const) : (-1 as const) }
+          : {}),
       });
   }
   return out;

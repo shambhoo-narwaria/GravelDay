@@ -101,6 +101,10 @@ export class Streets {
         }
     });
   }
+  // Directed pairs of neighbour node and way. Shared by route planning and local traffic.
+  exits(i: number): readonly number[] {
+    return this.links[i];
+  }
   x(i: number) {
     return this.data.coords[2 * i] / 10;
   }

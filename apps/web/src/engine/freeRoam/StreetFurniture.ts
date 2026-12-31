@@ -156,34 +156,6 @@ export class StreetFurniture {
             boxes.push([p.x, 2, p.z, 0.14, 4, 0.14, yaw, 0x595e61]);
             sign(p, yaw, label, 4.1, 4.9);
           }
-        } else if (major && idx % 3 === 0) {
-          boxes.push(
-            [p.x, 1.94, p.z, 0.134, 3.88, 0.134, yaw, 0x454747],
-            [p.x, 3.97, p.z, 0.48, 1.29, 0.33, yaw, 0x17191c],
-          );
-          for (let n = -1; n <= 1; n++) {
-            const v = point(11 - 0.2, r.widthM / 2 + 1.21);
-            boxes.push([
-              v.x,
-              4.14 + n * 0.38,
-              v.z,
-              0.44,
-              0.068,
-              0.42,
-              yaw,
-              0x101015,
-            ]);
-            (n === -1 ? lights : boxes).push([
-              v.x,
-              3.98 + n * 0.38,
-              v.z,
-              0.29,
-              0.287,
-              0.14,
-              yaw,
-              n === -1 ? 0x49ff83 : n === 0 ? 0x59390a : 0x67120a,
-            ]);
-          }
         } else if (
           major &&
           idx % 5 === 1 &&

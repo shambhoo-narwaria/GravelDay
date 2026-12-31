@@ -468,6 +468,7 @@ export function streetscape({
   let stripes = 0,
     buses = 0;
   for (const road of roads) {
+    if (road.name === "Church Street") continue;
     if (road.highway.includes("motorway") || road.highway.endsWith("_link"))
       continue;
     const { p, widthM } = road,

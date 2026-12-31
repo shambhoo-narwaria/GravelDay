@@ -139,6 +139,22 @@ export class RoadDetail {
         }
     }),
   });
+  private apex = new T.MeshStandardMaterial({
+    side: T.DoubleSide,
+    roughness: 0.83,
+    map: texture(128, 256, (c) => {
+      c.fillStyle = "#eee7cd";
+      c.fillRect(0, 0, 128, 256);
+      c.fillStyle = "#bc3928";
+      c.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 256; i += 32) {
+        c.fillStyle = "#211f1a66";
+        c.fillRect(0, i, 128, 2);
+      }
+      c.fillStyle = "#26242140";
+      c.fillRect(90, 0, 18, 256);
+    }),
+  });
   private studs = new T.MeshBasicMaterial();
   apply(s: MoodState, g: Graphics) {
     surface(this.curb, "curb", g);
@@ -183,6 +199,8 @@ export class RoadDetail {
         meters: (track.length * i) / n,
       };
     };
+    const apex = new Strip();
+    this.apex.map!.wrapT = T.RepeatWrapping;
     let nextPost = 11,
       nextEye = 0;
     for (let i = 0; i < n; i++) {
@@ -190,6 +208,16 @@ export class RoadDetail {
         b = sample(i + 1),
         stud = a.meters >= nextEye;
       for (const side of [-1, 1]) edges.segment(a, b, side, true, stud);
+      // Banked rumble strips on the inside of the tighter rally bends.
+      const curve = track.points[i].curve;
+      if (Math.abs(curve) > 0.014) {
+        for (const s of [a, b]) {
+          const d = Math.sign(curve) * s.half;
+          apex.add(s, d, 0.17, 0, s.meters / 3.2);
+          apex.add(s, d + Math.sign(d) * 0.57, 0.17, 1, s.meters / 3.2);
+        }
+        apex.face();
+      }
       if (stud) nextEye += 7;
       if (a.meters >= nextPost) {
         const side = edges.posts.length % 2 ? 1 : -1,
@@ -205,6 +233,7 @@ export class RoadDetail {
         nextPost += 31;
       }
     }
+    apex.draw(world, this.apex);
     this.draw(world, edges);
   }
   city(root: T.Group, roads: Road[], g: Graphics, shrubs: number[][]) {
@@ -302,6 +331,8 @@ export class RoadDetail {
   }
   dispose() {
     this.lamps.dispose();
+    this.apex.map?.dispose();
+    this.apex.dispose();
     this.curb.dispose();
     this.grate.map?.dispose();
     this.grate.dispose();

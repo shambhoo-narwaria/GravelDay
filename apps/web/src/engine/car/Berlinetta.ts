@@ -73,7 +73,7 @@ function mirrorInsert(scene: T.Group, root: T.Group) {
 }
 
 function instruments(scene: T.Group) {
-  const display = texture(512, 176, () => { });
+  const display = texture(512, 176, () => {});
   const c = (display.image as HTMLCanvasElement).getContext("2d")!;
   const panel = new T.Mesh(
     new T.PlaneGeometry(0.275, 0.106),
@@ -88,7 +88,7 @@ function instruments(scene: T.Group) {
     panel.visible = visible;
     if (!visible) return;
     const speed = Math.round(Math.abs(v.forwardSpeedKmh));
-    const gear = v.gear < 0 ? "R" : v.gear===0?"N":String(v.gear);
+    const gear = v.gear < 0 ? "R" : v.gear === 0 ? "N" : String(v.gear);
     const rpm = Math.round(v.rpm / 100) * 100;
     const key = speed + " " + gear + " " + rpm;
     if (key === previous) return;
@@ -120,7 +120,10 @@ function instruments(scene: T.Group) {
         );
         c.stroke();
       }
-      const t = x === 83 ? Math.min(1, speed / v.topSpeedKmh) : Math.min(1, rpm / v.maxRpm);
+      const t =
+        x === 83
+          ? Math.min(1, speed / v.topSpeedKmh)
+          : Math.min(1, rpm / v.maxRpm);
       c.strokeStyle = "#ff3924";
       c.lineWidth = 5;
       c.beginPath();

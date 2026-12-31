@@ -1,7 +1,9 @@
+import { nightlife } from "./nightlife";
 import * as T from "three";
 import { FIXED_DT, clamp, interpolate, vehicleSpec } from "@gravelday/shared";
 import type { GameEngine } from "../GameEngine";
 import { dispose, texture } from "../Renderer";
+import { Traffic } from "./Traffic";
 import { FreeRoamPhysics } from "./FreeRoamPhysics";
 import { HeroLandmarkManager } from "./HeroLandmarkManager";
 import { FreeRoamStreamer } from "./FreeRoamStreamer";
@@ -30,6 +32,7 @@ export class FreeRoam {
   private hidden = new T.Group();
   readonly root = new T.Group();
   readonly physics: FreeRoamPhysics;
+  readonly traffic?: Traffic;
   readonly streamer: FreeRoamStreamer;
   readonly city: CityTileBuilder;
   readonly heroes: HeroLandmarkManager;
@@ -108,8 +111,9 @@ export class FreeRoam {
       manifest.heroes,
       manifest.tileSize,
     );
+    if (atlas.streets) this.traffic = new Traffic(this.root, atlas.streets);
     this.physics = new FreeRoamPhysics(b);
-    this.physics.spec=vehicleSpec(game.car,game.drive);
+    this.physics.spec = vehicleSpec(game.car, game.drive);
     this.streamer = new FreeRoamStreamer(manifest, this.city);
     this.heroes = new HeroLandmarkManager(this.root, manifest.heroes);
     const w = b.maxX - b.minX,
@@ -338,6 +342,8 @@ export class FreeRoam {
     this.location = [
       ...new Set([road, area || "Bengaluru"].filter(Boolean)),
     ].join(" · ");
+    const nearby = nightlife.find((p) => dist(p, car) < 14);
+    if (nearby) this.location = nearby.name + " · " + nearby.building;
     for (const h of manifest.heroes)
       if (
         dist(h, car) <=
@@ -414,14 +420,18 @@ export class FreeRoam {
     if (paused) g.acc = 0;
     else {
       g.acc += dt;
-      while (g.acc+1e-10 >= FIXED_DT) {
+      while (g.acc + 1e-10 >= FIXED_DT) {
         g.acc -= FIXED_DT;
-        if (!this.streamer.canDrive(c)) {g.acc=0;break}
+        if (!this.streamer.canDrive(c)) {
+          g.acc = 0;
+          break;
+        }
         this.physics.step(
           g.controls(),
           this.streamer.loaded,
           this.heroes.blocks,
-          g.settings.mood==="Monsoon Dusk"
+          g.settings.mood === "Monsoon Dusk",
+          this.traffic?.flow,
         );
         g.feedback(c);
         if (q !== "Potato") g.effects.update(c, 0.072);
@@ -433,7 +443,11 @@ export class FreeRoam {
     if (!this.loading) {
       this.wall.opacity = 0.51 + Math.sin(now * 0.004) * 0.2;
       this.beacon.material.opacity = 0.58 + Math.sin(now * 0.004) * 0.15;
-      const visual=interpolate(this.physics.previous,c,paused?1:g.acc/FIXED_DT);
+      const visual = interpolate(
+        this.physics.previous,
+        c,
+        paused ? 1 : g.acc / FIXED_DT,
+      );
       g.model.sync(visual, g.cam, g.settings.reducedMotion, false, true);
       g.model.root.position.y = 0.05;
       g.model.applyLights(g.headlights, s.lamps, q);
@@ -456,6 +470,7 @@ export class FreeRoam {
       g.effects.tint(s.dust, s.wet, q, g.renderer.camera);
       this.city.applyMood(s, g.model.root.position, c.yaw, g.headlights, q);
       this.heroes.update(c, s, q);
+      if (!paused) this.traffic?.update(c, c.yaw, dt, q, g.input.mobile);
       g.renderer.draw(g.model.root.position, this.city.lighting, true);
     }
     g.audio.update(paused ? undefined : c);

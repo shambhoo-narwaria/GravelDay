@@ -1,5 +1,11 @@
 import {
-  ranked, impact, vehicleSpec, telemetry, vehicleSnapshot, type VehicleSpec, type Surface,
+  ranked,
+  impact,
+  vehicleSpec,
+  telemetry,
+  vehicleSnapshot,
+  type VehicleSpec,
+  type Surface,
   spawn,
   stepCar,
   type Query,
@@ -59,9 +65,11 @@ export class Blocks {
 export type Loaded = { data: CityTile; blocks: Blocks };
 export class FreeRoamPhysics {
   car = spawn({ x: 0, z: 0, y: 0, h: 0, bank: 0, width: 1, curve: 0 });
-  previous=vehicleSnapshot(this.car);
-  spec:VehicleSpec=vehicleSpec();
-  get telemetry(){return telemetry(this.car)}
+  previous = vehicleSnapshot(this.car);
+  spec: VehicleSpec = vehicleSpec();
+  get telemetry() {
+    return telemetry(this.car);
+  }
   distance = 0;
   boundary = false;
   constructor(public bounds: Bounds) {}
@@ -70,7 +78,7 @@ export class FreeRoamPhysics {
       this.car,
       spawn({ x: q.x, z: q.z, y: 0, h: q.yaw, bank: 0, width: 1, curve: 0 }),
     );
-    this.previous=vehicleSnapshot(this.car);
+    this.previous = vehicleSnapshot(this.car);
     this.boundary = false;
   }
   private resolve(blocks: Blocks) {
@@ -86,51 +94,96 @@ export class FreeRoamPhysics {
         nz = q.distance ? (c.z - q.z) * s : Math.sin(q.yaw);
       c.x = q.x + nx * (radius + 0.01);
       c.z = q.z + nz * (radius + 0.01);
-      impact(c,nx,nz);
+      impact(c, nx, nz);
     }
   }
 
   // Cache only the features touching this 32 m cell. Streamed tiles remain
   // independently collectible, and intersections use the widest paved area.
-  private near = new WeakMap<CityTile,{id:number;roads:CityTile["roads"];parks:Line[]}>();
-  private surface(loaded:Map<string,Loaded>,rain:boolean):Surface {
-    const c=this.car, x=cell(c.x), z=cell(c.z), id=key(x,z);
-    const paved=rain&&this.spec.monsoon?"asphalt_wet":"asphalt_dry";
-    let edge=Infinity,park=false;
-    const overlaps=(p:Line, pad:number)=>{
-      const b=extent(p);
-      return b.minX<=(x+1)*32+pad && b.maxX>=x*32-pad && b.minZ<=(z+1)*32+pad && b.maxZ>=z*32-pad;
+  private near = new WeakMap<
+    CityTile,
+    { id: number; roads: CityTile["roads"]; parks: Line[] }
+  >();
+  private surface(loaded: Map<string, Loaded>, rain: boolean): Surface {
+    const c = this.car,
+      x = cell(c.x),
+      z = cell(c.z),
+      id = key(x, z);
+    const paved = rain && this.spec.monsoon ? "asphalt_wet" : "asphalt_dry";
+    let edge = Infinity,
+      park = false;
+    const overlaps = (p: Line, pad: number) => {
+      const b = extent(p);
+      return (
+        b.minX <= (x + 1) * 32 + pad &&
+        b.maxX >= x * 32 - pad &&
+        b.minZ <= (z + 1) * 32 + pad &&
+        b.maxZ >= z * 32 - pad
+      );
     };
-    for(const {data} of loaded.values()){
-      let features=this.near.get(data);
-      if(features?.id!==id){
-        features={id,roads:data.roads.filter(r=>overlaps(r.p,r.widthM/2+1)),parks:data.parks.filter(p=>overlaps(p,0))};
-        this.near.set(data,features);
+    for (const { data } of loaded.values()) {
+      let features = this.near.get(data);
+      if (features?.id !== id) {
+        features = {
+          id,
+          roads: data.roads.filter((r) => overlaps(r.p, r.widthM / 2 + 1)),
+          parks: data.parks.filter((p) => overlaps(p, 0)),
+        };
+        this.near.set(data, features);
       }
-      for(const r of features.roads){
-        edge=Math.min(edge,nearest(r.p,c).distance-r.widthM/2);
-        if(edge<-.15)return paved;
+      for (const r of features.roads) {
+        edge = Math.min(edge, nearest(r.p, c).distance - r.widthM / 2);
+        if (edge < -0.15) return paved;
       }
-      park ||= features.parks.some(p=>pointIn(p,c.x,c.z));
+      park ||= features.parks.some((p) => pointIn(p, c.x, c.z));
     }
-    return edge<.52?"curb":park?"grass":paved;
+    return edge < 0.52 ? "curb" : park ? "grass" : paved;
   }
-  step(input:Input,loaded:Map<string,Loaded>,extra:Blocks,rain=false){
-    const c=this.car,b=this.bounds;
-    this.previous=vehicleSnapshot(c);
-    stepCar(c,input,plane,ranked,this.spec,this.surface(loaded,rain),()=>{
-      for(let pass=0;pass<2;pass++){
-        for(const tile of loaded.values()) this.resolve(tile.blocks);
-        this.resolve(extra);
-        if(!c.hit)break;
-      }
-      if(c.x<b.minX+2){c.x=b.minX+2;impact(c,1,0)}
-      if(c.x>b.maxX-2){c.x=b.maxX-2;impact(c,-1,0)}
-      if(c.z<b.minZ+2){c.z=b.minZ+2;impact(c,0,1)}
-      if(c.z>b.maxZ-2){c.z=b.maxZ-2;impact(c,0,-1)}
-    });
-    this.boundary=Math.min(c.x-b.minX,b.maxX-c.x,c.z-b.minZ,b.maxZ-c.z)<42;
-    const travel=Math.hypot(c.x-this.previous.x,c.z-this.previous.z);
-    if(travel<1.6)this.distance+=travel;
+  step(
+    input: Input,
+    loaded: Map<string, Loaded>,
+    extra: Blocks,
+    rain = false,
+    traffic?: import("./TrafficFlow").TrafficFlow,
+  ) {
+    const c = this.car,
+      b = this.bounds;
+    this.previous = vehicleSnapshot(c);
+    stepCar(
+      c,
+      input,
+      plane,
+      ranked,
+      this.spec,
+      this.surface(loaded, rain),
+      () => {
+        traffic?.contact(c);
+        for (let pass = 0; pass < 2; pass++) {
+          for (const tile of loaded.values()) this.resolve(tile.blocks);
+          this.resolve(extra);
+          if (!c.hit) break;
+        }
+        if (c.x < b.minX + 2) {
+          c.x = b.minX + 2;
+          impact(c, 1, 0);
+        }
+        if (c.x > b.maxX - 2) {
+          c.x = b.maxX - 2;
+          impact(c, -1, 0);
+        }
+        if (c.z < b.minZ + 2) {
+          c.z = b.minZ + 2;
+          impact(c, 0, 1);
+        }
+        if (c.z > b.maxZ - 2) {
+          c.z = b.maxZ - 2;
+          impact(c, 0, -1);
+        }
+      },
+    );
+    this.boundary =
+      Math.min(c.x - b.minX, b.maxX - c.x, c.z - b.minZ, b.maxZ - c.z) < 42;
+    const travel = Math.hypot(c.x - this.previous.x, c.z - this.previous.z);
+    if (travel < 1.6) this.distance += travel;
   }
 }

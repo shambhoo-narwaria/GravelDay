@@ -4,12 +4,12 @@ export type Input = {
   steer: number;
   handbrake: 0 | 1;
   analog?: boolean;
-  shift?: -1|1;
+  shift?: -1 | 1;
 };
 export type Platform = "mobile" | "desktop";
 export type Replay = {
   version: 1;
-  physicsVersion: 2;
+  physicsVersion: typeof import("./physics/vehicleSpecs").PHYSICS_VERSION;
   stageDate: string;
   seed: number;
   tickCount: number;

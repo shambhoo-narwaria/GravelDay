@@ -1,4 +1,4 @@
-import {vehicleSpec} from "@gravelday/shared";
+import { vehicleSpec } from "@gravelday/shared";
 import { test, expect } from "vitest";
 import {
   Blocks,
@@ -94,21 +94,33 @@ test("unlimited cruising bounces inside all four bounds and stays separate from 
   expect(sim.distance).toBeGreaterThan(500);
 });
 
-test("300 km/h impacts cannot tunnel through a thin wall",()=>{
- const sim=new FreeRoamPhysics(bounds),wall=new Blocks([[-8,-.1,8,-.1,8,0,-8,0]]);
- sim.spec=vehicleSpec(0,{topSpeedKmh:300});sim.reset({x:0,z:2,yaw:0});
- sim.car.vz=-300/3.6;
- sim.step(controls,new Map(),wall);
- expect(sim.car.hit).toBe(true);expect(sim.telemetry.impactIntensity).toBe(1);
- expect(sim.car.z).toBeGreaterThan(1.3);expect(sim.car.vz).toBeGreaterThan(0);expect(sim.car.speedKmh).toBeLessThan(55);
+test("300 km/h impacts cannot tunnel through a thin wall", () => {
+  const sim = new FreeRoamPhysics(bounds),
+    wall = new Blocks([[-8, -0.1, 8, -0.1, 8, 0, -8, 0]]);
+  sim.spec = vehicleSpec(0, { topSpeedKmh: 300 });
+  sim.reset({ x: 0, z: 2, yaw: 0 });
+  sim.car.vz = -300 / 3.6;
+  sim.step(controls, new Map(), wall);
+  expect(sim.car.hit).toBe(true);
+  expect(sim.telemetry.impactIntensity).toBe(1);
+  expect(sim.car.z).toBeGreaterThan(1.3);
+  expect(sim.car.vz).toBeGreaterThan(0);
+  expect(sim.car.speedKmh).toBeLessThan(55);
 });
-test("Monsoon grip is optional and live setup changes don't reset the car",()=>{
- const sim=new FreeRoamPhysics(bounds),none=new Blocks([]);
- sim.step(controls,new Map(),none,true);
- expect(sim.telemetry.surface).toBe("asphalt_wet");
- sim.spec=vehicleSpec(0,{monsoon:false,topSpeedKmh:300,handling:"Pro",drivetrain:"RWD"});
- const z=sim.car.z;
- sim.step(controls,new Map(),none,true);
- expect(sim.telemetry.surface).toBe("asphalt_dry");
- expect(sim.telemetry.topSpeedKmh).toBe(300);expect(sim.car.z).toBeLessThan(z)
+test("Monsoon grip is optional and live setup changes don't reset the car", () => {
+  const sim = new FreeRoamPhysics(bounds),
+    none = new Blocks([]);
+  sim.step(controls, new Map(), none, true);
+  expect(sim.telemetry.surface).toBe("asphalt_wet");
+  sim.spec = vehicleSpec(0, {
+    monsoon: false,
+    topSpeedKmh: 300,
+    handling: "Pro",
+    drivetrain: "RWD",
+  });
+  const z = sim.car.z;
+  sim.step(controls, new Map(), none, true);
+  expect(sim.telemetry.surface).toBe("asphalt_dry");
+  expect(sim.telemetry.topSpeedKmh).toBe(300);
+  expect(sim.car.z).toBeLessThan(z);
 });

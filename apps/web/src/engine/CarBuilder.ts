@@ -107,7 +107,7 @@ function combine(parent: T.Group) {
     for (const g of parts) g.dispose();
   }
 }
-function plate() {
+function plate(personal = false) {
   return texture(768, 168, (c) => {
     c.fillStyle = "#f5f4ea";
     c.fillRect(0, 0, 768, 168);
@@ -135,7 +135,11 @@ function plate() {
     }
     c.fillStyle = "#14171b";
     c.font = "900 112px Arial";
-    c.fillText("KA 01 NR 2026", 107, 124, 636);
+    if (personal) {
+      c.textAlign = "center";
+      c.font = "italic 900 157px Arial";
+      c.fillText("sam", 416, 133, 633);
+    } else c.fillText("KA 01 NR 2026", 107, 124, 636);
   });
 }
 function cone() {
@@ -540,7 +544,7 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
       0.208,
       length - 0.021,
     );
-  const reg = plate();
+  const reg = plate(player && !ghost);
   const regMat = new T.MeshStandardMaterial({
     map: reg,
     emissiveMap: reg,
@@ -998,15 +1002,19 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
     reversing = c.gear < 0;
     // The solver already includes sprung pitch and roll. Counter the chassis
     // motion at the hubs so the wheels remain planted over load changes.
-    body.position.y = reduced||frozen?0:c.rumble*.016;
+    body.position.y = reduced || frozen ? 0 : c.rumble * 0.016;
     for (const { hub, spin, front, radius } of wheels) {
-      const side=hub.position.x>0?1:0;
-      const index=(front?0:2)+side;
-      hub.userData.restHeight??=hub.position.y;
-      hub.position.y=hub.userData.restHeight+(c.bodyPitchRad*hub.position.z-c.bodyRollRad*hub.position.x)*.86;
+      const side = hub.position.x > 0 ? 1 : 0;
+      const index = (front ? 0 : 2) + side;
+      hub.userData.restHeight ??= hub.position.y;
+      hub.position.y =
+        hub.userData.restHeight +
+        (c.bodyPitchRad * hub.position.z - c.bodyRollRad * hub.position.x) *
+          0.86;
       hub.rotation.y = front ? -c.steerAngle : 0;
       (spin ?? hub).rotation.x =
-        (-(c.phase?c.wheelSpinRad[index]:c.wheelSpin) * 0.34) / Math.max(0.05, radius ?? 0.34);
+        (-(c.phase ? c.wheelSpinRad[index] : c.wheelSpin) * 0.34) /
+        Math.max(0.05, radius ?? 0.34);
     }
     steer.rotation.z = -c.steerAngle * 2;
     cabin.visible = cam !== 3;

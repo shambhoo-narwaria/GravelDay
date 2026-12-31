@@ -28,13 +28,13 @@ export class RoadLighting {
     road.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader =
-        "varying vec2 roadPosition; varying vec4 mirrorCoord; uniform mat4 mirrorView;\n" +
+        "varying vec2 roadPosition; varying vec2 paintUV; varying vec4 mirrorCoord; uniform mat4 mirrorView;\n" +
         shader.vertexShader.replace(
           "#include <begin_vertex>",
-          "#include <begin_vertex>\nroadPosition=position.xz;mirrorCoord=mirrorView*vec4(position,1.);",
+          "#include <begin_vertex>\npaintUV=uv; roadPosition=position.xz;mirrorCoord=mirrorView*vec4(position,1.);",
         );
       shader.fragmentShader =
-        `varying vec2 roadPosition;
+        `varying vec2 roadPosition; varying vec2 paintUV;
         varying vec4 mirrorCoord;
         uniform float mirrorOn,phase;
         uniform sampler2D wetMirror;
@@ -96,6 +96,22 @@ export class RoadLighting {
         outgoingLight+=vec3(.18,.23,.35)*wetRoad*reflection*(.12+.47*fleck)*film;
         outgoingLight+=vec3(.93,.41,.12)*amber*(.08*pool+wetRoad*.26*pool*fleck);
         outgoingLight+=vec3(.32,.285,.205)*headlights*cone*(.45+fleck);
+        // Raw ribbon coordinates stay continuous around banked curves and
+        // are independent of the repeat scale of the asphalt textures.
+        float u=fract(paintUV.x*2.);
+        float edgeDist=min(u,1.-u);
+        float aa=max(.001,fwidth(u)*.68);
+        float edgePaint=1.-smoothstep(.004,.009+aa,abs(edgeDist-.044));
+        float dash=1.-smoothstep(.004,.008+aa,abs(u-.5));
+        float pulse=abs(fract(paintUV.y*1.5)-.5);
+        float pattern=1.-smoothstep(.176,.195+fwidth(paintUV.y),pulse);
+        float wear=.62+.33*smoothstep(.12,.68,fleck);
+        float viewFade=1.-smoothstep(.012,.065,aa);
+        float wheelPath=abs(abs(u-.5)-.24);
+        outgoingLight*=1.-.095*(1.-smoothstep(.016,.091,wheelPath))*viewFade;
+        vec3 stripe=mix(vec3(.78,.68,.44),vec3(.87,.89,.84),dash);
+        float paint=max(edgePaint,dash*pattern)*viewFade*wear;
+        outgoingLight=mix(outgoingLight,stripe*(.26+.45*headlights*cone)+outgoingLight*.52,paint);
         #include <opaque_fragment>
       `,
           );

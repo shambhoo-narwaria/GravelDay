@@ -1,13 +1,20 @@
 import { MoodSelector } from "./MoodSelector";
 import { t as tr } from "../i18n";
 import { useEffect, useState } from "react";
-import { stage, PHYSICS_VERSION, lapTime, cars, type Replay } from "@gravelday/shared";
+import {
+  stage,
+  PHYSICS_VERSION,
+  lapTime,
+  cars,
+  type Replay,
+} from "@gravelday/shared";
 import { game as g, ghost, ui, modal, recorder, toast } from "../store";
 import { listClips, type Clip } from "../storage/clips";
 import { cameras } from "../engine/CameraRig";
 import { Modal } from "./common";
 export function watch(r: Replay, tuning?: Clip["tuning"]) {
-  if(r.physicsVersion!==PHYSICS_VERSION)return toast("Older physics version · choose a new lap");
+  if (r.physicsVersion !== PHYSICS_VERSION)
+    return toast("Older physics version · choose a new lap");
   ghost.selected = undefined;
   g.tuning = !!tuning;
   g.history = tuning ?? {};
@@ -17,7 +24,8 @@ export function watch(r: Replay, tuning?: Clip["tuning"]) {
   modal();
 }
 export function raceGhost(r: Replay) {
-  if(r.physicsVersion!==PHYSICS_VERSION)return toast("Older physics version · choose a new lap");
+  if (r.physicsVersion !== PHYSICS_VERSION)
+    return toast("Older physics version · choose a new lap");
   recorder.stop();
   recorder.pending = undefined;
   restore();
@@ -49,9 +57,13 @@ export function MyClips() {
               {c.stageDate} · {cars[c.carId]} {c.tuning ? "· Unranked" : ""}
             </p>
           </div>
-          {c.replayPayload.physicsVersion!==PHYSICS_VERSION?<small>Older physics · playback unavailable</small>:<button onClick={() => watch(c.replayPayload, c.tuning)}>
-            {tr("Replay")}
-          </button>}
+          {c.replayPayload.physicsVersion !== PHYSICS_VERSION ? (
+            <small>Older physics · playback unavailable</small>
+          ) : (
+            <button onClick={() => watch(c.replayPayload, c.tuning)}>
+              {tr("Replay")}
+            </button>
+          )}
         </div>
       ))}
     </Modal>

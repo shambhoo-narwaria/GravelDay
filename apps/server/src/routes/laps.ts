@@ -12,7 +12,7 @@ import {
 } from "@gravelday/shared";
 import { auth, fail } from "../auth";
 import { db, type Tx } from "../db";
-const replayTag="v"+PHYSICS_VERSION+".";
+const replayTag = "v" + PHYSICS_VERSION + ".";
 const date = z
   .string()
   .date()
@@ -20,7 +20,7 @@ const date = z
 export const replaySchema = z
   .object({
     version: z.literal(1),
-    physicsVersion:z.literal(PHYSICS_VERSION),
+    physicsVersion: z.literal(PHYSICS_VERSION),
     stageDate: date,
     seed: z.number().int(),
     tickCount: z.number().int().positive().max(MAX_TICKS),
@@ -90,7 +90,12 @@ export function laps(app: FastifyInstance) {
       return db.$transaction(async (tx) => {
         await own(tx, userId, carId, paintId);
         const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
-        const where = { stageDate, userId, isBestForUserStage: true, replayBase64:{startsWith:replayTag} };
+        const where = {
+          stageDate,
+          userId,
+          isBestForUserStage: true,
+          replayBase64: { startsWith: replayTag },
+        };
         const old = await tx.lapRecord.findFirst({ where }),
           isBest = !old || result.lapTimeMs < old.lapTimeMs;
         if (isBest && old)
@@ -108,7 +113,7 @@ export function laps(app: FastifyInstance) {
             verified: true,
             lapTimeMs: result.lapTimeMs,
             stateHash: result.stateHash,
-            replayBase64: replayTag+r.inputs,
+            replayBase64: replayTag + r.inputs,
             isBestForUserStage: isBest,
           },
           select: meta,
@@ -151,7 +156,7 @@ export function laps(app: FastifyInstance) {
     return db.lapRecord.findMany({
       where: {
         stageDate,
-        replayBase64:{startsWith:replayTag},
+        replayBase64: { startsWith: replayTag },
         verified: tab === "verified" ? true : undefined,
         platform: platform === "mobile" ? platform : undefined,
         userId: tab === "mine" ? (await auth(req)).id : undefined,
@@ -169,13 +174,14 @@ export function laps(app: FastifyInstance) {
       where: { id },
       select: { ...meta, replayBase64: true, stateHash: true },
     });
-    if (!lap.replayBase64.startsWith(replayTag)) fail("Replay uses an older physics version",410);
+    if (!lap.replayBase64.startsWith(replayTag))
+      fail("Replay uses an older physics version", 410);
     const { stageDate, carId, paintId, platform, lapTimeMs } = lap;
     return {
       driver: lap.user,
       replay: {
         version: 1,
-        physicsVersion:PHYSICS_VERSION,
+        physicsVersion: PHYSICS_VERSION,
         stageDate,
         seed: stage(stageDate).seed,
         tickCount: Math.round(lapTimeMs * 0.06),

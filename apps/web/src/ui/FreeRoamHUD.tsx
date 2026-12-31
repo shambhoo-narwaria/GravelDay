@@ -18,10 +18,11 @@ import {
   MapPin,
 } from "lucide-react";
 import { clamp } from "@gravelday/shared";
+import { nightlife } from "../engine/freeRoam/nightlife";
 import { game as g, modal } from "../store";
 import { DrivePanel, Instruments } from "./DrivePanel";
 import { MoodSelector } from "./MoodSelector";
-import { TouchControls } from "./TouchControls";
+import { Fullscreen, TouchControls } from "./TouchControls";
 import {
   dist,
   inside,
@@ -345,8 +346,9 @@ export function MapScreen({
     const p = start ? from : to,
       label = start ? "Start" : "Destination";
     const options: Label[] = [...heroes];
+    const places: Label[] = [...options, ...nightlife];
     if (start && current) options.unshift(current);
-    if (p && !options.some((h) => h.name === p.name)) options.unshift(p);
+    if (p && !places.some((h) => h.name === p.name)) options.unshift(p);
     return (
       <div className={"route-field " + role}>
         <button
@@ -364,7 +366,7 @@ export function MapScreen({
             value={p?.name ?? ""}
             onFocus={() => setEditing(role)}
             onChange={(e) => {
-              const place = options.find(
+              const place = [...options, ...nightlife].find(
                 (h) => h.name === e.currentTarget.value,
               );
               if (start && place) {
@@ -382,6 +384,13 @@ export function MapScreen({
                 {h.name}
               </option>
             ))}
+            <optgroup label="Church Street · Pubs & clubs">
+              {nightlife.map((h) => (
+                <option key={h.name} value={h.name}>
+                  {h.name}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </label>
       </div>
@@ -564,10 +573,30 @@ function Guidance({ session: r }: { session: FreeRoam }) {
 export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
   const { car: c, atlas } = r;
   if (r.mapOpen) return <MapScreen atlas={atlas} session={r} />;
-  if(g.paused && g.driveOpen)return <div className="shade"><section role="dialog" aria-label="Drive settings" className="panel drive-dialog">
-    <div className="drive-header"><h2>Drive settings</h2><button className="red" onClick={()=>{g.driveOpen=false;r.action("Escape")}}>Resume</button></div>
-    <DrivePanel/>
-    </section></div>;
+  if (g.paused && g.driveOpen)
+    return (
+      <div className="shade">
+        <section
+          role="dialog"
+          aria-label="Drive settings"
+          className="panel drive-dialog"
+        >
+          <div className="drive-header">
+            <h2>Drive settings</h2>
+            <button
+              className="red"
+              onClick={() => {
+                g.driveOpen = false;
+                r.action("Escape");
+              }}
+            >
+              Resume
+            </button>
+          </div>
+          <DrivePanel />
+        </section>
+      </div>
+    );
   if (g.paused)
     return (
       <div className="shade">
@@ -577,7 +606,14 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
           <button className="red" onClick={() => r.action("Escape")}>
             Resume
           </button>
-          <button onClick={()=>{g.driveOpen=true;g.update()}}>Drive settings</button>
+          <button
+            onClick={() => {
+              g.driveOpen = true;
+              g.update();
+            }}
+          >
+            Drive settings
+          </button>
           <button onClick={() => g.action("KeyP")}>
             <Camera />
             Photo mode
@@ -609,7 +645,9 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
       className={
         "hud roaming" +
         (g.settings.showTouch ? " touch" : "") +
-        (g.settings.dedicatedHB ? " has-hb" : "")+(g.settings.leftHanded?" left-handed":"")+(g.manual?" manual":"")
+        (g.settings.dedicatedHB ? " has-hb" : "") +
+        (g.settings.leftHanded ? " left-handed" : "") +
+        (g.manual ? " manual" : "")
       }
       style={{ "--scale": g.settings.size / 100 } as React.CSSProperties}
     >
@@ -633,6 +671,7 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
         <button title="Camera" onClick={() => r.action("KeyC")}>
           <Camera />
         </button>
+        <Fullscreen />
         <button title="Pause" onClick={() => r.action("Escape")}>
           <Pause />
         </button>
@@ -645,7 +684,7 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
         )}
       </div>
       <CityMap atlas={atlas} radar />
-      <Instruments city data={r.physics.telemetry}/>
+      <Instruments city data={r.physics.telemetry} />
       <Credit />
       {g.settings.showTouch && <TouchControls />}
     </div>

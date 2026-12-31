@@ -86,7 +86,12 @@ export function Settings() {
   }
   return (
     <Modal title="Settings">
-      <details className="drive-settings"><summary>Speed &amp; handling · {g.drive.mode} · {g.drive.topSpeedKmh} km/h</summary><DrivePanel/></details>
+      <details className="drive-settings">
+        <summary>
+          Speed &amp; handling · {g.drive.mode} · {g.drive.topSpeedKmh} km/h
+        </summary>
+        <DrivePanel />
+      </details>
       <label>
         {t("Language")}
         <select

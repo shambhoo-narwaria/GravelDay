@@ -17,8 +17,8 @@ export class CameraRig {
   orbit = 0;
   private sway = 0;
   private brakeDip = 0;
-  private jolt=0;
-  private surge=0;
+  private jolt = 0;
+  private surge = 0;
   last = -1;
   constructor(public camera: T.PerspectiveCamera) {}
   draw(
@@ -33,9 +33,15 @@ export class CameraRig {
     if (reduced && id === -1) time = 0;
     const cam = this.camera,
       mobile = cam.aspect < 0.91,
-      speed = Math.min(1,c.speedKmh/c.topSpeedKmh);
-    this.jolt=reduced?0:Math.max(c.impactIntensity,this.jolt*Math.exp(-dt*11));
-    this.surge=mix(this.surge, reduced?0:T.MathUtils.clamp(c.bodyPitchRad*7,-.32,.28),1-Math.exp(-dt*10));
+      speed = Math.min(1, c.speedKmh / c.topSpeedKmh);
+    this.jolt = reduced
+      ? 0
+      : Math.max(c.impactIntensity, this.jolt * Math.exp(-dt * 11));
+    this.surge = mix(
+      this.surge,
+      reduced ? 0 : T.MathUtils.clamp(c.bodyPitchRad * 7, -0.32, 0.28),
+      1 - Math.exp(-dt * 10),
+    );
     if (this.last !== id) this.yaw = c.yaw;
     const cut = this.last !== id;
     this.last = id;
@@ -100,7 +106,11 @@ export class CameraRig {
         this.sway,
         reduced
           ? 0
-          : T.MathUtils.clamp(c.slipAngleDeg * (0.009+.007*c.driftIntensity), -0.38, 0.38) * speed,
+          : T.MathUtils.clamp(
+              c.slipAngleDeg * (0.009 + 0.007 * c.driftIntensity),
+              -0.38,
+              0.38,
+            ) * speed,
         response,
       );
       this.brakeDip = mix(
@@ -133,7 +143,7 @@ export class CameraRig {
       ][id - 2];
       cam.position.copy(local(x, y, z));
       look = local(x, y - 0.58, -15);
-      fov = 76 + speed*6;
+      fov = 76 + speed * 6;
     } else if (id === 5) {
       const p = s.track.points,
         n = p.length,
@@ -148,12 +158,13 @@ export class CameraRig {
       cam.position.copy(local(1.27, 0.41, 1.32));
       look = local(0.95, 0.48, -3);
     }
-    if(id>=0 && id<=4 && !reduced){
-      cam.position.y+=this.jolt*.085*Math.sin(time*96)+c.rumble*.017;
-      cam.position.x+=this.jolt*.06*Math.cos(time*63);
+    if (id >= 0 && id <= 4 && !reduced) {
+      cam.position.y +=
+        this.jolt * 0.085 * Math.sin(time * 96) + c.rumble * 0.017;
+      cam.position.x += this.jolt * 0.06 * Math.cos(time * 63);
     }
     cam.lookAt(look);
-    if(id>=0&&id<=2&&!reduced)cam.rotateZ(c.bodyRollRad*.18);
+    if (id >= 0 && id <= 2 && !reduced) cam.rotateZ(c.bodyRollRad * 0.18);
     cam.fov = cut ? fov : mix(cam.fov, fov, 1 - Math.pow(0.64, dt * 60));
     cam.updateProjectionMatrix();
   }

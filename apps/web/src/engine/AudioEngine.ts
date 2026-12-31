@@ -15,33 +15,36 @@ export class AudioEngine {
   output!: GainNode;
   fx!: GainNode;
   music!: GainNode;
-  car?:CarAudio;
+  car?: CarAudio;
   next = 0;
   index = 0;
   constructor(public options: Settings) {}
   unlock = () => {
-    try{
-    if (this.ctx) {
-      if(this.ctx.state==="suspended")void this.ctx.resume().catch(()=>{});
-      return;
+    try {
+      if (this.ctx) {
+        if (this.ctx.state === "suspended")
+          void this.ctx.resume().catch(() => {});
+        return;
+      }
+      const c = (this.ctx = new AudioContext());
+      this.output = c.createGain();
+      this.output.connect(c.destination);
+      this.stream = c.createMediaStreamDestination();
+      this.output.connect(this.stream);
+      const gain = (node: AudioNode) => {
+        const g = c.createGain();
+        g.connect(node);
+        return g;
+      };
+      this.fx = gain(this.output);
+      this.music = gain(this.output);
+      this.car = new CarAudio(c, this.fx);
+      this.next = c.currentTime;
+      this.update();
+      if (c.state === "suspended") void c.resume().catch(() => {});
+    } catch {
+      this.dispose();
     }
-    const c = (this.ctx = new AudioContext());
-    this.output = c.createGain();
-    this.output.connect(c.destination);
-    this.stream = c.createMediaStreamDestination();
-    this.output.connect(this.stream);
-    const gain = (node: AudioNode) => {
-      const g = c.createGain();
-      g.connect(node);
-      return g;
-    };
-    this.fx = gain(this.output);
-    this.music = gain(this.output);
-    this.car=new CarAudio(c,this.fx);
-    this.next = c.currentTime;
-    this.update();
-    if(c.state==="suspended")void c.resume().catch(()=>{});
-    }catch{this.dispose();}
   };
   beep(
     freq = 740,
@@ -144,9 +147,9 @@ export class AudioEngine {
   }
   dispose() {
     this.car?.dispose();
-    this.stream?.stream.getTracks().forEach(t=>t.stop());
-    void this.ctx?.close().catch(()=>{});
-    this.ctx=undefined;
-    this.car=undefined;
+    this.stream?.stream.getTracks().forEach((t) => t.stop());
+    void this.ctx?.close().catch(() => {});
+    this.ctx = undefined;
+    this.car = undefined;
   }
 }

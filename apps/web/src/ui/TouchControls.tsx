@@ -31,11 +31,7 @@ export function RotateTip() {
     setVisible(false);
   };
   return (
-    <button
-      className="rotate-tip"
-      onPointerUp={dismiss}
-      onClick={dismiss}
-    >
+    <button className="rotate-tip" onPointerUp={dismiss} onClick={dismiss}>
       <Smartphone />
       {t("Rotate for wide view")}
       <X />
@@ -111,10 +107,34 @@ export function TouchControls() {
           )
         )}
       </div>
-      {g.manual&&<div className="paddles">
-      <button aria-label="Shift down" onPointerDown={e=>{e.preventDefault();g.action("KeyQ")}} onClick={e=>{if(e.detail===0)g.action("KeyQ")}}>−</button>
-      <button aria-label="Shift up" onPointerDown={e=>{e.preventDefault();g.action("KeyE")}} onClick={e=>{if(e.detail===0)g.action("KeyE")}}>+</button>
-      </div>}
+      {g.manual && (
+        <div className="paddles">
+          <button
+            aria-label="Shift down"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              g.action("KeyQ");
+            }}
+            onClick={(e) => {
+              if (e.detail === 0) g.action("KeyQ");
+            }}
+          >
+            −
+          </button>
+          <button
+            aria-label="Shift up"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              g.action("KeyE");
+            }}
+            onClick={(e) => {
+              if (e.detail === 0) g.action("KeyE");
+            }}
+          >
+            +
+          </button>
+        </div>
+      )}
       <div className="pedal-pad">
         {s.dedicatedHB && <PadButton control="hb" label="HB" />}
         <PadButton control="brake" label="Brake" />

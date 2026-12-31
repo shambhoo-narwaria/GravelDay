@@ -1,3 +1,4 @@
+import { nightlife } from "../engine/freeRoam/nightlife";
 import type { FreeRoam } from "../engine/freeRoam/FreeRoam";
 import {
   dist,
@@ -241,6 +242,15 @@ export function paintMap(
       (found ?? session?.found)?.has(hub.id) ? "#ffcf53" : "#ff6496",
     );
   }
+  if (radar || a > 0.32)
+    for (const club of nightlife) {
+      if (start?.name === club.name || destination?.name === club.name)
+        continue;
+      const [x1, z1, x2, z2] = club.edge;
+      const door = { x: (x1 + x2) / 2, z: (z1 + z2) / 2 };
+      dot(door, radar ? 3.5 : 5.7, "#b682ff");
+      if (!radar) hits.push({ ...project(door), w: 9, h: 9, place: club });
+    }
   if (radar && destination) dot(route?.end ?? destination, 6, "#ffbc36");
   if (car) {
     c.save();
@@ -406,6 +416,15 @@ export function paintMap(
     if (start?.name !== hub.name && destination?.name !== hub.name)
       label(hub, hub.name, "#ffdeee", 12, 0, -15, hub);
   }
+  if (a > 0.32)
+    for (const club of nightlife) {
+      if (start?.name === club.name || destination?.name === club.name)
+        continue;
+      const [x1, z1, x2, z2] = club.edge;
+      const door = { x: (x1 + x2) / 2, z: (z1 + z2) / 2 };
+      label(door, club.name, "#dcbaff", 12, 0, club.side * 18, club) ||
+        label(door, club.name, "#dcbaff", 12, 0, club.side * 39, club);
+    }
   for (const l of overview.labels)
     label(l, l.name.toUpperCase(), "#9eb9cb", 11);
   const seen = new Set<string>();

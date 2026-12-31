@@ -10,7 +10,7 @@ const lowEnd =
   mobile &&
   ((navigator.hardwareConcurrency || 8) <= 4 ||
     ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <=
-    4);
+      4);
 
 export const defaults = {
   mood: moods[0] as (typeof moods)[number],
@@ -118,10 +118,10 @@ export class InputManager {
     });
     const desired = clamp(
       (o.steering === "tilt" ? this.tilt.read(o.strength) : 0) +
-      this.touch.steer +
-      (Math.abs(axis) > 0.1 ? axis : 0) +
-      k("KeyD", "ArrowRight") -
-      k("KeyA", "ArrowLeft"),
+        this.touch.steer +
+        (Math.abs(axis) > 0.1 ? axis : 0) +
+        k("KeyD", "ArrowRight") -
+        k("KeyA", "ArrowLeft"),
       -1,
       1,
     );
@@ -142,7 +142,7 @@ export class InputManager {
     this.shift = undefined;
     return {
       ...(shift ? { shift } : {}),
-      ...(p && (Math.abs(axis) > .1 || b(6) || b(7)) ? { analog: true } : {}),
+      ...(p && (Math.abs(axis) > 0.1 || b(6) || b(7)) ? { analog: true } : {}),
       steer: this.steer,
       throttle,
       brake,

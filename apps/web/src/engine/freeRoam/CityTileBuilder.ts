@@ -1,3 +1,13 @@
+import { pubFronts, venueAtlas } from "./PubFronts";
+import { nightlife } from "./nightlife";
+import {
+  churchApproaches,
+  readerGeometry,
+  dressChurch,
+  isChurch,
+  granite,
+  windows,
+} from "./ChurchStreet";
 import { ParkedCars } from "../car/ParkedCars";
 import { sceneTime } from "../SceneTime";
 import * as T from "three";
@@ -119,6 +129,12 @@ export function readableOnBothSides(material: T.MeshBasicMaterial) {
   };
 }
 export class CityTileBuilder {
+  private pubs?: T.MeshBasicMaterial;
+  private party = new T.MeshBasicMaterial();
+  private queue = new T.MeshLambertMaterial({ vertexColors: true });
+  private readers = new T.MeshLambertMaterial({ vertexColors: true });
+  private paving?: T.MeshStandardMaterial;
+  private bookshops?: T.MeshBasicMaterial;
   private road = new T.MeshStandardMaterial({
     envMapIntensity: 0.95,
     side: T.DoubleSide,
@@ -190,6 +206,8 @@ export class CityTileBuilder {
   }
   build(data: CityTile, g: Graphics) {
     const root = new T.Group(),
+      stone = new Batch(),
+      localShops = new Batch(),
       shops = new Batch(),
       road = new Batch(),
       shoulder = new Batch(),
@@ -224,10 +242,12 @@ export class CityTileBuilder {
           dist(h.model, { x, z }) > h.model.size + 8 &&
           dist(h.sign, { x, z }) > 11,
       );
-    for (const [i, r] of data.roads.entries()) {
+    const surfaceRoads = churchApproaches(data.roads);
+    for (const r of surfaceRoads) {
       const { p, widthM: w } = r,
         major = w >= 11,
         h = 0.02 + (w - 4.5) * 0.003;
+      const church = isChurch(r);
       let meters = 0;
       for (let j = 0; j < p.length; j += 2) {
         const k = Math.max(0, j - 2),
@@ -238,6 +258,27 @@ export class CityTileBuilder {
         const nx = Math.cos(yaw),
           nz = Math.sin(yaw);
         if (j) meters += Math.hypot(x - p[k], z - p[k + 1]);
+        if (church) {
+          // Six metres of stone between drains. Drop the sidewalks below
+          // connecting roads so they never cover a side-street entrance.
+          const start = stone.pos.length / 3;
+          const offsets = [-6.4, -3.2, -3, 3, 3.2, 6.4];
+          for (const [index, d] of offsets.entries()) {
+            stone.vertex(
+              x + nx * d,
+              Math.abs(d) <= 3 ? 0.039 : 0.016,
+              z + nz * d,
+              0.5 + d / 12.8,
+              meters / 6.4,
+              0xffffff,
+            );
+            if (j && index) {
+              const k = start + index;
+              stone.indices.push(k - 7, k - 6, k - 1, k - 6, k, k - 1);
+            }
+          }
+          continue;
+        }
         for (const s of [-1, 1])
           road.vertex(
             x + nx * w * s * 0.5,
@@ -265,7 +306,78 @@ export class CityTileBuilder {
         }
       }
     }
-    this.detail.city(root, data.roads, g, leaves);
+    // Align crosswalks to connected side streets. Reuse the flat mesh and
+    // keep stop bars on the left-hand approach, below the route decal.
+    const marked: XY[] = [];
+    if (!simple)
+      for (const road of data.roads) {
+        const { p, widthM: w } = road;
+        if (w < 6 || w > 13 || road.highway === "motorway") continue;
+        for (let i = 0; i < p.length; i += 2) {
+          const x = p[i],
+            z = p[i + 1];
+          if (
+            marked.some((q) => Math.abs(x - q.x) < 24 && Math.abs(z - q.z) < 24)
+          )
+            continue;
+          const next = i + 2 < p.length ? i + 2 : i - 2;
+          const dx = p[next] - x,
+            dz = p[next + 1] - z,
+            len = Math.hypot(dx, dz);
+          if (len < 19) continue;
+          const tx = dx / len,
+            tz = dz / len;
+          const cross = data.roads.find((other) => {
+            if (
+              other === road ||
+              other.widthM < 6 ||
+              (other.name && other.name === road.name)
+            )
+              return false;
+            const join = nearest(other.p, { x, z });
+            return (
+              join.distance < 0.55 &&
+              Math.abs(tx * Math.sin(join.yaw) - tz * Math.cos(join.yaw)) < 0.67
+            );
+          });
+          if (!cross) continue;
+          marked.push({ x, z });
+          const y = 0.034 + (w - 4.5) * 0.003;
+          const from = cross.widthM * 0.5 + 1.7;
+          function paint(a: number, b: number, l: number, r: number) {
+            for (const [u, v] of [
+              [a, l],
+              [b, l],
+              [b, r],
+              [a, r],
+            ])
+              flat.vertex(
+                x + tx * u - tz * v,
+                y,
+                z + tz * u + tx * v,
+                0,
+                0,
+                0xddd9cb,
+              );
+            flat.face();
+          }
+          for (let d = -w * 0.5 + 0.45; d < w * 0.5 - 0.65; d += 0.93)
+            paint(from, from + 2.8, d, d + 0.47);
+          if (!road.oneway || road.oneway === (next > i ? -1 : 1))
+            paint(
+              from + 4,
+              from + 4.32,
+              road.oneway ? -w * 0.5 + 0.28 : 0.12,
+              w * 0.5 - 0.28,
+            );
+        }
+      }
+    this.detail.city(
+      root,
+      surfaceRoads.filter((r) => !isChurch(r)),
+      g,
+      leaves,
+    );
     if (!simple) this.furniture.build(root, data, this.hubs, g, boxes, lights);
     for (const [i, b] of data.buildings.entries()) {
       let p = cleanRing(b.p);
@@ -334,6 +446,15 @@ export class CityTileBuilder {
         if (h > sill) course(sill, h, high ? color : base, edgeColor);
         // Pack floor bands, balconies and sun shades with existing tile
         // instances. Their projections begin above the pavement.
+        if (
+          stone.indices.length &&
+          nightlife.some(
+            ({ edge: [x1, z1, x2, z2] }) =>
+              (a === x1 && b === z1 && c === x2 && d === z2) ||
+              (a === x2 && b === z2 && c === x1 && d === z1),
+          )
+        )
+          continue;
         if (!simple && width >= 0.375 && h > 4.2) {
           const cx = (a + c) / 2,
             cz = (b + d) / 2,
@@ -594,6 +715,7 @@ export class CityTileBuilder {
     if (!simple)
       for (const [i, poi] of data.pois.entries()) {
         const r = roadAt(data.roads, poi);
+        if (r && isChurch(r.road)) continue;
         const a = r ? Math.atan2(poi.x - r.x, poi.z - r.z) : 0;
         const d = r ? r.road.widthM / 2 + 2 : 0;
         const x = r ? r.x + Math.sin(a) * d : poi.x,
@@ -727,6 +849,96 @@ export class CityTileBuilder {
       root.add(new T.Mesh(mergeGeometries(planes), mat));
       planes.forEach((p) => p.dispose());
     }
+    if (stone.indices.length) {
+      if (!this.paving) {
+        this.paving = new T.MeshStandardMaterial({
+          map: granite(),
+          roughness: 0.87,
+          side: T.DoubleSide,
+        });
+        this.paving.name = "Church Street granite";
+        this.bookshops = new T.MeshBasicMaterial({
+          map: windows(),
+          side: T.DoubleSide,
+        });
+        this.bookshops.name = "Church Street shops";
+        readableOnBothSides(this.bookshops);
+      }
+      stone.add(root, this.paving);
+      const readers: Items[] = [[], [], []];
+      dressChurch(
+        data,
+        this.hubs,
+        boxes,
+        lights,
+        trunks,
+        leaves,
+        shadows,
+        polygons,
+        (a, b, i, blade) => {
+          const u = (i % 4) / 4,
+            v = 1 - Math.floor(i / 4) / 4;
+          localShops.vertex(
+            a.x,
+            blade ? 3.65 : 0,
+            a.z,
+            u + 0.001,
+            v - (blade ? 0.066 : 0.248),
+            0xffffff,
+          );
+          localShops.vertex(
+            b.x,
+            blade ? 3.65 : 0,
+            b.z,
+            u + 0.249,
+            v - (blade ? 0.066 : 0.248),
+            0xffffff,
+          );
+          localShops.vertex(b.x, 4.4, b.z, u + 0.249, v - 0.002, 0xffffff);
+          localShops.vertex(a.x, 4.4, a.z, u + 0.001, v - 0.002, 0xffffff);
+          localShops.face();
+        },
+        simple,
+        high,
+        readers,
+        this.tileSize,
+      );
+      readers.forEach((people, i) => {
+        if (people.length)
+          instances(root, readerGeometry(i), this.readers, people);
+      });
+      localShops.add(root, this.bookshops!);
+      const night = new Batch(),
+        bulbs: Items = [],
+        patrons: Items[] = [[], [], []];
+      pubFronts(data, boxes, lights, bulbs, patrons, (a, b, y, h, i, sign) => {
+        const u = (i % 2) * 0.5,
+          v = 1 - Math.floor(i / 2) * 0.25;
+        const base = v - (sign ? 0.061 : 0.249);
+        night.vertex(a.x, y, a.z, u + 0.001, base, 0xffffff);
+        night.vertex(b.x, y, b.z, u + 0.499, base, 0xffffff);
+        night.vertex(b.x, y + h, b.z, u + 0.499, v - 0.001, 0xffffff);
+        night.vertex(a.x, y + h, a.z, u + 0.001, v - 0.001, 0xffffff);
+        night.face();
+      });
+      if (night.indices.length) {
+        if (!this.pubs) {
+          this.pubs = new T.MeshBasicMaterial({
+            map: venueAtlas(),
+            side: T.DoubleSide,
+          });
+          this.pubs.name = "Church Street nightlife";
+          readableOnBothSides(this.pubs);
+        }
+        night.add(root, this.pubs);
+        instances(root, new T.BoxGeometry(), this.party, bulbs);
+        if (!simple)
+          patrons.forEach((people, i) => {
+            if (people.length)
+              instances(root, readerGeometry(i), this.queue, people);
+          });
+      }
+    }
     const parked = new ParkedCars();
     streetscape({
       parked,
@@ -804,6 +1016,14 @@ export class CityTileBuilder {
     g: Graphics,
   ) {
     this.lighting.update(s, pos, yaw, beams, g);
+    if (this.pubs) {
+      const friday = T.MathUtils.smoothstep(s.neon, 0.73, 1);
+      this.queue.visible = friday > 0.5;
+      this.party.color.setScalar(0.2 + friday * 2.65);
+      this.pubs.color.setScalar(0.84 + s.neon * 0.28 + friday * 0.24);
+    }
+    if (this.paving) this.paving.roughness = 0.88 - s.wet * 0.54;
+    if (this.bookshops) this.bookshops.color.setScalar(0.85 + s.lamps * 0.23);
     this.detail.apply(s, g);
     this.furniture.apply(s, g);
     this.walls.quality(g);
@@ -832,6 +1052,15 @@ export class CityTileBuilder {
     root.clear();
   }
   dispose() {
+    this.pubs?.map?.dispose();
+    this.pubs?.dispose();
+    this.party.dispose();
+    this.queue.dispose();
+    this.readers.dispose();
+    this.paving?.map?.dispose();
+    this.paving?.dispose();
+    this.bookshops?.map?.dispose();
+    this.bookshops?.dispose();
     this.contact.map?.dispose();
     this.contact.dispose();
     this.storefront.map?.dispose();
