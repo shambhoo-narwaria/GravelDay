@@ -3,9 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "assets:fetch:pbr": "tsx scripts/assets/fetch-pbr-assets.ts",
     "map:fetch:city": "tsx scripts/free-roam/fetch-city.ts",
+    "predev": "node scripts/stop-dev.mjs",
+    "dev:stop": "node scripts/stop-dev.mjs",
     "dev": "pnpm --parallel --filter @gravelday/server --filter @gravelday/web run dev",
-    "typecheck": "pnpm -r run typecheck && tsc -p scripts/free-roam",
+    "typecheck": "pnpm -r run typecheck && tsc -p scripts/free-roam && tsc -p scripts/assets",
     "test": "pnpm -r run test",
     "build": "pnpm -r run build",
     "smoke": "node tests/smoke.mjs",
