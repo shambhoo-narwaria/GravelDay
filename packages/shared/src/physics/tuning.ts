@@ -6,8 +6,8 @@ export const ranked = {
   downshift: 1,
   spin: 1,
 };
-export type Tuning = typeof ranked;
-export const sliders: [keyof Tuning, string, number, number, string][] = [
+export type Tuning = typeof ranked & {drive?: import("./vehicleSpecs").DriveSettings; vehicleId?:number};
+export const sliders: [keyof typeof ranked, string, number, number, string][] = [
   [
     "correction",
     "Drift correction",

@@ -2,7 +2,7 @@ import { rallyDate } from "@gravelday/shared";
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { useWakeLock } from "./engine/useWakeLock";
 import { GameEngine } from "./engine/GameEngine";
-import { bind, game, ui } from "./store";
+import { bind, game, toast, ui } from "./store";
 import { MyClips, ReplayControls } from "./ui/ReplayControls";
 import { online } from "./api/online";
 import { invite } from "./api/online";
@@ -11,7 +11,7 @@ import { PaceCars } from "./ui/Challenge";
 import { Settings } from "./ui/Settings";
 import { Economy } from "./ui/Economy";
 import { Account, Archive, Standings } from "./ui/Accounts";
-import { refresh } from "./api/client";
+import { api, refresh, report } from "./api/client";
 import { Landing } from "./ui/LandingOverlay";
 import { PhotoMode } from "./ui/PhotoMode";
 import { RaceHUD } from "./ui/RaceHUD";
@@ -42,6 +42,17 @@ export function App() {
         Date.now() - lastCheck > 30000
       )
         check();
+    const params = new URLSearchParams(location.search);
+    const verifyToken = params.get("verifyToken");
+    if (verifyToken) {
+      params.delete("verifyToken");
+      const qs = params.toString();
+      history.replaceState(null, "", location.pathname + (qs ? "?" + qs : ""));
+      void api("auth/verify-email", "POST", { token: verifyToken })
+        .then(() => refresh())
+        .then(() => toast("Email verified"))
+        .catch(report);
+    }
     }, 1000);
     const suspend = () => {
       g.input.suspend();
@@ -61,6 +72,17 @@ export function App() {
     addEventListener("offline", check);
     addEventListener("online", check);
     check();
+    const params = new URLSearchParams(location.search);
+    const verifyToken = params.get("verifyToken");
+    if (verifyToken) {
+      params.delete("verifyToken");
+      const qs = params.toString();
+      history.replaceState(null, "", location.pathname + (qs ? "?" + qs : ""));
+      void api("auth/verify-email", "POST", { token: verifyToken })
+        .then(() => refresh())
+        .then(() => toast("Email verified"))
+        .catch(report);
+    }
     if (import.meta.env.DEV) Object.assign(window, { game: g });
     set(true);
     return () => {

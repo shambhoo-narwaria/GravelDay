@@ -1,4 +1,5 @@
 import * as T from "three";
+import { VisibleProps } from "./VisibleProps";
 import {
   tileKey,
   base,
@@ -15,6 +16,7 @@ import type { CityTileBuilder } from "./CityTileBuilder";
 
 export class FreeRoamStreamer {
   readonly loaded = new Map<string, Loaded & { root: T.Group }>();
+  private props = new VisibleProps();
   private available: Set<string>;
   private cache = new Map<string, CityTile>();
   private pending = new Map<string, AbortController>();
@@ -103,10 +105,47 @@ export class FreeRoamStreamer {
         this.cache.delete(k);
         this.cache.set(k, data);
         const { root, polygons } = this.builder.build(data, quality);
+        // Gate rendering only. The full collidable neighbourhood stays live.
+        // Include overhanging buildings and Metro spans outside the tile.
+        const bounds = new T.Box3().setFromObject(root);
+        root.userData.bounds = bounds;
+        root.updateMatrixWorld(true);
+        root.traverse((o) => {
+          o.matrixAutoUpdate = false;
+        });
+        this.props.invalidate();
         this.loaded.set(k, { root, data, blocks: new Blocks(polygons) });
         built = true;
       }
     }
+  }
+  cull(
+    pos: XY,
+    quality: Graphics,
+    density: number,
+    camera: T.PerspectiveCamera,
+  ) {
+    const far = Math.max(
+      175,
+      2.32 /
+        Math.max(
+          density,
+          quality === "Potato" || quality === "Low" ? 0.0046 : 0.0028,
+        ),
+    );
+    const refresh =
+      (quality === "Low" || quality === "Potato") &&
+      this.props.update(camera, far);
+    for (const { root } of this.loaded.values()) {
+      const b = root.userData.bounds as T.Box3;
+      const x = Math.max(0, b.min.x - pos.x, pos.x - b.max.x);
+      const z = Math.max(0, b.min.z - pos.z, pos.z - b.max.z);
+      root.visible = x * x + z * z < (far + 32) ** 2;
+      if (refresh && root.visible)
+        for (const mesh of root.children)
+          if (mesh instanceof T.InstancedMesh) this.props.filter(mesh);
+    }
+    return far;
   }
   get ready() {
     return this.queue.every((k) => this.loaded.has(k));

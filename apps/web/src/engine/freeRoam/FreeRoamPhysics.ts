@@ -1,5 +1,5 @@
 import {
-  ranked,
+  ranked, impact, vehicleSpec, telemetry, vehicleSnapshot, type VehicleSpec, type Surface,
   spawn,
   stepCar,
   type Query,
@@ -59,6 +59,9 @@ export class Blocks {
 export type Loaded = { data: CityTile; blocks: Blocks };
 export class FreeRoamPhysics {
   car = spawn({ x: 0, z: 0, y: 0, h: 0, bank: 0, width: 1, curve: 0 });
+  previous=vehicleSnapshot(this.car);
+  spec:VehicleSpec=vehicleSpec();
+  get telemetry(){return telemetry(this.car)}
   distance = 0;
   boundary = false;
   constructor(public bounds: Bounds) {}
@@ -67,6 +70,7 @@ export class FreeRoamPhysics {
       this.car,
       spawn({ x: q.x, z: q.z, y: 0, h: q.yaw, bank: 0, width: 1, curve: 0 }),
     );
+    this.previous=vehicleSnapshot(this.car);
     this.boundary = false;
   }
   private resolve(blocks: Blocks) {
@@ -82,43 +86,51 @@ export class FreeRoamPhysics {
         nz = q.distance ? (c.z - q.z) * s : Math.sin(q.yaw);
       c.x = q.x + nx * (radius + 0.01);
       c.z = q.z + nz * (radius + 0.01);
-      const dot = Math.min(0, c.vx * nx + c.vz * nz);
-      c.vx -= dot * nx * 1.06;
-      c.vz -= dot * nz * 1.06;
-      c.hit = true;
+      impact(c,nx,nz);
     }
   }
-  step(input: Input, loaded: Map<string, Loaded>, extra: Blocks) {
-    const c = this.car,
-      { x, z } = c;
-    stepCar(c, input, plane, ranked, {
-      engineScale: 4.3,
-      dragScale: 1,
-      maxForwardSpeedMps: 250 / 3.6,
+
+  // Cache only the features touching this 32 m cell. Streamed tiles remain
+  // independently collectible, and intersections use the widest paved area.
+  private near = new WeakMap<CityTile,{id:number;roads:CityTile["roads"];parks:Line[]}>();
+  private surface(loaded:Map<string,Loaded>,rain:boolean):Surface {
+    const c=this.car, x=cell(c.x), z=cell(c.z), id=key(x,z);
+    const paved=rain&&this.spec.monsoon?"asphalt_wet":"asphalt_dry";
+    let edge=Infinity,park=false;
+    const overlaps=(p:Line, pad:number)=>{
+      const b=extent(p);
+      return b.minX<=(x+1)*32+pad && b.maxX>=x*32-pad && b.minZ<=(z+1)*32+pad && b.maxZ>=z*32-pad;
+    };
+    for(const {data} of loaded.values()){
+      let features=this.near.get(data);
+      if(features?.id!==id){
+        features={id,roads:data.roads.filter(r=>overlaps(r.p,r.widthM/2+1)),parks:data.parks.filter(p=>overlaps(p,0))};
+        this.near.set(data,features);
+      }
+      for(const r of features.roads){
+        edge=Math.min(edge,nearest(r.p,c).distance-r.widthM/2);
+        if(edge<-.15)return paved;
+      }
+      park ||= features.parks.some(p=>pointIn(p,c.x,c.z));
+    }
+    return edge<.52?"curb":park?"grass":paved;
+  }
+  step(input:Input,loaded:Map<string,Loaded>,extra:Blocks,rain=false){
+    const c=this.car,b=this.bounds;
+    this.previous=vehicleSnapshot(c);
+    stepCar(c,input,plane,ranked,this.spec,this.surface(loaded,rain),()=>{
+      for(let pass=0;pass<2;pass++){
+        for(const tile of loaded.values()) this.resolve(tile.blocks);
+        this.resolve(extra);
+        if(!c.hit)break;
+      }
+      if(c.x<b.minX+2){c.x=b.minX+2;impact(c,1,0)}
+      if(c.x>b.maxX-2){c.x=b.maxX-2;impact(c,-1,0)}
+      if(c.z<b.minZ+2){c.z=b.minZ+2;impact(c,0,1)}
+      if(c.z>b.maxZ-2){c.z=b.maxZ-2;impact(c,0,-1)}
     });
-    for (let pass = 0; pass < 2; pass++) {
-      for (const tile of loaded.values()) this.resolve(tile.blocks);
-      this.resolve(extra);
-      if (!c.hit) break;
-    }
-    const b = this.bounds;
-    this.boundary =
-      Math.min(c.x - b.minX, b.maxX - c.x, c.z - b.minZ, b.maxZ - c.z) < 42;
-    for (const [axis, v, min, max] of [
-      ["x", "vx", b.minX, b.maxX],
-      ["z", "vz", b.minZ, b.maxZ],
-    ] as const) {
-      if (c[axis] < min + 2) {
-        c[axis] = min + 2;
-        c[v] = Math.abs(c[v]) * 0.42 + 1.4;
-      }
-      if (c[axis] > max - 2) {
-        c[axis] = max - 2;
-        c[v] = -Math.abs(c[v]) * 0.42 - 1.4;
-      }
-    }
-    const travel = Math.hypot(c.x - x, c.z - z);
-    if (travel > 1e-6 && travel < 1) this.distance += travel;
-    c.forwardSpeedKmh = (c.vx * Math.sin(c.yaw) - c.vz * Math.cos(c.yaw)) * 3.6;
+    this.boundary=Math.min(c.x-b.minX,b.maxX-c.x,c.z-b.minZ,b.maxZ-c.z)<42;
+    const travel=Math.hypot(c.x-this.previous.x,c.z-this.previous.z);
+    if(travel<1.6)this.distance+=travel;
   }
 }

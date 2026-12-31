@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { clamp } from "@gravelday/shared";
 import { game as g, modal } from "../store";
+import { DrivePanel, Instruments } from "./DrivePanel";
 import { MoodSelector } from "./MoodSelector";
 import { TouchControls } from "./TouchControls";
 import {
@@ -563,6 +564,10 @@ function Guidance({ session: r }: { session: FreeRoam }) {
 export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
   const { car: c, atlas } = r;
   if (r.mapOpen) return <MapScreen atlas={atlas} session={r} />;
+  if(g.paused && g.driveOpen)return <div className="shade"><section role="dialog" aria-label="Drive settings" className="panel drive-dialog">
+    <div className="drive-header"><h2>Drive settings</h2><button className="red" onClick={()=>{g.driveOpen=false;r.action("Escape")}}>Resume</button></div>
+    <DrivePanel/>
+    </section></div>;
   if (g.paused)
     return (
       <div className="shade">
@@ -572,6 +577,7 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
           <button className="red" onClick={() => r.action("Escape")}>
             Resume
           </button>
+          <button onClick={()=>{g.driveOpen=true;g.update()}}>Drive settings</button>
           <button onClick={() => g.action("KeyP")}>
             <Camera />
             Photo mode
@@ -603,7 +609,7 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
       className={
         "hud roaming" +
         (g.settings.showTouch ? " touch" : "") +
-        (g.settings.dedicatedHB ? " has-hb" : "")
+        (g.settings.dedicatedHB ? " has-hb" : "")+(g.settings.leftHanded?" left-handed":"")+(g.manual?" manual":"")
       }
       style={{ "--scale": g.settings.size / 100 } as React.CSSProperties}
     >
@@ -639,10 +645,7 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
         )}
       </div>
       <CityMap atlas={atlas} radar />
-      <div className="speed">
-        <span>{Math.abs(c.forwardSpeedKmh).toFixed()}</span> KM/H{" "}
-        <b>{c.gear || "R"}</b>
-      </div>
+      <Instruments city data={r.physics.telemetry}/>
       <Credit />
       {g.settings.showTouch && <TouchControls />}
     </div>

@@ -2,16 +2,19 @@ import { GATES } from "../constants";
 import type { TrackData } from "../track/schema";
 import { trackQuery } from "../track/query";
 import type { Input } from "../types";
-import { spawn, stepCar } from "./vehicle";
-import { ranked } from "./tuning";
+import { spawn, stepCar,telemetry } from "./vehicle";
+import {official,vehicleSpec} from "./vehicleSpecs";
+import { ranked, type Tuning } from "./tuning";
 import { quantize } from "../replay/codec";
 import { hash } from "../prng";
-export function race(track: TrackData, tuning = { ...ranked }) {
+export function race(track: TrackData, tuning:Tuning = { ...ranked }) {
+ let saved=tuning.drive, spec=saved?vehicleSpec(tuning.vehicleId,saved):official;
   const query = trackQuery(track),
     car = spawn(track.points[0]);
   const sim = {
     track,
     car,
+    get telemetry(){return telemetry(car)},
     tuning,
     tick: 0,
     checkpoint: 0,
@@ -41,7 +44,8 @@ export function race(track: TrackData, tuning = { ...ranked }) {
         ),
         sim.checksum,
       );
-      const q = stepCar(car, i, query, tuning);
+      if(saved!==tuning.drive){saved=tuning.drive;spec=saved?vehicleSpec(tuning.vehicleId,saved):official}
+      const q = stepCar(car, i, query, tuning,spec);
       sim.surface = q.surface;
       sim.tick++;
       let diff = q.t - (sim.progress % 1);

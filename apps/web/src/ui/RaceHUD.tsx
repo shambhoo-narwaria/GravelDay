@@ -1,3 +1,4 @@
+import { DrivePanel, Instruments } from "./DrivePanel";
 import { MoodSelector } from "./MoodSelector";
 import { t as tr } from "../i18n";
 import {
@@ -7,7 +8,7 @@ import {
   Pause,
   Home,
 } from "lucide-react";
-import { lapTime, sliders, ranked, GATES } from "@gravelday/shared";
+import { gearLabel, lapTime, sliders, ranked, GATES } from "@gravelday/shared";
 import { game as g, ghost } from "../store";
 import { online } from "../api/online";
 import { MapPath } from "./common";
@@ -19,10 +20,12 @@ function Tuning() {
   const t = g.sim.tuning,
     c = g.sim.car;
   return (
-    <aside className="tuning panel">
-      <h3>{tr("Unranked test laps")}</h3>
+    <div className="shade"><section className="panel drive-dialog" role="dialog" aria-label="Practice tuning">
+     <div className="drive-header"><div><h3>{tr("Unranked test laps")}</h3><div className="section">UNRANKED • {g.track.name}</div></div>
+     <button className="red" onClick={()=>{g.driveOpen=false;g.action("Escape")}}>Drive</button></div>
+     <DrivePanel practice/>
       <small>
-        Gear {c.gear || "R"} · Slip {c.slipAngleDeg.toFixed()}° · Forward{" "}
+        Gear {gearLabel(c.gear)} · Slip {c.slipAngleDeg.toFixed()}° · Forward{" "}
         {c.forwardSpeedKmh.toFixed()} km/h
       </small>
       {sliders.map(([key, label, min, max, desc]) => (
@@ -63,7 +66,7 @@ function Tuning() {
           {tr("Exit tuning")}
         </button>
       </div>
-    </aside>
+    </section></div>
   );
 }
 export function RaceHUD() {
@@ -73,6 +76,7 @@ export function RaceHUD() {
   const multi = online((s) => s.racing);
   if (multi && g.mode === "finish") return null;
   if (g.mode === "finish") return <Results />;
+  if(g.paused&&g.driveOpen&&g.tuning&&!multi)return <Tuning/>;
   if (g.paused)
     return (
       <section className="shade">
@@ -111,7 +115,7 @@ export function RaceHUD() {
         "hud" +
         (g.settings.showTouch ? " touch" : "") +
         (g.settings.dedicatedHB ? " has-hb" : "") +
-        (g.settings.leftHanded ? " left-handed" : "")
+        (g.settings.leftHanded ? " left-handed" : "")+(g.manual?" manual":"")
       }
     >
       <Progress />
@@ -137,7 +141,7 @@ export function RaceHUD() {
               title="Tuning"
               onClick={() => {
                 g.tuning = true;
-                g.update();
+                g.driveOpen=true;g.paused=true;g.input.clear();g.configure(g.drive);
               }}
             >
               <SlidersHorizontal />
@@ -169,21 +173,14 @@ export function RaceHUD() {
       {(g.countdown > 0 || s.tick < 32) && (
         <div className="count">{Math.ceil(g.countdown / 60) || "GO!"}</div>
       )}
-      <div className="speed">
-        <span>{Math.abs(c.forwardSpeedKmh).toFixed()}</span> KM/H{" "}
-        <b>{c.gear || "R"}</b>
-        <div className="rev">
-          <i style={{ width: c.rpm / 80 + "%" }} />
-        </div>
-        <small>SLIP {Math.abs(c.slipAngleDeg).toFixed()}°</small>
-      </div>
+      <Instruments data={s.telemetry}/>
       {g.settings.showTouch && (
         <>
           <RotateTip />
           <TouchControls />
         </>
       )}
-      {g.tuning && <Tuning />}
+
     </div>
   );
 }

@@ -3,10 +3,13 @@ export type Input = {
   brake: number;
   steer: number;
   handbrake: 0 | 1;
+  analog?: boolean;
+  shift?: -1|1;
 };
 export type Platform = "mobile" | "desktop";
 export type Replay = {
   version: 1;
+  physicsVersion: 2;
   stageDate: string;
   seed: number;
   tickCount: number;
@@ -22,6 +25,7 @@ export type Profile = {
   username: string;
   countryCode: string;
   emailOptIn: boolean;
+  emailVerified: boolean;
   coins: number;
   activeCarId: number;
   activePaintId: number;

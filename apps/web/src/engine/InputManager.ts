@@ -10,7 +10,7 @@ const lowEnd =
   mobile &&
   ((navigator.hardwareConcurrency || 8) <= 4 ||
     ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <=
-      4);
+    4);
 
 export const defaults = {
   mood: moods[0] as (typeof moods)[number],
@@ -22,7 +22,7 @@ export const defaults = {
   showTouch: mobile,
   autoGas: false,
   leftHanded: false,
-  dedicatedHB: false,
+  dedicatedHB: true,
   haptics: false,
   opacity: 90,
   strength: 5,
@@ -48,6 +48,7 @@ export function loadSettings(): Settings {
 }
 
 export class InputManager {
+  shift?: -1 | 1;
   keys = new Set<string>();
   steer = 0;
   tilt = new TiltInput();
@@ -92,6 +93,7 @@ export class InputManager {
   };
   up = (e: KeyboardEvent) => this.keys.delete(e.code);
   clear = () => {
+    this.shift = undefined;
     this.keys.clear();
     this.touch.clear();
     this.steer = 0;
@@ -116,16 +118,16 @@ export class InputManager {
     });
     const desired = clamp(
       (o.steering === "tilt" ? this.tilt.read(o.strength) : 0) +
-        this.touch.steer +
-        (Math.abs(axis) > 0.1 ? axis : 0) +
-        k("KeyD", "ArrowRight") -
-        k("KeyA", "ArrowLeft"),
+      this.touch.steer +
+      (Math.abs(axis) > 0.1 ? axis : 0) +
+      k("KeyD", "ArrowRight") -
+      k("KeyA", "ArrowLeft"),
       -1,
       1,
     );
     const recenter =
       o.steering === "drag" && !this.touch.held("drag") && !desired;
-    this.steer += (desired - this.steer) * (o.smooth || recenter ? 0.26 : 1);
+    this.steer += (desired - this.steer) * (recenter ? 0.26 : 1);
     const brake = Math.max(
       k("KeyS", "ArrowDown"),
       b(6),
@@ -136,7 +138,11 @@ export class InputManager {
       b(7),
       Number(this.touch.held("gas") || (o.autoGas && !brake)),
     );
+    const shift = this.shift;
+    this.shift = undefined;
     return {
+      ...(shift ? { shift } : {}),
+      ...(p && (Math.abs(axis) > .1 || b(6) || b(7)) ? { analog: true } : {}),
       steer: this.steer,
       throttle,
       brake,

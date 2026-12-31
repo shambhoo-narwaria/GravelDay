@@ -1,4 +1,5 @@
 import * as T from "three";
+import { MobileBudget } from "./MobileBudget";
 import type { MoodState } from "./moodPresets";
 import { sceneTime } from "./SceneTime";
 import { grow } from "./Foliage";
@@ -81,6 +82,22 @@ export class Renderer {
   private fog = new T.FogExp2(0x513362);
   detail = 1;
   private graphics: Graphics = "Potato";
+  private budget = new MobileBudget();
+  private shadowAt = new T.Vector3(Infinity, 0, 0);
+  private shadowWhen = -Infinity;
+  private shadowAim = new T.Vector3();
+  adapt(now: number, fps: number, active: boolean) {
+    if (this.graphics !== "Low" && this.graphics !== "Potato") return;
+    const before = this.budget.scale,
+      after = this.budget.sample(now, fps, active);
+    if (before === after) return;
+    const el = this.gl.domElement;
+    this.gl.setDrawingBufferSize(
+      el.clientWidth,
+      el.clientHeight,
+      Math.min(devicePixelRatio, 1) * after,
+    );
+  }
   private reflections?: Reflections;
   private cinema?: Cinema;
   private rain = new Rain();
@@ -98,7 +115,7 @@ export class Renderer {
   ) {
     const gl = (this.gl = new T.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: !mobile,
       alpha: false,
       powerPreference: "high-performance",
     }));
@@ -231,6 +248,8 @@ export class Renderer {
       w = el.clientWidth,
       h = el.clientHeight;
     const high = graphics === "Ultra" || graphics === "High";
+    this.budget.reset();
+    this.shadowWhen = -Infinity;
     this.gl.setPixelRatio(
       Math.min(devicePixelRatio, graphics === "Ultra" ? 2 : high ? 1.5 : 1),
     );
@@ -321,6 +340,7 @@ export class Renderer {
         car,
         this.lampPower + (this.world.environment?.id ?? 0),
       );
+    car?.userData.rearView?.(this.probe?.rear);
     if (this.mirror && car && road) {
       if (this.lampPower > 0.015)
         this.mirror.draw(
@@ -334,6 +354,26 @@ export class Renderer {
           flat,
         );
       else road.reflect(null);
+    }
+    const sunShadow = this.gl.shadowMap;
+    const reuse = this.mobile && this.graphics === "Low";
+    sunShadow.autoUpdate = !reuse;
+    if (reuse) {
+      // Reuse the depth map when the car is stationary, and cap updates
+      // while driving. The periodic refresh also catches streamed trees.
+      const time = performance.now(),
+        elapsed = time - this.shadowWhen;
+      if (
+        elapsed >= 450 ||
+        this.shadowAt.distanceToSquared(center) > 2.25 ||
+        this.shadowAim.distanceToSquared(this.lightDirection) > 0.001 ||
+        (elapsed >= 62 && this.shadowAt.distanceToSquared(center) > 0.01)
+      ) {
+        this.shadowAt.copy(center);
+        this.shadowWhen = time;
+        this.shadowAim.copy(this.lightDirection);
+        sunShadow.needsUpdate = true;
+      }
     }
     if (this.cinema) this.cinema.draw();
     else this.gl.render(this.world, this.camera);

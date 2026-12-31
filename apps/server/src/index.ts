@@ -1,4 +1,5 @@
 import { build } from "./app";
+import { cleanupExpiredAuth } from "./auth";
 import { payout } from "./jobs/rewards";
 import { rallyDate } from "@gravelday/shared";
 let paid = "";
@@ -9,7 +10,9 @@ async function settle() {
   }
 }
 void settle().catch(console.error);
+void cleanupExpiredAuth().catch(console.error);
 setInterval(() => void settle().catch(console.error), 60000).unref();
+setInterval(() => void cleanupExpiredAuth().catch(console.error), 3600000).unref();
 const app = await build();
 console.log(
   await app.listen({

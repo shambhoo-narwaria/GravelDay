@@ -1,0 +1,25 @@
+GRAVELDAY.IO  /  VEHICLE CREDITS
+
+Ferrari 458 Italia by vicent091036
+
+Original creator page
+https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6
+
+Distribution source and attribution
+https://github.com/mrdoob/three.js/blob/r180/examples/models/gltf/ferrari.glb
+https://threejs.org/examples/webgl_materials_car.html
+
+Reported license  /  Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+https://vidar.games/posts/gta6-car-paint/
+
+The original Sketchfab listing was unavailable when checked. The original
+artist credit is retained from the Three.js example. The license above
+is from the linked secondary attribution. Verify the source license and
+any brand permissions before a commercial release. No endorsement implied.
+
+Changes for this game
+Added attribution and vehicle metadata to the source GLB. Created a separate
+simplified, Draco-compressed mobile mesh. Added runtime paint, lighting,
+steering, wheel animation, brake calipers, a vehicle plate, a dashboard and
+a driver camera. All other game identifiers are unchanged.

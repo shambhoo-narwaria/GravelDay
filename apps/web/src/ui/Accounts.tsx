@@ -44,19 +44,77 @@ function Country({
 }
 export function Account() {
   const [create, set] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [token, setToken] = useState(""),
     me = ui((s) => s.me);
   async function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const data = Object.fromEntries(new FormData(e.currentTarget));
-    if (create) Object.assign(data, { emailOptIn: !!data.emailOptIn });
-    setMe(
-      await api<Profile>(
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const data = Object.fromEntries(new FormData(e.currentTarget));
+      if (create) Object.assign(data, { emailOptIn: !!data.emailOptIn });
+      const res = await api<Profile & { verificationRequired?: boolean }>(
         "auth/" + (create ? "register" : "login"),
         "POST",
         data,
-      ),
-    );
-    modal();
+      );
+      if (res.verificationRequired) {
+        setNotice("Account created — please verify your email before signing in.");
+        set(false);
+        return;
+      }
+      setMe(res);
+      if (create && !res.emailVerified)
+        toast("Account created — check your email to verify");
+      modal();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Request failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function verify(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy || !token.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await api<Profile>("auth/verify-email", "POST", {
+        token: token.trim(),
+      });
+      setMe(updated);
+      setToken("");
+      toast("Email verified");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Verification failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function resend() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api<{ ok: boolean; alreadyVerified?: boolean }>(
+        "auth/resend-verification",
+        "POST",
+      );
+      toast(
+        res.alreadyVerified
+          ? "Email is already verified"
+          : "Verification email sent",
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Request failed");
+    } finally {
+      setBusy(false);
+    }
   }
   async function leave(del = false) {
     if (
@@ -77,6 +135,26 @@ export function Account() {
       {me ? (
         <>
           <h3>{me.coins} coins</h3>
+          {me.emailVerified ? (
+            <p>Email verified</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <p>Email not verified yet.</p>
+              {error && <p role="alert">{error}</p>}
+              <form className="row" onSubmit={(e) => void verify(e)}>
+                <input
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  placeholder="Paste verification code"
+                  aria-label="Verification code"
+                />
+                <button disabled={busy || !token.trim()}>Verify</button>
+              </form>
+              <button disabled={busy} onClick={() => void resend()}>
+                Resend verification email
+              </button>
+            </div>
+          )}
           <Country
             code={me.countryCode}
             onChange={(countryCode) => void patch({ countryCode })}
@@ -111,9 +189,11 @@ export function Account() {
         </>
       ) : (
         <>
+          {notice && <p role="status">{notice}</p>}
+          {error && <p role="alert">{error}</p>}
           <form
             className="flex flex-col gap-3"
-            onSubmit={(e) => send(e).catch(report)}
+            onSubmit={(e) => void send(e)}
           >
             {create && (
               <>
@@ -155,11 +235,20 @@ export function Account() {
                 </label>
               </>
             )}
-            <button className="red">
-              {tr(create ? "Register" : "Sign in")}
+            <button className="red" disabled={busy}>
+              {busy
+                ? tr(create ? "Register" : "Sign in") + "…"
+                : tr(create ? "Register" : "Sign in")}
             </button>
           </form>
-          <button onClick={() => set(!create)}>
+          <button
+            disabled={busy}
+            onClick={() => {
+              set(!create);
+              setError("");
+              setNotice("");
+            }}
+          >
             {tr(create ? "Sign in" : "Create account")}
           </button>
         </>

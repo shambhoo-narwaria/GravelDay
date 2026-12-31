@@ -29,6 +29,24 @@ Each environment has 1K and 2K RGBE files under `apps/web/public/env`. Each text
 
 ## Car models
 
+### Included hero car
+
+The default player garage slot loads the [Ferrari 458 Italia model by vicent091036](https://threejs.org/examples/webgl_materials_car.html) distributed with Three.js r180. See [vehicle credits and source notes](models/cars/CREDITS.txt) before distribution. Other garage slots keep their distinct bodies. In a drive, press **C** three times from Close Chase or choose **Cockpit** under Settings → Camera. The steering wheel turns with the front hubs. The instrument display reads the simulation's speed, RPM and gear.
+
+| File | Mesh triangles | Size |
+| --- | ---: | ---: |
+| `hero-car.glb` | 358,788 | 1,674,392 bytes |
+| `hero-car-mobile.glb` | 74,632 | 487,404 bytes |
+
+Touch devices request only the compact model. The service worker stores it and the local Draco decoder for offline use. On desktop High and Ultra, the cockpit mirror samples the car's existing reflection probe. The mobile and lower graphics views use a reflective material.
+
+Both assets are checked in. To regenerate them from the pinned source after installing project dependencies, run `node scripts/assets/prepare-hero.mjs` from the repository root. That command replaces both files. Alternatively, pass the original downloaded GLB as its first argument. The script checks the source, restores consistent face winding and simplifies a welded copy while preserving the rig. Do not run it over custom artwork.
+
+### Using another model
+
+Replace the desktop and mobile GLBs together. Remove the compact file if you want the same replacement on desktop and mobile. The built-in car has a model-specific profile. Custom cars use the generic rig below.
+
+
 Use self-contained GLB files with textures embedded. Use +Y up, -Z forward, +X right. Place the player model at `apps/web/public/models/cars/hero-car.glb`. The older filename `player-car.glb` also works. Place optional parked models at `apps/web/public/models/cars/ambient-auto.glb` or `apps/web/public/models/cars/ambient-sedan.glb`. Supply only assets you have permission to use.
 
 For the hero car name wheel groups `wheel_fl`, `wheel_fr`, `wheel_rl` and `wheel_rr`. The reverse order such as `FL_wheel` works too. Name separate parts `rim_fl`, `tire_fl`, `disc_fl`, and `caliper_fl` with the corresponding corner suffix. Calipers steer with each hub. Paint, glass, rubber, chrome, rim, headlight, taillight and reverse materials are recognized by name. Use **Keep Original** to retain the supplied base colors.

@@ -5,6 +5,7 @@ import { paints, type Vehicle } from "@gravelday/shared";
 import { mesh } from "./geometry";
 import { texture } from "./Renderer";
 import { playerSlot, type Wheels } from "./car/HeroCarBuilder";
+import { CabinOccupants, STOCK_CABIN } from "./car/CabinOccupants";
 
 export type ModelFactory = (
   id: number,
@@ -826,7 +827,7 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
     new T.MeshBasicMaterial({
       color: 0x080710,
       transparent: true,
-      opacity: 0.89,
+      opacity: 0.76,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -845,8 +846,8 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
           c.restore();
         }
         oval(128, 256, 126, 254);
-        for (const x of [53, 203])
-          for (const y of [135, 377]) oval(x, y, 33, 53);
+        for (const x of [61, 195])
+          for (const y of [153, 380]) oval(x, y, 24, 39);
       }),
     }),
     0,
@@ -915,7 +916,11 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
       fog.castShadow = false;
     }
   }
+  let occupants: CabinOccupants | undefined;
   if (player && !ghost) {
+    occupants = new CabinOccupants(STOCK_CABIN);
+    body.add(occupants.group);
+    root.userData.occupants = occupants;
     bounce.position.set(0, 0.55, length + 0.57);
     root.add(bounce);
     const reflect = new Set<T.MeshStandardMaterial>([
@@ -927,14 +932,25 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
     ]);
     root.userData.reflect = reflect;
     root.userData.releaseLights = () => cutoff?.dispose();
-    void playerSlot(
-      root,
-      body,
-      stock,
-      length,
-      { paint: coat, glass, lens, brake, reverse, reflect, spots, bounce },
-      wheels,
-    );
+    if (id === 0)
+      void playerSlot(
+        root,
+        body,
+        stock,
+        length,
+        {
+          plate: regMat,
+          paint: coat,
+          glass,
+          lens,
+          brake,
+          reverse,
+          reflect,
+          spots,
+          bounce,
+        },
+        wheels,
+      );
   }
   if (ghost)
     root.traverse((o) => {
@@ -945,9 +961,7 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
       o.material.depthWrite = false;
     });
   let braking = false,
-    reversing = false,
-    roll = 0,
-    pitch = 0;
+    reversing = false;
   function applyLights(headlights: number, night: number, graphics: string) {
     lens.emissiveIntensity = 0.06 + headlights * 3;
     brake.emissiveIntensity = braking ? 5.5 : 0.12 + night * 1.68;
@@ -971,38 +985,34 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
     bounce.visible = high;
     bounce.intensity = braking ? 4.8 : night * 0.31;
   }
-  function sync(c: Vehicle, cam = 0, reduced = false, frozen = false) {
+  function sync(
+    c: Vehicle,
+    cam = 0,
+    reduced = false,
+    frozen = false,
+    freeRoam = false,
+  ) {
     root.position.set(c.x, c.y + 0.022, c.z);
     root.rotation.set(c.suspensionPitch, -c.yaw, c.suspensionRoll, "YXZ");
     braking = c.braking;
-    reversing = c.gear === 0;
-    const speed = Math.min(1, Math.abs(c.forwardSpeedKmh) / 95);
-    if (!frozen)
-      roll = T.MathUtils.lerp(
-        roll,
-        T.MathUtils.clamp(c.yawRate * speed * 0.035, -0.048, 0.048),
-        0.19,
-      );
-    if (!frozen)
-      pitch = T.MathUtils.lerp(
-        pitch,
-        braking ? -0.036 * speed : 0.014 * c.gas,
-        0.16,
-      );
-    body.rotation.set(reduced ? 0 : pitch, 0, reduced ? 0 : roll);
-    body.position.y = reduced ? 0 : Math.sin(c.wheelSpin * 1.8) * speed * 0.008;
+    reversing = c.gear < 0;
+    // The solver already includes sprung pitch and roll. Counter the chassis
+    // motion at the hubs so the wheels remain planted over load changes.
+    body.position.y = reduced||frozen?0:c.rumble*.016;
     for (const { hub, spin, front, radius } of wheels) {
+      const side=hub.position.x>0?1:0;
+      const index=(front?0:2)+side;
+      hub.userData.restHeight??=hub.position.y;
+      hub.position.y=hub.userData.restHeight+(c.bodyPitchRad*hub.position.z-c.bodyRollRad*hub.position.x)*.86;
       hub.rotation.y = front ? -c.steerAngle : 0;
       (spin ?? hub).rotation.x =
-        (-c.wheelSpin * 0.34) / Math.max(0.05, radius ?? 0.34);
+        (-(c.phase?c.wheelSpinRad[index]:c.wheelSpin) * 0.34) / Math.max(0.05, radius ?? 0.34);
     }
     steer.rotation.z = -c.steerAngle * 2;
     cabin.visible = cam !== 3;
-    const imported = body.getObjectByName("Imported car");
-    if (imported) {
-      imported.visible = cam !== 3;
-      stock.visible = cam === 3;
-    }
+    glass.opacity = freeRoam ? 0.42 : 0.72;
+    occupants?.update(c, cam, freeRoam, reduced || frozen);
+    root.userData.driveCabin?.(c, cam);
   }
   applyLights(0, 1, "Low");
   return { root, sync, applyLights };

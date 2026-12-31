@@ -1,5 +1,6 @@
 import type { Settings } from "./InputManager";
-import type { Vehicle } from "@gravelday/shared";
+import type { CarTelemetry } from "@gravelday/shared";
+import { CarAudio } from "./audio/CarAudio";
 export const songs = [
   "Afterburn",
   "Dust Radio",
@@ -14,17 +15,14 @@ export class AudioEngine {
   output!: GainNode;
   fx!: GainNode;
   music!: GainNode;
-  motor!: GainNode;
-  skid!: GainNode;
-  tones: OscillatorNode[] = [];
+  car?:CarAudio;
   next = 0;
   index = 0;
-  gas = 0;
-  lastThud = -1;
   constructor(public options: Settings) {}
   unlock = () => {
+    try{
     if (this.ctx) {
-      void this.ctx.resume();
+      if(this.ctx.state==="suspended")void this.ctx.resume().catch(()=>{});
       return;
     }
     const c = (this.ctx = new AudioContext());
@@ -39,30 +37,11 @@ export class AudioEngine {
     };
     this.fx = gain(this.output);
     this.music = gain(this.output);
-    this.motor = gain(this.fx);
-    this.skid = gain(this.fx);
-    this.motor.gain.value = this.skid.gain.value = 0;
-    for (const type of ["triangle", "sawtooth", "sine"] as const) {
-      const osc = c.createOscillator();
-      osc.type = type;
-      osc.connect(this.motor);
-      osc.start();
-      this.tones.push(osc);
-    }
-    const buffer = c.createBuffer(1, c.sampleRate, c.sampleRate);
-    const samples = buffer.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-    const noise = c.createBufferSource(),
-      f = c.createBiquadFilter();
-    noise.buffer = buffer;
-    noise.loop = true;
-    f.type = "bandpass";
-    f.frequency.value = 1350;
-    noise.connect(f);
-    f.connect(this.skid);
-    noise.start();
+    this.car=new CarAudio(c,this.fx);
     this.next = c.currentTime;
     this.update();
+    if(c.state==="suspended")void c.resume().catch(()=>{});
+    }catch{this.dispose();}
   };
   beep(
     freq = 740,
@@ -118,7 +97,7 @@ export class AudioEngine {
       sound.stop(time + duration);
     }
   }
-  update(car?: Vehicle) {
+  update(car?: CarTelemetry) {
     const c = this.ctx;
     if (!c) return;
     const a = this.options,
@@ -126,30 +105,7 @@ export class AudioEngine {
     this.output.gain.value = a.muted ? 0 : a.master;
     this.fx.gain.value = a.sfx;
     this.music.gain.value = a.music;
-    this.motor.gain.setTargetAtTime(car ? 0.074 : 0, t, 0.06);
-    this.skid.gain.setTargetAtTime(
-      car
-        ? Math.min(
-            0.45,
-            Math.abs(car.slipAngleDeg) * 0.012 +
-              Math.abs(car.forwardSpeedKmh) * 0.00063,
-          )
-        : 0,
-      t,
-      0.06,
-    );
-    if (car) {
-      this.tones.forEach((o, i) =>
-        o.frequency.setTargetAtTime((car.rpm / 60) * [1, 2.02, 4][i], t, 0.04),
-      );
-      if (this.gas - car.gas > 0.6)
-        this.beep(108, 0.09, 0.28, false, 0, "square");
-      this.gas = car.gas;
-      if (car.hit && t - this.lastThud > 0.22) {
-        this.beep(74, 0.21, 0.46);
-        this.lastThud = t;
-      }
-    }
+    this.car?.update(car);
     if (this.next < t - 0.15) this.next = t;
     while (this.next < t + 0.1) {
       const k = this.index++,
@@ -187,6 +143,10 @@ export class AudioEngine {
     }
   }
   dispose() {
-    void this.ctx?.close();
+    this.car?.dispose();
+    this.stream?.stream.getTracks().forEach(t=>t.stop());
+    void this.ctx?.close().catch(()=>{});
+    this.ctx=undefined;
+    this.car=undefined;
   }
 }

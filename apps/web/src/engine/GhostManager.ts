@@ -1,5 +1,5 @@
 import {
-  race,
+  race, PHYSICS_VERSION,
   decode,
   type Race,
   type Replay,
@@ -11,7 +11,7 @@ import type { GameEngine } from "./GameEngine";
 export const pbKey = (date: string) => "gd.pb." + date;
 export function best(date: string): Replay | undefined {
   try {
-    return JSON.parse(localStorage.getItem(pbKey(date)) || "null") ?? undefined;
+    const r=JSON.parse(localStorage.getItem(pbKey(date)) || "null");return r?.physicsVersion===PHYSICS_VERSION?r:undefined;
   } catch {
     return;
   }
@@ -38,7 +38,7 @@ export class GhostManager {
     this.reference = undefined;
     if (
       g.custom ||
-      !r ||
+      !r || r.physicsVersion!==PHYSICS_VERSION ||
       (g.replay && !this.enabled) ||
       r.stageDate !== g.track.date
     )

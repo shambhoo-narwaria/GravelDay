@@ -1,5 +1,5 @@
 import * as T from "three";
-import { FIXED_DT, clamp } from "@gravelday/shared";
+import { FIXED_DT, clamp, interpolate, vehicleSpec } from "@gravelday/shared";
 import type { GameEngine } from "../GameEngine";
 import { dispose, texture } from "../Renderer";
 import { FreeRoamPhysics } from "./FreeRoamPhysics";
@@ -48,6 +48,7 @@ export class FreeRoam {
   );
   private pending?: XY;
   private retried = false;
+  private readonly perimeter: T.InstancedMesh;
   private readonly wall = new T.MeshBasicMaterial({
     color: 0x68e5ff,
     transparent: true,
@@ -108,6 +109,7 @@ export class FreeRoam {
       manifest.tileSize,
     );
     this.physics = new FreeRoamPhysics(b);
+    this.physics.spec=vehicleSpec(game.car,game.drive);
     this.streamer = new FreeRoamStreamer(manifest, this.city);
     this.heroes = new HeroLandmarkManager(this.root, manifest.heroes);
     const w = b.maxX - b.minX,
@@ -147,6 +149,7 @@ export class FreeRoam {
       mats.length,
     );
     mats.forEach((m, i) => wall.setMatrixAt(i, m));
+    this.perimeter = wall;
     this.root.add(wall);
     this.travel(at, destination, route);
   }
@@ -411,14 +414,16 @@ export class FreeRoam {
     if (paused) g.acc = 0;
     else {
       g.acc += dt;
-      while (g.acc >= FIXED_DT) {
+      while (g.acc+1e-10 >= FIXED_DT) {
         g.acc -= FIXED_DT;
-        if (!this.streamer.canDrive(c)) break;
+        if (!this.streamer.canDrive(c)) {g.acc=0;break}
         this.physics.step(
-          g.input.read(g.settings),
+          g.controls(),
           this.streamer.loaded,
           this.heroes.blocks,
+          g.settings.mood==="Monsoon Dusk"
         );
+        g.feedback(c);
         if (q !== "Potato") g.effects.update(c, 0.072);
       }
       if (now > this.sampleTime) this.locationUpdate(now);
@@ -428,11 +433,21 @@ export class FreeRoam {
     if (!this.loading) {
       this.wall.opacity = 0.51 + Math.sin(now * 0.004) * 0.2;
       this.beacon.material.opacity = 0.58 + Math.sin(now * 0.004) * 0.15;
-      g.model.sync(c, g.cam, g.settings.reducedMotion);
-      g.model.root.position.y = 0.078;
+      const visual=interpolate(this.physics.previous,c,paused?1:g.acc/FIXED_DT);
+      g.model.sync(visual, g.cam, g.settings.reducedMotion, false, true);
+      g.model.root.position.y = 0.05;
       g.model.applyLights(g.headlights, s.lamps, q);
-      g.rig.draw(c, g.sim, g.cam, now * 0.001, g.settings.reducedMotion, dt);
+      g.rig.draw(
+        visual,
+        g.sim,
+        g.cam,
+        now * 0.001,
+        g.settings.reducedMotion,
+        dt,
+        g.model.root.userData.driver,
+      );
       if (g.cam <= 1) this.protectView();
+      this.cull(q, s.density);
       g.renderer.applyMood(s, g.settings.reducedMotion, c.forwardSpeedKmh);
       (g.renderer.world.fog as T.FogExp2).density = Math.max(
         s.density,
@@ -448,6 +463,20 @@ export class FreeRoam {
       g.uiLast = now;
       g.update();
     }
+  }
+  cull(quality: GameEngine["settings"]["graphics"], density: number) {
+    const { x, z } = this.car;
+    const b = this.atlas.manifest.boundsM;
+    const far = this.streamer.cull(
+      this.car,
+      quality,
+      density,
+      this.game.renderer.camera,
+    );
+    // The boundary surrounds the entire city. Its bounding sphere otherwise
+    // passes the frustum test even several kilometres inside the map.
+    this.perimeter.visible =
+      Math.min(x - b.minX, b.maxX - x, z - b.minZ, b.maxZ - z) < far + 60;
   }
   dispose() {
     const r = this.game.renderer;

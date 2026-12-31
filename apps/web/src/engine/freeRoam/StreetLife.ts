@@ -92,6 +92,23 @@ export function storefronts() {
         c.lineTo(Math.max(12, x - 41), 234);
         c.fill();
       }
+      if (i === 1 || i === 5) {
+        // Half-raised metal shutters under the sign.
+        const h = i === 1 ? 28 : 48;
+        c.fillStyle = "#757677";
+        c.fillRect(8, 72, 496, h);
+        for (let y = 73; y < 72 + h; y += 4) {
+          c.fillStyle = "#b7b9b4";
+          c.fillRect(8, y, 496, 1);
+          c.fillStyle = "#43494b";
+          c.fillRect(8, y + 2, 496, 1);
+        }
+      }
+      const shade = c.createLinearGradient(0, 70, 0, 141);
+      shade.addColorStop(0, "#1b1016a3");
+      shade.addColorStop(1, "#1b101600");
+      c.fillStyle = shade;
+      c.fillRect(0, 70, 512, 71);
       c.fillStyle = "#f6db98";
       c.fillRect(243, 152, 4, 26);
       c.fillRect(265, 152, 4, 26);
@@ -213,12 +230,22 @@ export function streetscape({
       parked.place("sedan", center.x, center.z, yaw, seed);
       return;
     }
-    if (kind === 1 && parked.place("auto", center.x, center.z, yaw, seed)) {
+    if (
+      kind === 1 &&
+      parked.place(
+        "auto",
+        center.x,
+        center.z,
+        yaw,
+        seed,
+        high || (!simple && seed % 4 === 0),
+      )
+    ) {
       block(0.72, 1.21);
       return;
     }
     if (kind === 0) {
-      const style = seed % 8;
+      const style = (seed + Math.abs(Math.round(center.z / 7))) % 8;
       const shade = [
         0xa23426, 0x13655a, 0x763e32, 0x229554, 0xeb7832, 0x8b3273, 0xb73457,
         0x335686,
@@ -300,11 +327,27 @@ export function streetscape({
       part(0, 0.21, -1.21, 1.4, 0.13, 0.14, ink);
       block(0.72, 1.21);
     } else if (kind === 2) {
-      const pink = seed % 7 === 0;
+      const pink =
+        seed % 7 === 0 ||
+        (seed % 3 === 0 &&
+          hubs.some(
+            (h) => /cubbon|sankey/.test(h.id) && dist(h, center) < 230,
+          ));
       part(0, 0.33, 0, 2, 0.62, 1.82, 0xa46246);
       part(0, 0.6, 0, 2.1, 0.16, 1.93, 0xeca779);
       part(0, 2.48, 0, 0.49, 4.4, 0.49, 0xffeee8, trunks);
       part(0, 0.87, 0, 1.92, 0.72, 1.8, 0x438343, leaves);
+      if (high && seed % 3 !== 1) {
+        // Street-facing timber seat and bollards contained in the planter lot.
+        for (const x of [-0.71, 0.71]) {
+          part(x, 0.265, 0.945, 0.098, 0.53, 0.285, 0x383632);
+          part(x, 0.68, 0.789, 0.075, 0.59, 0.083, 0x383632);
+        }
+        for (const y of [0.665, 0.868])
+          part(0, y, 0.804, 1.81, 0.158, 0.062, 0x875136);
+        for (const z of [0.861, 1.052])
+          part(0, 0.505, z, 1.84, 0.089, 0.179, 0x935831);
+      }
       part(0, 4.66, 0, 5.7, 4.45, 5.8, pink ? 0xcf5887 : 0x166043, leaves);
       part(
         0.92,

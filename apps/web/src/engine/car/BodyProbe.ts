@@ -25,6 +25,9 @@ export class BodyProbe {
     this.cube.updateCoordinateSystem();
     this.baker = new T.PMREMGenerator(gl);
   }
+  get rear() {
+    return this.baked ? this.target.texture : undefined;
+  }
   private bind(tex: T.Texture | null) {
     const mats = this.owner?.userData.reflect as
       | Set<T.MeshStandardMaterial>

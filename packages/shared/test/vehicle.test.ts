@@ -1,0 +1,85 @@
+import {test,expect} from "vitest";
+import {FIXED_DT,frameDt,vehicleSpec,ranked,stepCar,spawn,telemetry,verifyReplay,generate,stage,bot,capture,race,decode,PHYSICS_VERSION, type Input,type Query,type Surface,type DriveSettings} from "../src";
+const flat:ReturnType<Query>={index:0,t:0,cx:0,cz:0,h:0,y:0,d:0,width:Infinity,bank:0,slope:0,curve:0,normal:{x:0,y:1,z:0},surface:"dirt"};
+const plane=()=>flat;
+const gas={throttle:1}, brake={brake:1};
+function drive(config:Partial<DriveSettings>={},surface:Surface="asphalt_dry"){
+ const car=spawn({...flat,x:0,z:0});
+ const spec=vehicleSpec(0,config);
+ return {car,spec,step:(i:Partial<Input>={})=>stepCar(car,{throttle:0,steer:0,brake:0,handbrake:0,...i},plane,ranked,spec,surface)};
+}
+test("ten seconds repeat bit for bit including suspension and all four wheels",()=>{
+ const run=()=>{
+ const d=drive();
+ for(let i=0;i<600;i++)d.step({throttle:i<490?.94:0,brake:i>=490?.6:0,steer:Math.sin(i*.023)*.36,handbrake:i>=325&&i<339?1:0});
+ return d.car;
+ };
+ expect(run()).toStrictEqual(run());
+});
+test.each([80,120,185,230,300,320])("settles at %i km/h with no speed wall",topSpeedKmh=>{
+ const d=drive({topSpeedKmh});
+ let peak=0;
+ for(let i=0;i<12000;i++){d.step(gas);peak=Math.max(peak,d.car.speedKmh)}
+ expect(d.car.gear).toBe(6);expect(Math.abs(d.car.speedKmh-topSpeedKmh)).toBeLessThan(1.5);expect(peak).toBeLessThan(topSpeedKmh+1);
+ if(topSpeedKmh===185)console.log("Sport settled km/h",d.car.speedKmh);
+});
+test("standing start, braking from 100, full stop and reverse",()=>{
+ const d=drive(), c=d.car;
+ let ticks=0;
+ while(c.speedKmh<100 && ticks<900){d.step(gas);ticks++}
+ expect(ticks).toBeLessThan(900);
+ const start=c.z;
+ let abs=false;
+ for(let n=0;n<450 && c.speedKmh>0;n++){
+ const before=c.speedKmh;
+ d.step(brake);abs||=c.absActive;
+ expect(c.speedKmh).toBeLessThanOrEqual(before+.001);expect(c.gear).toBeGreaterThanOrEqual(1)
+ }
+ const distance=start-c.z;
+ console.log("Sport 0-100 seconds",ticks/60,"100-0 metres",distance);
+ expect(c.speedKmh).toBe(0);expect(abs).toBe(true);expect(distance).toBeGreaterThan(30);expect(distance).toBeLessThan(43);
+ for(let i=0;i<30;i++)d.step(brake);
+ expect(c.gear).toBe(-1);expect(c.forwardSpeedKmh).toBeLessThan(-1);
+});
+test("a stationary car stays still for five seconds",()=>{
+ const {car,step}=drive();
+ for(let i=0;i<300;i++)step();
+ expect([car.speedKmh,car.x,car.z,car.yaw]).toEqual([0,0,0,0]);
+});
+test("60 and 144 Hz presentations drive the same 120 Hz solver",()=>{
+ const run=(fps:number)=>{
+ const d=drive();let acc=0;
+ for(let n=0;n<5*fps;n++){
+ acc+=frameDt(1/fps);
+ while(acc+1e-10>=FIXED_DT){acc-=FIXED_DT;d.step({throttle:1,steer:.12})}
+ }
+ return d.car
+ };
+ expect(run(60)).toStrictEqual(run(144));expect(frameDt(4)).toBe(.05);
+});
+test("manual upshift interrupts torque and brakes transfer load forward",()=>{
+ const d=drive({transmission:"Manual"});for(let i=0;i<56;i++)d.step(gas);
+ expect(d.car.normalLoad[0]).toBeLessThan(d.car.normalLoad[2]);
+ d.step({...gas,shift:1});expect(telemetry(d.car).justShifted).toBe("up");
+ expect(d.car.shiftCut).toBeGreaterThan(.065);
+ for(let i=0;i<21;i++)d.step(brake);
+ expect(d.car.normalLoad[0]).toBeGreaterThan(d.car.normalLoad[2]);
+});
+test("tire grip depends on the surface and driven axle",()=>{
+ const dry=drive(),wet=drive({},"asphalt_wet"),rwd=drive({drivetrain:"RWD"});
+ let tcs=false;
+ for(let i=0;i<100;i++){dry.step(gas);wet.step(gas);rwd.step(gas);tcs||=rwd.car.tcsActive}
+ expect(tcs).toBe(true);
+ expect(wet.car.speedMs).toBeLessThan(dry.car.speedMs);expect(rwd.car.speedMs).toBeLessThan(dry.car.speedMs);
+});
+test("v2 replays reject older physics and ignore local tuning",()=>{
+ const track=generate(stage("2026-12-30")), s=race(track), inputs:Input[]=[];
+ for(let i=0;i<7200&&!s.finished;i++){const input=bot(s);inputs.push(input);s.step(input)}
+ const r=capture(s,inputs);
+ expect(r.physicsVersion).toBe(PHYSICS_VERSION);
+ expect(verifyReplay({...r,drive:{topSpeedKmh:80}} as typeof r).verified).toBe(true);
+ expect(verifyReplay({...r,physicsVersion:1} as unknown as typeof r).reason).toContain("physics");
+ const tuned=race(track,{...ranked,drive:{...vehicleSpec(0,{topSpeedKmh:80})}});
+ for(const i of decode(r.inputs))tuned.step(i);
+ expect(verifyReplay(capture(tuned,inputs)).verified).toBe(false);
+});

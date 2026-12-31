@@ -290,6 +290,7 @@ export class CityTileBuilder {
           p = rect;
       }
       polygons.push(p);
+      const style = b.facade;
       const h = b.height,
         color =
           b.facade === "residential"
@@ -301,8 +302,19 @@ export class CityTileBuilder {
       const v0 = (i % 8) / 8;
       // Extrude each footprint with metre-scaled facade UVs, then share a roof batch.
       for (let j = 0, k = p.length - 2; j < p.length; k = j, j += 2) {
+        const bay =
+          style === "glass_tower"
+            ? 1.87
+            : style === "apartment"
+              ? 3.21
+              : style === "heritage"
+                ? 2.86
+                : 2.54;
         const width =
-          Math.round(Math.hypot(p[k] - p[j], p[k + 1] - p[j + 1]) / 2.5) / 8;
+          Math.max(
+            1,
+            Math.round(Math.hypot(p[k] - p[j], p[k + 1] - p[j + 1]) / bay),
+          ) / 8;
         const rows = Math.max(1, Math.round(h / 3.2)) / 8;
         const a = p[k],
           b = p[k + 1],
@@ -320,6 +332,66 @@ export class CityTileBuilder {
         const sill = high ? Math.min(2.4, h) : 0;
         if (sill) course(0, sill, base, color);
         if (h > sill) course(sill, h, high ? color : base, edgeColor);
+        // Pack floor bands, balconies and sun shades with existing tile
+        // instances. Their projections begin above the pavement.
+        if (!simple && width >= 0.375 && h > 4.2) {
+          const cx = (a + c) / 2,
+            cz = (b + d) / 2,
+            w = Math.hypot(a - c, b - d),
+            angle = Math.atan2(b - d, c - a);
+          const pitch = h / (rows * 8),
+            stone = i % 2 ? 0xdecdb1 : 0xcac8c0;
+          const residential = style === "residential" || style === "apartment";
+          const bays =
+            style === "glass_tower" ? Math.min(7, Math.floor(w / 4.2)) : 1;
+          if (high && bays >= 2)
+            for (let l = 1; l < bays; l++) {
+              boxes.push([
+                a + ((c - a) * l) / bays,
+                h / 2,
+                d + (b - d) * (1 - l / bays),
+                0.122,
+                h,
+                0.25,
+                angle,
+                0x6e777a,
+              ]);
+            }
+          if (high && residential && i % 3 !== 0 && w >= 6 && j % 4 === 0) {
+            const width = Math.min(w * 0.63, 5.7);
+            for (let floor = 1; floor < Math.min(5, rows * 8); floor++) {
+              const y = floor * pitch;
+              if (y < 2.75) continue;
+              boxes.push([cx, y, cz, width, 0.16, 1.66, angle, stone]);
+              for (const s of [-1, 1]) {
+                const x = cx + Math.sin(angle) * s * 0.745,
+                  z = cz + Math.cos(angle) * s * 0.745;
+                boxes.push(
+                  [x, y + 0.52, z, width, 0.81, 0.092, angle, 0x52605e],
+                  [x, y + 0.96, z, width, 0.068, 0.142, angle, 0x242a29],
+                );
+                if ((i + floor) % 3 === 1)
+                  boxes.push(
+                    [x, y + 1.077, z, 0.96, 0.23, 0.184, angle, 0x804532],
+                    [x, y + 1.24, z, 0.99, 0.146, 0.21, angle, 0x40643b],
+                  );
+              }
+            }
+          } else if (high || style === "heritage") {
+            const step = high && style !== "glass_tower" ? 1 : 3;
+            for (let l = 1; l < Math.min(9, rows * 8); l += step)
+              boxes.push([
+                cx,
+                pitch * l,
+                cz,
+                w + 0.11,
+                0.144,
+                style === "heritage" ? 0.67 : 0.39,
+                angle,
+                stone,
+              ]);
+          }
+        }
         if (high && width > 0.35) {
           const angle = Math.atan2(b - d, c - a),
             w = Math.hypot(a - c, b - d);
@@ -387,7 +459,10 @@ export class CityTileBuilder {
             dz = p[j + 1] - p[j - 1],
             len = Math.hypot(dx, dz);
           if (len < 5) continue;
-          if (b.facade === "mall_commercial" && h > 4) {
+          if (
+            (b.facade === "mall_commercial" || (high && i % 3 === 0)) &&
+            h > 4
+          ) {
             const parts = Math.min(10, Math.max(1, Math.round(len / 8)));
             for (let n = 0; n < parts; n++) {
               const edge = (t: number) => ({

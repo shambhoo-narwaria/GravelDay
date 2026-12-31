@@ -12,11 +12,15 @@ export async function build(now = Date.now) {
   await app.register(cookie);
   await app.register(limit, { max: 180, timeWindow: "1 minute" });
   app.addHook("onRequest", async (req) => {
-    if (
-      req.headers.origin &&
-      new URL(req.headers.origin).host !== req.headers.host
-    )
-      fail("Origin rejected", 403);
+    if (req.headers.origin) {
+      let originHost: string;
+      try {
+        originHost = new URL(req.headers.origin).host;
+      } catch {
+        fail("Origin rejected", 403);
+      }
+      if (originHost !== req.headers.host) fail("Origin rejected", 403);
+    }
   });
   app.setErrorHandler((err: Error & { statusCode?: number }, req, res) => {
     if (err instanceof ZodError)
@@ -24,10 +28,18 @@ export async function build(now = Date.now) {
         error: err.issues[0].path.join(".") + " " + err.issues[0].message,
       });
     if (err instanceof Prisma.PrismaClientKnownRequestError) {
-      if (err.code === "P2002")
-        return res
-          .code(409)
-          .send({ error: "Already registered, claimed or submitted" });
+      if (err.code === "P2002") {
+        const target = Array.isArray(err.meta?.target)
+          ? err.meta.target.join(",")
+          : String(err.meta?.target ?? "");
+        const error =
+          target.includes("username")
+            ? "That username is already taken"
+            : target.includes("email")
+              ? "An account with that email already exists"
+              : "Already registered, claimed or submitted";
+        return res.code(409).send({ error });
+      }
       if (err.code === "P2025")
         return res.code(404).send({ error: "Record not found" });
     }

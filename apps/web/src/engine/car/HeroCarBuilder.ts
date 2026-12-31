@@ -1,4 +1,5 @@
 import * as T from "three";
+import { fitBerlinetta, tuneBerlinetta } from "./Berlinetta";
 import { dispose } from "../Renderer";
 declare const __CAR_FILES__: string[];
 const assets = typeof __CAR_FILES__ === "undefined" ? [] : __CAR_FILES__;
@@ -23,7 +24,8 @@ type Config = {
   exhausts?: V[];
   paintMaterial?: string;
 };
-type Kit = {
+export type Kit = {
+  plate: T.MeshStandardMaterial;
   paint: T.MeshPhysicalMaterial;
   glass: T.MeshPhysicalMaterial;
   lens: T.MeshStandardMaterial;
@@ -33,8 +35,12 @@ type Kit = {
   bounce: T.PointLight;
   reflect: Set<T.MeshStandardMaterial>;
 };
-export const originalPaint = () =>
-  localStorage.getItem("gd.originalPaint") === "true";
+let preservePaint = localStorage.getItem("gd.originalPaint") === "true";
+export const originalPaint = () => preservePaint;
+export function keepOriginal(value: boolean) {
+  preservePaint = value;
+  localStorage.setItem("gd.originalPaint", String(value));
+}
 async function readModel(name: string) {
   const [{ GLTFLoader }, { DRACOLoader }, { MeshoptDecoder }] =
     await Promise.all([
@@ -62,6 +68,24 @@ async function readModel(name: string) {
   } finally {
     draco.dispose();
   }
+}
+// Keep a single unrigged template for garage previews. A clone has its own
+// pivots and materials. Loading a paint option doesn't run Draco a second time.
+let sourceModel: { file: string; task: Promise<T.Group> } | undefined;
+async function playerModel(file: string) {
+  if (sourceModel?.file !== file) {
+    sourceModel = {
+      file,
+      task: readModel(file).catch((e) => {
+        sourceModel = undefined;
+        throw e;
+      }),
+    };
+  }
+  const scene = await sourceModel.task;
+  if (scene.userData.profile === "gd458") return scene.clone(true);
+  sourceModel = undefined;
+  return scene;
 }
 export function ambientModel(kind: "auto" | "sedan") {
   const file = "ambient-" + kind + ".glb";
@@ -122,20 +146,33 @@ export async function playerSlot(
   kit: Kit,
   wheels: Wheels,
 ) {
-  if (!heroFile || !navigator.onLine) return;
+  if (!heroFile) return;
+  const compact =
+    heroFile === "hero-car.glb" &&
+    assets.includes("hero-car-mobile.glb") &&
+    (!navigator.onLine ||
+      navigator.maxTouchPoints > 0 ||
+      matchMedia("(any-pointer: coarse)").matches);
+  const file = compact ? "hero-car-mobile.glb" : heroFile;
   let live = true;
   root.userData.releaseModel = () => {
     live = false;
   };
   try {
+    if (
+      !navigator.onLine &&
+      (!(await globalThis.caches?.match("/models/cars/" + file)) || !live)
+    )
+      return;
     const config: Config = assets.includes("hero-car.json")
       ? await fetch("/models/cars/hero-car.json")
           .then((r) => r.json())
           .catch(() => ({}))
       : {};
-    const scene = await readModel(heroFile);
+    const scene = await playerModel(file);
+    const detailed = scene.userData.profile === "gd458";
     if (!live) {
-      dispose(scene);
+      if (!detailed) dispose(scene);
       return;
     }
     const anchor = new T.Group(),
@@ -163,6 +200,9 @@ export async function playerSlot(
     anchor.updateMatrixWorld(true);
     const imported: Wheels = [];
     rig(scene, anchor, imported, config);
+    // Only the visible finish needs a dynamic environment. The standby
+    // body otherwise keeps an obsolete probe bound after a garage change.
+    kit.reflect.clear();
     const changed = new Map<T.Material, T.Material>();
     const emitters: {
       source: T.MeshStandardMaterial;
@@ -173,34 +213,47 @@ export async function playerSlot(
     scene.name = "hero body";
     anchor.traverse((o) => {
       if (!(o instanceof T.Mesh)) return;
-      o.castShadow = o.receiveShadow = true;
+      o.castShadow = !compact || /^(body|tire)/.test(o.name);
+      o.receiveShadow = !compact || o.name === "body";
       const upgrade = (src: T.Material) => {
         if (changed.has(src)) return changed.get(src)!;
         if (!(src instanceof T.MeshStandardMaterial)) return src;
-        const m = new T.MeshPhysicalMaterial();
+        const m =
+          detailed && !/Body_Color|Glass_Gray/.test(src.name)
+            ? new T.MeshStandardMaterial()
+            : new T.MeshPhysicalMaterial();
         // Copy the complete standard layer, including authored texture slots.
         T.MeshStandardMaterial.prototype.copy.call(m, src);
-        if (src instanceof T.MeshPhysicalMaterial) m.copy(src);
+        if (
+          src instanceof T.MeshPhysicalMaterial &&
+          m instanceof T.MeshPhysicalMaterial
+        )
+          m.copy(src);
         const name = src.name + " " + o.name;
-        const light = /headlight|headlamp/i.test(name)
-          ? kit.lens
-          : /brake.*light|tail.*light/i.test(name)
-            ? kit.brake
-            : /reverse/i.test(name)
-              ? kit.reverse
-              : null;
+        const light =
+          /headlight|headlamp|Projector_Glass|Turn_Signal_LED/i.test(name)
+            ? kit.lens
+            : /brake.*light|tail.*light/i.test(name)
+              ? kit.brake
+              : /reverse/i.test(name)
+                ? kit.reverse
+                : null;
         if (light) {
           m.toneMapped = false;
           emitters.push({ source: light, material: m });
-        } else if (/glass|window|windscreen|windshield/i.test(name)) {
+        } else if (
+          m instanceof T.MeshPhysicalMaterial &&
+          /glass|window|windscreen|windshield/i.test(name)
+        ) {
           m.color.setHex(0x080d12);
           m.clearcoat = 1;
           m.metalness = 0.1;
           m.roughness = 0.03;
           m.transparent = true;
-          m.opacity = 0.72;
+          m.opacity = detailed ? 0.32 : 0.72;
           m.depthWrite = false;
-          m.envMapIntensity = 2;
+          m.envMapIntensity = detailed ? 0.84 : 2;
+          m.forceSinglePass = true;
           kit.reflect.add(m);
         } else if (/tyre|tire|rubber/i.test(name)) {
           m.metalness = 0;
@@ -216,6 +269,7 @@ export async function playerSlot(
             ? src.name === config.paintMaterial
             : /paint|body|chassis|exterior/i.test(name)
         ) {
+          if (!(m instanceof T.MeshPhysicalMaterial)) return m;
           paints.push({ original: src.color.clone(), material: m });
           m.metalness = 0.62;
           m.roughness = 0.22;
@@ -227,6 +281,16 @@ export async function playerSlot(
             m.clearcoatNormalScale.setScalar(0.075);
           }
           kit.reflect.add(m);
+        }
+        if (detailed) {
+          tuneBerlinetta(m);
+          if (light) {
+            m.opacity = 1;
+            m.transparent = false;
+            m.depthWrite = true;
+            m.roughness = 0.27;
+            m.color.setHex(light === kit.lens ? 0xcfcfcf : 0x8a0202);
+          }
         }
         changed.set(src, m);
         return m;
@@ -262,21 +326,26 @@ export async function playerSlot(
       tip.position.set(...p);
       body.add(tip);
     }
+    if (detailed) fitBerlinetta(scene, root, imported, kit, compact);
+    let lastPaint: boolean | undefined;
     const apply = () => {
       for (const { material, source } of emitters) {
         material.emissive.copy(source.emissive);
         material.emissiveIntensity = source.emissiveIntensity;
       }
       const original = originalPaint();
+      if (original === lastPaint) return;
+      lastPaint = original;
       for (const x of paints)
         x.material.color.copy(original ? x.original : kit.paint.color);
     };
     root.userData.driveModel = apply;
     apply();
+    root.userData.modelName = file;
     stock.visible = false;
     wheels.splice(0, wheels.length, ...imported);
     body.add(anchor);
-  } catch {
-    // Malformed optional assets leave the procedural car available.
+  } catch (err) {
+    if (import.meta.env.DEV) console.info("Using built-in car geometry", err);
   }
 }

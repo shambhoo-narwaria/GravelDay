@@ -8,27 +8,31 @@ datasource db {
 }
 
 model User {
-  id             String         @id @default(cuid())
-  username       String         @unique
-  email          String         @unique
-  passwordHash   String
-  countryCode    String
-  coins          Int            @default(400)
-  activeCarId    Int            @default(0)
-  activePaintId  Int            @default(1)
-  emailOptIn     Boolean        @default(false)
-  currentStreak  Int            @default(0)
-  longestStreak  Int            @default(0)
-  lastStreakDate String?
-  supporterPack  Boolean        @default(false)
-  createdAt      DateTime       @default(now())
-  sessions       Session[]
-  items          UserItem[]
-  crates         UserCrate[]
-  claims         StreakClaim[]
-  laps           LapRecord[]
-  scores         NationsScore[]
-  payouts        RewardPayout[]
+  id                 String              @id @default(cuid())
+  username           String              @unique
+  usernameLower      String              @unique
+  email              String              @unique
+  emailVerified      Boolean             @default(false)
+  emailVerifiedAt    DateTime?
+  passwordHash       String
+  countryCode        String
+  coins              Int                 @default(400)
+  activeCarId        Int                 @default(0)
+  activePaintId      Int                 @default(1)
+  emailOptIn         Boolean             @default(false)
+  currentStreak      Int                 @default(0)
+  longestStreak      Int                 @default(0)
+  lastStreakDate     String?
+  supporterPack      Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  sessions           Session[]
+  emailVerifications EmailVerification[]
+  items              UserItem[]
+  crates             UserCrate[]
+  claims             StreakClaim[]
+  laps               LapRecord[]
+  scores             NationsScore[]
+  payouts            RewardPayout[]
 }
 
 model Session {
@@ -37,6 +41,17 @@ model Session {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   tokenHash String   @unique
   userAgent String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId, expiresAt])
+}
+
+model EmailVerification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
   expiresAt DateTime
   createdAt DateTime @default(now())
 

@@ -8,6 +8,7 @@ export * from "./track/generator";
 export * from "./physics/tuning";
 export * from "./physics/simulation";
 export * from "./physics/vehicle";
+export * from "./physics/vehicleSpecs";
 export * from "./physics/bot";
 export * from "./replay/codec";
 export * from "./replay/verifier";

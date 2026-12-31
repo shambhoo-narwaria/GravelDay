@@ -1,3 +1,4 @@
+import { PHYSICS_VERSION } from "../physics/vehicleSpecs";
 import { stage } from "../track/archive";
 import { generate } from "../track/generator";
 import { race, type Race } from "../physics/simulation";
@@ -12,6 +13,7 @@ export function capture(
 ): Replay {
   return {
     version: 1,
+    physicsVersion:PHYSICS_VERSION,
     seed: s.track.seed,
     stageDate: s.track.date,
     tickCount: s.tick,
@@ -25,10 +27,12 @@ export function capture(
 }
 export function verifyReplay(r: Replay) {
   try {
+    if(r.physicsVersion!==PHYSICS_VERSION)throw Error("Replay uses an incompatible physics version");
     const meta = stage(r.stageDate);
     if (r.version !== 1 || r.seed !== meta.seed || r.claimedTimeMs < 20000)
       throw Error("Invalid metadata");
     const inputs = decode(r.inputs);
+    if (inputs.some(i=>i.shift)) throw Error("Manual shifts are only available in practice");
     if (inputs.length !== r.tickCount || encode(inputs) !== r.inputs)
       throw Error("Invalid input stream");
     const sim = race(generate(meta));

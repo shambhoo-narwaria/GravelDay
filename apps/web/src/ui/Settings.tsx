@@ -1,3 +1,4 @@
+import { DrivePanel } from "./DrivePanel";
 import { MoodSelector } from "./MoodSelector";
 import { SkipForward, Volume2, VolumeX } from "lucide-react";
 import { game as g, settings, toast, modal } from "../store";
@@ -85,6 +86,7 @@ export function Settings() {
   }
   return (
     <Modal title="Settings">
+      <details className="drive-settings"><summary>Speed &amp; handling · {g.drive.mode} · {g.drive.topSpeedKmh} km/h</summary><DrivePanel/></details>
       <label>
         {t("Language")}
         <select
@@ -106,7 +108,7 @@ export function Settings() {
             value={s.camera}
             onChange={(e) => settings({ camera: +e.target.value })}
           >
-            {[0, 1, 2, 4].map((i) => (
+            {[0, 1, 2, 3, 4].map((i) => (
               <option key={i} value={i}>
                 {cameras[i]}
               </option>
@@ -119,7 +121,7 @@ export function Settings() {
             value={s.fps}
             onChange={(e) => settings({ fps: +e.target.value })}
           >
-            {[30, 60, 120].map((n) => (
+            {[30, 60, 90, 120, 144].map((n) => (
               <option key={n} value={n}>
                 {n} FPS
               </option>
@@ -272,6 +274,12 @@ export function Settings() {
           }}
         />
       </label>
+      <small className="car-credit">
+        Ferrari 458 Italia · vicent091036 via Three.js ·{" "}
+        <a href="/models/cars/CREDITS.txt" target="_blank" rel="noreferrer">
+          Model credits &amp; license
+        </a>
+      </small>
     </Modal>
   );
 }

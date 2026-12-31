@@ -1,0 +1,103 @@
+.panel.drive-dialog {
+  width:min(100%,560px); max-height:100%; padding:0 20px 18px;
+  gap:12px; overscroll-behavior:contain;
+}
+.drive-header,.drive-heading,.drive-range span,.drive-options label:not(.drive-range) {
+ display:flex;align-items:center;gap:8px;
+}
+.drive-header {
+ position:sticky;top:0;z-index:4;justify-content:space-between;
+ padding:14px 0 12px;background:#1f1d26;border-bottom:1px solid #ffffff20;
+}
+.drive-header :is(h2,h3){font-size:25px;margin:0;}
+.drive-header button{min-height:42px}
+.drive-panel,.drive-settings{color:#fff7ef;text-align:left;}
+.drive-panel{display:flex;flex-direction:column;gap:12px}
+.drive-heading{font-size:17px;font-weight:700;color:#ffcb71}
+.drive-heading button{margin-left:auto;color:#d3cddd;padding:4px 6px;min-height:34px;font-size:14px;box-shadow:none}
+.drive-settings summary,.drive-panel summary{
+ padding:11px 12px;cursor:pointer; background:#353241;border-radius:6px; color:#edeaf8;font-weight:700;
+}
+.drive-settings[open]>summary{margin-bottom:12px}
+.drive-pills,.drive-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.drive-pills.handling{grid-template-columns:repeat(3,minmax(0,1fr))}
+.drive-panel .drive-pills button{
+ display:flex;flex-direction:column;gap:1px;line-height:1.1;letter-spacing:0;min-height:44px;
+ padding:7px 1px; border:1px solid #56515f;border-radius:7px;
+ background:#292732;box-shadow:none;color:#dcd8e6;font-size:15px;
+ text-transform:none;
+}
+.drive-pills b{font-size:21px;font-variant-numeric:tabular-nums}
+.drive-panel .drive-pills button[aria-pressed=true]{
+ border-color:#ffbe48;color:#ffcf79;background:#483521;
+}
+.drive-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}
+.drive-panel label,.drive-grid label{min-width:0;display:block;color:#dcd6eb;font-size:16px}
+.drive-grid select{width:100%;min-height:42px;margin-top:4px;padding:7px;font-size:16px}
+.drive-panel .drive-range span{justify-content:space-between;align-items:baseline;gap:3px}
+.drive-range output{color:#ffcd6d;font-weight:bold;font-variant-numeric:tabular-nums}
+.drive-panel input[type=range]{display:block;width:100%;min-height:32px;margin:0;accent-color:#ffbe48}
+.drive-options{padding-top:8px;display:grid;gap:8px;}
+.drive-options label:not(.drive-range){display:flex;min-height:34px;}
+.drive-options em{font-size:13px;color:#aaa4bc;margin-left:auto}
+.drive-hint{background:#13111a;color:#d9d2e9;padding:8px 10px;font:12px/1.4 system-ui;border-radius:6px;}
+.hud .instruments.speed{
+ --dial-size:188px;
+ font-variant-numeric:tabular-nums;min-width:0;width:var(--dial-size);padding:9px 10px 6px;
+ background:linear-gradient(115deg,#191822e8,#0c0b13fa);border-radius:7px;
+ box-shadow:0 3px 9px #0005;transform:skew(-4deg);
+}
+.dial-line{height:7px;background:#524e5a;
+ mask:repeating-linear-gradient(90deg,black 0 4%,transparent 4% 5%);}
+.dial-line i{display:block;height:100%;background:linear-gradient(90deg,#fff 0 69%,#ffbc43 69% 84%,#ff493a 84%);}
+.dial-main{display:flex;align-items:center;gap:5px;margin:6px 0 2px}
+.hud .speed.instruments span{font-size:44px;margin-left:auto;color:white}
+.hud .speed.instruments b{padding:0 5px;margin:0 0 0 2px;border-radius:3px;font-size:29px;line-height:1.17;min-width:29px;text-align:center}
+.dial-main em,.slip-angle{font-style:normal;font-size:12px;color:#ddd6e9;line-height:1.1}
+.assist-lights i{display:block;color:#9e9aac;opacity:.7;font-size:11px;font-style:normal;font-weight:bold;line-height:1.25}
+.assist-lights i::before{content:"";display:inline-block;width:5px;height:5px;margin-right:3px;border-radius:50%;background:currentColor;vertical-align:middle}
+.assist-lights i.lit{color:#ffcf42;opacity:1}
+@media(prefers-reduced-motion:no-preference){
+ .shift-now .dial-line,.assist-lights i.lit{animation:limiting .22s infinite alternate}
+}
+@keyframes limiting{to{opacity:.48}}
+.hud .speed button.speed-mode{
+ width:100%;height:30px;min-height:30px;border-radius:4px;padding:0 5px;letter-spacing:1px;
+ margin-top:5px;box-shadow:none;background:#413628;color:#ffcd79;
+ border:none;pointer-events:auto;font-size:14px;text-transform:uppercase;justify-content:space-between;
+}
+.pedals .paddles{pointer-events:none;position:absolute;left:50%;bottom:0;transform:translateX(-50%);display:flex;gap:8px}
+.pedals .paddles button{pointer-events:auto;min-width:48px;min-height:44px;height:clamp(44px,13vh,60px);font-size:27px}
+.hud.touch .speed.instruments { --dial-size:148px; bottom:var(--above);right:14px; padding:7px 8px 5px}
+.hud.touch.has-hb:not(.left-handed) .speed.instruments{bottom:calc(var(--above) + 47px)}
+.hud.touch .instruments.speed span{font-size:32px}
+.hud.touch .instruments.speed b{font-size:23px;min-width:22px;padding:0 3px}
+.hud.touch .dial-line{height:5px}
+.hud.touch .dial-main{gap:3px;margin-top:4px}
+.hud.touch .assist-lights i{font-size:10px}
+.hud.touch .slip-angle{display:none}
+.hud.touch .speed button.speed-mode{margin-top:3px;font-size:13px;min-height:32px;height:32px}
+.hud.roaming.touch:not(.left-handed) .roam-radar{bottom:var(--above)}
+@media(max-width:570px){
+ .drive-grid{gap:8px;}
+ .drive-grid label.drive-range{grid-column:1/-1}
+ .drive-panel .drive-pills button,.drive-panel .drive-heading button{font-size:13px}
+ .drive-heading{font-size:15px;gap:4px}
+ .drive-header :is(h2,h3){font-size:22px}
+ .drive-grid select{font-size:15px;padding:4px}
+ .hud.touch.manual .pedals .paddles{bottom:calc(var(--pad-height) + 9px);left:0;transform:none;}
+ .hud.touch.manual .swapped .paddles{left:auto;right:0}
+ .hud.roaming.touch.manual .roam-radar,.hud.touch.manual .mini,.hud.touch.manual .speed.instruments{bottom:calc(var(--above) + 48px)}
+ .hud.touch .instruments.speed{--dial-size:143px}
+ .hud.touch .instruments.speed span{font-size:30px}
+}
+@media(max-height:490px) and (orientation:landscape){
+ .hud.touch{--pad-height:min(calc(74px * var(--scale)),20dvh);--above:calc(var(--pad-height) + 21px)}
+ .hud.touch .speed.instruments{--dial-size:143px}
+ .hud.touch .instruments.speed span{font-size:29px}
+ .hud.touch .speed.instruments .dial-main{margin-top:2px}
+ .hud.touch .instruments.speed b{font-size:22px}
+ .hud.touch .roam-radar{max-width:81px}
+ .drive-header{padding:7px 0}
+ .panel.drive-dialog{gap:7px}
+}

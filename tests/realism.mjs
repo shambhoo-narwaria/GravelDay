@@ -92,7 +92,7 @@ try {
   }
   const run = await p.evaluate(() => {
     const cams = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       game.action("KeyC");
       cams.push(game.cam);
     }
@@ -109,7 +109,7 @@ try {
     for (let i = 0; i < 7000 && !game.paused; i++) game.tick();
     return { cams, frozen, replay, state: game.sim.stateHash };
   });
-  assert.deepEqual(run.cams, [1, 2, 4, 0]);
+  assert.deepEqual(run.cams, [1, 2, 3, 4, 0]);
   assert(run.frozen);
   const verify = verifyReplay(run.replay);
   assert(verify.verified, verify.reason);

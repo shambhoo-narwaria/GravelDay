@@ -1,6 +1,6 @@
 import { test, expect } from "vitest";
 import {
-  race,
+  race,vehicleSpec,
   generate,
   bot,
   capture,
@@ -42,12 +42,8 @@ test("Free Roam performance can reach 250 km/h without changing rally limits", (
   };
   const car = spawn({ x: 0, z: 0, y: 0, h: 0, bank: 0, width: 1, curve: 0 });
   const input: Input = { throttle: 1, brake: 0, steer: 0, handbrake: 0 };
-  for (let i = 0; i < 6000; i++)
-    stepCar(car, input, () => flat, ranked, {
-      engineScale: 4.3,
-      dragScale: 1,
-      maxForwardSpeedMps: 250 / 3.6,
-    });
+  const spec=vehicleSpec(0,{topSpeedKmh:250});
+ for(let i=0;i<6000;i++) stepCar(car,input,()=>flat,ranked,spec,"asphalt_dry");
   expect(car.forwardSpeedKmh).toBeGreaterThan(249);
   expect(car.forwardSpeedKmh).toBeLessThanOrEqual(250);
 });
