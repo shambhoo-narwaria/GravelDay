@@ -58,6 +58,7 @@ export function Remaining({ end }: { end: number }) {
     </b>
   );
 }
+import { heroFile, originalPaint } from "../engine/car/HeroCarBuilder";
 function Garage({ items }: { items: Item[] }) {
   const [car, C] = useState(game.car),
     [paint, P] = useState(game.paint),
@@ -84,6 +85,22 @@ function Garage({ items }: { items: Item[] }) {
       <p>
         {cars[car]} · {paints[paint][0]}
       </p>
+      {heroFile ? (
+        <label>
+          <input
+            type="checkbox"
+            defaultChecked={originalPaint()}
+            onChange={(e) =>
+              localStorage.setItem("gd.originalPaint", String(e.target.checked))
+            }
+          />{" "}
+          Keep Original
+        </label>
+      ) : (
+        <small style={{ fontSize: 13, color: "#c3bdca" }}>
+          Add a custom model at /models/cars/hero-car.glb
+        </small>
+      )}
       <div className="row">
         <button className={tab === 0 ? "active" : ""} onClick={() => T(0)}>
           Cars

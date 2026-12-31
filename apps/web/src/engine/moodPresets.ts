@@ -7,20 +7,20 @@ export type Headlights = "Auto" | "On" | "Off";
 const presets = {
   "Friday Night": {
     colors: {
-      zenith: 0x100e38,
-      horizon: 0xaf437a,
-      haze: 0x513362,
-      sky: 0xadaaff,
+      zenith: 0x0c172e,
+      horizon: 0x824932,
+      haze: 0x473d4c,
+      sky: 0xadbcdf,
       bounce: 0xef916e,
       sun: 0xe1c9ff,
       dust: 0xbe88a3,
-      skyline: 0x1e1740,
+      skyline: 0x242533,
       road: 0x9995ae,
     },
     values: {
       density: 0.0039,
-      ambient: 1.68,
-      direct: 1.06,
+      ambient: 0.91,
+      direct: 0.56,
       stars: 1,
       dawn: 0,
       lamps: 1,

@@ -45,6 +45,7 @@ export function batch(
   positions: number[][],
   shadow = true,
   maxDistance = 0,
+  material?: T.Material,
 ): T.InstancedMesh | undefined {
   if (!positions.length) return;
   // Nearby props arrive in road order. Partition by distance along the road so
@@ -52,7 +53,14 @@ export function batch(
   if (maxDistance) {
     const size = Math.max(1, Math.ceil(positions.length / 18));
     for (let i = 0; i < positions.length; i += size) {
-      const chunk = batch(world, g, positions.slice(i, i + size), shadow, 0);
+      const chunk = batch(
+        world,
+        g,
+        positions.slice(i, i + size),
+        shadow,
+        0,
+        material,
+      );
       if (!chunk) continue;
       chunk.computeBoundingSphere();
       chunk.userData.range = maxDistance;
@@ -61,7 +69,7 @@ export function batch(
   }
   const inst = new T.InstancedMesh(
     g,
-    new T.MeshLambertMaterial({ flatShading: true }),
+    material ?? new T.MeshLambertMaterial({ flatShading: true }),
     positions.length,
   );
   const obj = new T.Object3D();

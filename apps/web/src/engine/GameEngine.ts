@@ -24,6 +24,7 @@ import { MoodTransition, beamStrength } from "./moodPresets";
 import { buildTrack } from "./TrackBuilder";
 import { buildCar } from "./CarBuilder";
 import { Effects } from "./Effects";
+import { PhotoSession } from "./PhotoSession";
 import { CameraRig } from "./CameraRig";
 import { InputManager, loadSettings } from "./InputManager";
 import { AudioEngine } from "./AudioEngine";
@@ -61,6 +62,7 @@ export class GameEngine {
   paint = 1;
   countdown = 0;
   paused = false;
+  photo?: PhotoSession;
   tuning = false;
   speed = 1;
   frames: Input[] = [];
@@ -137,7 +139,7 @@ export class GameEngine {
     if (this.model?.root.parent) dispose(this.model.root);
     this.car = car;
     this.paint = paint;
-    this.model = this.createModel(car, paint,false,true);
+    this.model = this.createModel(car, paint, false, true);
     this.renderer.world.add(this.model.root);
     this.resize();
   }
@@ -146,6 +148,7 @@ export class GameEngine {
     this.scenery.city.quality(this.settings.graphics);
   };
   start(meta: Stage = this.track, replay?: Replay, short = false) {
+    this.photo = undefined;
     this.exitRoam();
     if (meta.date !== this.track.date) this.load(generate(meta));
     this.stats = new LapStats();
@@ -191,8 +194,39 @@ export class GameEngine {
     this.countdown = 0;
     this.update();
   }
+  cycleCamera() {
+    const ids = [0, 1, 2, 4];
+    this.cam = this.replay
+      ? (this.cam + 1) % 9
+      : ids[(ids.indexOf(this.cam) + 1) % ids.length];
+  }
   action(key: string) {
+    if (this.photo) {
+      if (key === "Escape" || key === "KeyP") {
+        this.paused = this.photo.paused;
+        this.photo = undefined;
+        this.roam?.showRoute(true);
+        this.input.clear();
+        this.rig.last = -1;
+        this.update();
+      }
+      return;
+    }
     if (this.keyHook(key)) return;
+    if (
+      key === "KeyP" &&
+      ["free", "race", "replay"].includes(this.mode) &&
+      !this.roam?.mapOpen &&
+      !this.roam?.loading
+    ) {
+      this.photo = new PhotoSession(this);
+      this.paused = true;
+      this.roam?.showRoute(false);
+      this.input.clear();
+      this.audio.update(undefined);
+      this.update();
+      return;
+    }
     if (this.roam) {
       this.roam.action(key);
       return;
@@ -200,7 +234,7 @@ export class GameEngine {
     if (key === "Enter" && this.mode === "home") this.start();
     if (this.mode === "home" || this.mode === "garage") return;
     if (key === "KeyR") this.start(this.track, this.replay, true);
-    if (key === "KeyC") this.cam = (this.cam + 1) % (this.replay ? 9 : 5);
+    if (key === "KeyC") this.cycleCamera();
     if (this.replay && /^Digit[1-9]$/.test(key))
       this.cam = Number(key.slice(-1)) - 1;
     if (key === "Escape" || (this.replay && key === "Space"))
@@ -303,6 +337,34 @@ export class GameEngine {
     if (now - this.last < 1000 / this.settings.fps - 1) return;
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
+    if (this.photo) {
+      const shot = this.photo,
+        r = this.roam,
+        q = this.settings.graphics,
+        c = r?.car ?? this.sim.car;
+      const s = this.mood.sample(this.settings.mood, now);
+      this.model.sync(c, 0, this.settings.reducedMotion, true);
+      const pos = this.model.root.position;
+      if (r) pos.y = 0.078;
+      this.model.applyLights(this.headlights, s.lamps, q);
+      shot.frame(this.renderer.camera, pos);
+      this.renderer.applyMood(s, this.settings.reducedMotion, 0, shot.time);
+      if (r) {
+        r.city.applyMood(s, pos, c.yaw, this.headlights, q);
+        r.heroes.update(r.car, s, q);
+      } else {
+        this.scenery.city.applyMood(s);
+        this.scenery.detail.apply(s, q);
+        this.scenery.lighting.update(s, pos, c.yaw, this.headlights, q);
+      }
+      this.renderer.draw(pos, r?.city.lighting ?? this.scenery.lighting, !!r);
+      shot.capture(this.canvas);
+      if (now - this.uiLast >= 100) {
+        this.uiLast = now;
+        this.update();
+      }
+      return;
+    }
     if (this.roam) {
       this.roam.frame(now, dt);
       return;
@@ -331,7 +393,7 @@ export class GameEngine {
       this.effects.dust.visible = false;
       if (arch) arch.visible = false;
     }
-    this.model.sync(c, result ? 0 : id,this.settings.reducedMotion);
+    this.model.sync(c, result ? 0 : id, this.settings.reducedMotion);
     this.rig.draw(
       c,
       this.sim,
@@ -344,9 +406,18 @@ export class GameEngine {
       id < 0 || this.paused || this.mode === "finish" ? undefined : c,
     );
     const mood = this.mood.sample(this.settings.mood, now);
-    this.renderer.applyMood(mood,this.settings.reducedMotion);
+    this.renderer.applyMood(
+      mood,
+      this.settings.reducedMotion,
+      c.forwardSpeedKmh,
+    );
     this.model.applyLights(this.headlights, mood.lamps, this.settings.graphics);
-    this.effects.tint(mood.dust,mood.wet,this.settings.graphics,this.renderer.camera);
+    this.effects.tint(
+      mood.dust,
+      mood.wet,
+      this.settings.graphics,
+      this.renderer.camera,
+    );
     this.scenery.city.applyMood(mood);
     this.scenery.lighting.update(
       mood,
@@ -365,7 +436,8 @@ export class GameEngine {
       ),
     );
     this.beforeDraw();
-    this.renderer.draw(this.model.root.position);
+    this.scenery.detail.apply(mood, this.settings.graphics);
+    this.renderer.draw(this.model.root.position, this.scenery.lighting);
     this.afterDraw();
     if (this.mode !== "home" && now - this.uiLast >= 55) {
       this.uiLast = now;

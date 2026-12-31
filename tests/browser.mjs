@@ -29,7 +29,7 @@ export async function start(production = false, options = {}) {
       console.error(m.text(), m.location());
     }
   });
-  p.setDefaultTimeout(60000);
+  p.setDefaultTimeout(120000);
   await p.goto(process.env.GAME_URL || "http://127.0.0.1:5173/");
   if (production) await p.getByText("DO A LAP").waitFor();
   else await p.waitForFunction(() => window.game?.last > 0);

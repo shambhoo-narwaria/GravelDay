@@ -119,6 +119,7 @@ export function HowTo() {
         "A D / ← →   Steer",
         "Space   Handbrake",
         "C   Camera",
+        "P   Photo mode",
         "R   Restart",
         "Esc   Pause",
       ].map((line) => (

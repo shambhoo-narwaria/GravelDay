@@ -61,7 +61,7 @@ export class FreeRoamStreamer {
     const center = tileKey(pos, this.manifest.tileSize);
     if (center !== this.center || quality !== this.quality) {
       const [tx, tz] = center.split("_").map(Number),
-        radius = quality === "High" ? 2 : 1;
+        radius = quality === "High" || quality === "Ultra" ? 2 : 1;
       const cells: { key: string; distance: number }[] = [];
       for (let x = -radius; x <= radius; x++)
         for (let z = -radius; z <= radius; z++) {

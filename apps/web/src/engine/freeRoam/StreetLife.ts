@@ -112,6 +112,8 @@ type StreetProps = {
   lights: Items;
   wheels: Items;
   leaves: Items;
+  trunks: Items;
+  parked: import("../car/ParkedCars").ParkedCars;
   shadows: Items;
   front: Front;
 };
@@ -125,10 +127,12 @@ export function streetscape({
   lights,
   wheels,
   leaves,
+  trunks,
+  parked,
   shadows,
   front,
 }: StreetProps) {
-  const high = quality === "High",
+  const high = quality === "High" || quality === "Ultra",
     simple = quality === "Potato";
   // Only reserve lots on free land. Candidate discs include a margin at tile
   // boundaries so props can't extend onto another tile's untested roads.
@@ -192,6 +196,7 @@ export function streetscape({
         [6.75, 6.75],
         [3.6, 2],
         [14.6, 5.2],
+        [3.45, 6.5],
       ][kind];
       shadows.push([
         center.x,
@@ -203,6 +208,14 @@ export function streetscape({
         yaw,
         0xffffff,
       ]);
+    }
+    if (kind === 5) {
+      parked.place("sedan", center.x, center.z, yaw, seed);
+      return;
+    }
+    if (kind === 1 && parked.place("auto", center.x, center.z, yaw, seed)) {
+      block(0.72, 1.21);
+      return;
     }
     if (kind === 0) {
       const style = seed % 8;
@@ -267,8 +280,9 @@ export function streetscape({
       part(0, 1.26, -1.08, 1.43, 0.56, 0.14, yellow);
       part(0, 1.27, -1.16, 0.99, 0.32, 0.025, ink);
       part(0, 1.29, 1.09, 1.23, 0.59, 0.09, 0x294153);
-      part(0, 1.63, -0.02, 1.5, 0.22, 2.42, yellow);
-      part(0, 1.76, -0.02, 1.29, 0.09, 2.13, yellow);
+      part(0, 1.526, 0, 1.5, 0.124, 2.37, yellow);
+      part(0, 1.63, -0.02, 1.5, 0.22, 2.42, ink);
+      part(0, 1.76, -0.02, 1.29, 0.09, 2.13, 0x27262b);
       part(0, 0.79, -0.57, 1.31, 0.24, 0.53, ink);
       part(0, 0.68, 0.37, 0.73, 0.19, 0.56, ink);
       for (const s of [-1, 1]) {
@@ -289,7 +303,7 @@ export function streetscape({
       const pink = seed % 7 === 0;
       part(0, 0.33, 0, 2, 0.62, 1.82, 0xa46246);
       part(0, 0.6, 0, 2.1, 0.16, 1.93, 0xeca779);
-      part(0, 2.48, 0, 0.37, 4.4, 0.36, 0x634435);
+      part(0, 2.48, 0, 0.49, 4.4, 0.49, 0xffeee8, trunks);
       part(0, 0.87, 0, 1.92, 0.72, 1.8, 0x438343, leaves);
       part(0, 4.66, 0, 5.7, 4.45, 5.8, pink ? 0xcf5887 : 0x166043, leaves);
       part(
@@ -471,13 +485,14 @@ export function streetscape({
             ? [2, 2, 1, 2]
             : [0, 1, 2, 3, 0, 2, 1, 0, 3, 2, 0];
           let kind = preference[pick % preference.length];
+          if (high && kind === 1 && pick % 5 < 2) kind = 5;
           if (transit && !simple && buses < 2 && pick % 8 === 1) kind = 4;
           else if (road.highway === "service" && kind === 0)
             kind = pick % 3 === 0 ? 1 : 2;
           if (!busy && kind === 0 && seed % 3) kind = 2;
           for (let attempt = 0; attempt < (busy ? 2 : 1); attempt++) {
             if (attempt) kind = kind === 0 ? (seed % 2 ? 2 : 1) : 3;
-            const radius = [4.1, 1.53, 1.42, 1, 5.32][kind];
+            const radius = [4.1, 1.53, 1.42, 1, 5.32, 2.43][kind];
             const gap =
               side *
               (widthM / 2 +
@@ -493,7 +508,7 @@ export function streetscape({
             const yaw =
               angle +
               (side > 0 ? Math.PI : 0) +
-              (kind === 1 ? Math.PI / 2 : kind === 3 ? 0.5 : 0);
+              (kind === 1 || kind === 5 ? Math.PI / 2 : kind === 3 ? 0.5 : 0);
             if (kind === 4) buses++;
             place(pos, yaw, kind, pick);
             break;

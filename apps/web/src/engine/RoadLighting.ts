@@ -1,16 +1,21 @@
+import { sceneTime } from "./SceneTime";
 import * as T from "three";
 import type { MoodState } from "./moodPresets";
 import type { Graphics } from "./Renderer";
 
-import {surface} from "./textures/pbrTextures";
+import { surface } from "./textures/pbrTextures";
 // Project both beams directly onto the curved, banked road. No floating plane,
 // additional shadow maps or shader variants when a lamp switches on.
 export class RoadLighting {
   private uniforms = {
+    wetMirror: { value: null as T.Texture | null },
+    mirrorOn: { value: 0 },
+    phase: { value: 0 },
+    mirrorView: { value: new T.Matrix4() },
     carPose: { value: new T.Vector4() },
     headlights: { value: 0 },
     wetRoad: { value: 0 },
-    coverage:{value:0},
+    coverage: { value: 0 },
     amber: { value: 0 },
     lapCycles: { value: 0 },
   };
@@ -18,32 +23,65 @@ export class RoadLighting {
     private road: T.MeshStandardMaterial,
     length: number,
   ) {
+    this.road.userData.asphalt = true;
     this.uniforms.lapCycles.value = (12 * 32) / length;
     road.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader =
-        "varying vec2 roadPosition;\n" +
+        "varying vec2 roadPosition; varying vec4 mirrorCoord; uniform mat4 mirrorView;\n" +
         shader.vertexShader.replace(
           "#include <begin_vertex>",
-          "#include <begin_vertex>\nroadPosition=position.xz;",
+          "#include <begin_vertex>\nroadPosition=position.xz;mirrorCoord=mirrorView*vec4(position,1.);",
         );
       shader.fragmentShader =
         `varying vec2 roadPosition;
+        varying vec4 mirrorCoord;
+        uniform float mirrorOn,phase;
+        uniform sampler2D wetMirror;
         uniform vec4 carPose;
         uniform float headlights,wetRoad,amber,lapCycles,coverage;
       ` +
-        shader.fragmentShader.replace("#include <roughnessmap_fragment>",`
+        shader.fragmentShader
+          .replace(
+            "#include <roughnessmap_fragment>",
+            `
           float roughnessFactor=roughness;
           float film=0.;
           #ifdef USE_ROUGHNESSMAP
-            vec2 roadRG=texture2D(roughnessMap,vRoughnessMapUv).rg;
-            film=smoothstep(1.-coverage-.04,1.-coverage+.04,roadRG.r);
-            roughnessFactor=mix(roadRG.g*(1.-.22*wetRoad),.08+.10*roadRG.g,film);
-            diffuseColor.rgb*=1.-.22*film;
+            vec2 uvA=roadPosition*.048;
+            vec2 uvB=mat2(.61,.79,-.79,.61)*roadPosition*.015+vec2(.25,.17);
+            vec2 rg=texture2D(roughnessMap,vRoughnessMapUv).rg;
+            float mask=texture2D(roughnessMap,uvA).r*.71+texture2D(roughnessMap,uvB).r*.29;
+            float kerb=abs(fract(vMapUv.x*2.)-.5);
+            film=smoothstep(1.-coverage-.061,1.-coverage+.061,mask+smoothstep(.4,.49,kerb)*.044);
+            roughnessFactor=mix(clamp(rg.g,.78,.92),.055+.10*rg.g,film);
+            float tarSample=texture2D(map,uvB).r;
+            diffuseColor.rgb*=clamp(.77+tarSample*1.22,.76,1.08)*(1.-film*.28);
           #endif
-        `).replace(
-          "#include <opaque_fragment>",
-          `
+        `,
+          )
+          .replace(
+            "#include <opaque_fragment>",
+            `
+        #ifdef USE_ROUGHNESSMAP
+        if(mirrorOn>.5 && film>.01 && mirrorCoord.w>0.){
+          vec2 p=roadPosition*1.3;
+          vec2 cell=floor(p);
+          float seed=fract(sin(dot(cell,vec2(127.1,311.7)))*43758.5453);
+          vec2 offset=fract(p)-.5;
+          float t=fract(phase*1.58+seed);
+          float radius=length(offset);
+          float wave=sin((radius-.43*t)*95.)*exp(-abs(radius-.43*t)*38.)*(1.-t)*wetRoad;
+          vec2 coord=.5+.5*mirrorCoord.xy/mirrorCoord.w;
+          coord+=(texture2D(normalMap,vNormalMapUv).xy-.5)*.038+offset*wave*.035;
+          vec2 border=smoothstep(vec2(0.),vec2(.065),coord)*smoothstep(vec2(0.),vec2(.065),1.-coord);
+          vec3 mirrored=texture2D(wetMirror,coord).rgb;
+          vec2 blur=vec2(.0025,.004)*(1.-.8*wetRoad);
+          mirrored=mirrored*.58+.21*(texture2D(wetMirror,coord+blur).rgb+texture2D(wetMirror,coord-blur).rgb);
+          float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),5.);
+          outgoingLight=mix(outgoingLight,mirrored*(.57+.34*wetRoad),film*border.x*border.y*(.46+.49*grazing));
+        }
+        #endif
         vec2 rel=roadPosition-carPose.xy;
         float forwardDist=dot(rel,vec2(carPose.z,-carPose.w));
         float lateral=dot(rel,carPose.wz);
@@ -60,8 +98,13 @@ export class RoadLighting {
         outgoingLight+=vec3(.32,.285,.205)*headlights*cone*(.45+fleck);
         #include <opaque_fragment>
       `,
-        );
+          );
     };
+  }
+  reflect(map: T.Texture | null, matrix?: T.Matrix4) {
+    this.uniforms.wetMirror.value = map;
+    this.uniforms.mirrorOn.value = map ? 1 : 0;
+    if (matrix) this.uniforms.mirrorView.value.copy(matrix);
   }
   update(
     s: MoodState,
@@ -70,12 +113,15 @@ export class RoadLighting {
     beams: number,
     g: Graphics,
   ) {
-    const high = g === "High";
-    surface(this.road,"asphalt",g);
-    this.road.color.copy(s.road).lerp(new T.Color(0xffffff),.62);
-    this.uniforms.coverage.value=.34*s.stars+.51*s.wet;
+    const high = g === "High" || g === "Ultra";
+    this.uniforms.phase.value = sceneTime.seconds;
+    surface(this.road, "asphalt", g);
+    this.road.color.copy(s.road).multiplyScalar(0.59);
+    this.uniforms.coverage.value =
+      0.375 * s.stars + 0.514 * s.wet + 0.21 * s.dawn;
     this.uniforms.carPose.value.set(pos.x, pos.z, Math.sin(yaw), Math.cos(yaw));
-    this.uniforms.headlights.value = g==="Potato"?beams*.8:high?beams*.25:beams*.18;
+    this.uniforms.headlights.value =
+      g === "Potato" ? beams * 0.8 : high ? beams * 0.25 : beams * 0.18;
     this.uniforms.wetRoad.value = g === "Potato" ? 0 : s.wet;
     this.uniforms.amber.value = s.lamps;
   }

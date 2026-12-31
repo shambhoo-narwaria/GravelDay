@@ -1,8 +1,13 @@
 import * as T from "three";
 import type { MoodState } from "./moodPresets";
-import {Cinema,Rain,Reflections} from "./Atmosphere";
-import {LampPool} from "./StreetLighting";
-import {releaseSurfaces,setTextureLimit} from "./textures/pbrTextures";
+import { sceneTime } from "./SceneTime";
+import { grow } from "./Foliage";
+import { Cinema, Rain, Reflections } from "./RealismPipeline";
+import { WetMirror } from "./WetMirror";
+import type { RoadLighting } from "./RoadLighting";
+import { BodyProbe } from "./car/BodyProbe";
+import { LampPool } from "./StreetLighting";
+import { releaseSurfaces, setTextureLimit } from "./textures/pbrTextures";
 export const palettes = [
   [
     "#63558b",
@@ -65,7 +70,7 @@ export const palettes = [
     "#df5624",
   ],
 ];
-export type Graphics = "Potato" | "Low" | "High";
+export type Graphics = "Potato" | "Low" | "High" | "Ultra";
 export class Renderer {
   gl: T.WebGLRenderer;
   camera = new T.PerspectiveCamera(56, 1, 0.045, 1800);
@@ -75,15 +80,17 @@ export class Renderer {
   private hemisphere = new T.HemisphereLight();
   private fog = new T.FogExp2(0x513362);
   detail = 1;
-  private graphics:Graphics="Potato";
-  private reflections?:Reflections;
-  private cinema?:Cinema;
-  private rain=new Rain();
-  private pool=new LampPool(this.world);
-  private lampPower=0;
-  private lightDirection=new T.Vector3();
-  private shadowRight=new T.Vector3();
-  private shadowUp=new T.Vector3();
+  private graphics: Graphics = "Potato";
+  private reflections?: Reflections;
+  private cinema?: Cinema;
+  private rain = new Rain();
+  private mirror?: WetMirror;
+  private probe?: BodyProbe;
+  private pool = new LampPool(this.world);
+  private lampPower = 0;
+  private lightDirection = new T.Vector3();
+  private shadowRight = new T.Vector3();
+  private shadowUp = new T.Vector3();
   constructor(
     canvas: HTMLCanvasElement,
     public biome: number,
@@ -95,17 +102,24 @@ export class Renderer {
       alpha: false,
       powerPreference: "high-performance",
     }));
-    gl.outputColorSpace=T.SRGBColorSpace;
-    gl.toneMapping=T.ACESFilmicToneMapping;
+    gl.outputColorSpace = T.SRGBColorSpace;
+    gl.toneMapping = T.AgXToneMapping;
     setTextureLimit(gl);
     gl.shadowMap.type = T.PCFSoftShadowMap;
     this.world.fog = this.fog;
     this.world.add(this.hemisphere, this.sun, this.sun.target);
     this.sun.castShadow = true;
-    Object.assign(this.sun.shadow.camera,{left:-28,right:28,top:28,bottom:-28,near:1,far:155});
+    Object.assign(this.sun.shadow.camera, {
+      left: -26,
+      right: 26,
+      top: 26,
+      bottom: -26,
+      near: 1,
+      far: 155,
+    });
     this.sun.shadow.camera.updateProjectionMatrix();
-    this.sun.shadow.normalBias=.03;
-    this.sun.shadow.bias=-.0005;
+    this.sun.shadow.normalBias = 0.025;
+    this.sun.shadow.bias = -0.0004;
     this.sky = new T.Mesh(
       new T.SphereGeometry(1350, 40, 24),
       new T.ShaderMaterial({
@@ -115,6 +129,7 @@ export class Renderer {
           topColor: { value: new T.Color() },
           lowColor: { value: new T.Color() },
           stars: { value: 0 },
+          clock: { value: 0 },
           dawn: { value: 0 },
           sunDir: { value: new T.Vector3(0.48, 0.23, -1).normalize() },
         },
@@ -122,11 +137,26 @@ export class Renderer {
           "varying vec3 v; void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
         fragmentShader: `varying vec3 v;
  uniform vec3 topColor,lowColor,sunDir;
- uniform float stars,dawn;
+ uniform float stars,dawn,clock;
  float hash21(vec2 p){
    vec3 p3=fract(vec3(p.xyx)*.1031);
    p3+=dot(p3,p3.yzx+33.33);
    return fract((p3.x+p3.y)*p3.z);
+ }
+ float vapor(vec2 uv){
+   vec2 f=fract(uv),i=floor(uv);
+   f=f*f*(3.-2.*f);
+   return mix(mix(hash21(i),hash21(i+vec2(1.,0.)),f.x),
+      mix(hash21(i+vec2(0.,1.)),hash21(i+1.),f.x),f.y);
+ }
+ float fbm(vec2 uv){
+   float value=0.,amp=.53;
+   for(int i=0;i<5;i++){
+     value+=amp*vapor(uv);
+     uv=mat2(1.74,1.16,-1.16,1.74)*uv+vec2(11.,29.);
+     amp*=.49;
+   }
+   return value;
  }
  void main(){
    vec3 d=normalize(v);
@@ -137,9 +167,20 @@ export class Renderer {
    vec2 sky=vec2(atan(d.x,d.z),asin(clamp(d.y,-1.,1.)))*116.;
    float noise=hash21(floor(sky));
    float spark=1.-smoothstep(.025,.17,length(fract(sky)-.5));
-   col+=stars*vec3(1.,.91,.95)*spark*step(.968,noise)*smoothstep(.12,.32,d.y);
+   col+=stars*vec3(1.,.91,.95)*spark*step(.975,noise)*(.89+.11*sin(clock*1.3+noise*784.))*smoothstep(.12,.32,d.y);
    col+=stars*vec3(.32,.079,.012)*exp(-abs(d.y-.045)*19.)*(.78+.22*sin(13.*d.x));
-   gl_FragColor=vec4(min(col,vec3(.98)),1.);
+   if(d.y>0.){
+      float storm=max(0.,1.-stars-dawn);
+      vec2 uv=d.xz/(.105+d.y)+vec2(clock*.006,clock*.002);
+      float clouds=fbm(uv*1.69);
+      float veil=fbm(uv*.82+clouds*.6-vec2(clock*.002,0.));
+      float shape=smoothstep(.39-.17*storm,.78-.13*storm,clouds*.66+.34*veil);
+      vec3 tint=stars*mix(vec3(.25,.107,.062),vec3(.037,.044,.077),smoothstep(0.,.64,d.y));
+      tint+=storm*mix(vec3(.42,.44,.6),vec3(.036,.054,.084),smoothstep(.32,.76,veil));
+      tint+=dawn*mix(vec3(1.4,.83,.53),vec3(.93,1.04,1.17),smoothstep(.0,.4,d.y));
+      col=mix(col,tint,shape*(.76-.35*dawn+.23*storm)*smoothstep(0.,.12,d.y));
+   }
+   gl_FragColor=vec4(col,1.);
    #include <tonemapping_fragment>
    #include <colorspace_fragment>
  }`,
@@ -148,20 +189,35 @@ export class Renderer {
     this.sky.add(this.rain);
     this.world.add(this.sky);
   }
-  applyMood(s: MoodState,reduced=false) {
-    this.gl.toneMappingExposure=1+.05*s.stars-.05*s.dawn;
-    this.world.environmentIntensity=.85*s.stars+.95*s.wet+1.1*s.dawn;
-    this.world.environment=this.graphics==="Potato"?null:this.reflections?.apply(s)??null;
-    this.lampPower=s.lamps;
-    this.lightDirection.set(32,52-22*s.dawn,-24).normalize();
-    if(this.cinema)this.cinema.bloom.strength=.40*s.stars+.37*s.wet+.30*s.dawn;
-    this.rain.change(s,this.graphics==="High",reduced);
-    this.rain.visible=this.graphics!=="Potato"&&s.wet>.002;
+  applyMood(
+    s: MoodState,
+    reduced = false,
+    speed = 0,
+    time = performance.now() * 0.001,
+  ) {
+    sceneTime.seconds = time;
+    grow(this.graphics, time, s.lamps);
+    this.gl.toneMappingExposure = 1.05 * s.stars + 0.98 * s.wet + 0.92 * s.dawn;
+    this.world.environmentIntensity =
+      0.24 * s.stars + 0.57 * s.wet + 0.74 * s.dawn;
+    this.world.environment =
+      this.graphics === "Potato" ? null : (this.reflections?.apply(s) ?? null);
+    this.lampPower = s.lamps;
+    this.lightDirection.set(32, 52 - 22 * s.dawn, -24).normalize();
+    this.cinema?.update(s, speed, time);
+    this.rain.change(
+      s,
+      this.graphics === "High" || this.graphics === "Ultra",
+      reduced,
+      time,
+    );
+    this.rain.visible = this.graphics !== "Potato" && s.wet > 0.002;
     const u = this.sky.material.uniforms;
     u.topColor.value.copy(s.zenith);
     u.lowColor.value.copy(s.horizon);
     u.dawn.value = s.dawn;
     u.stars.value = s.stars;
+    u.clock.value = reduced ? 0 : time;
     this.fog.color.copy(s.haze);
     this.fog.density = s.density;
     this.sun.color.copy(s.sun);
@@ -174,49 +230,76 @@ export class Renderer {
     const el = this.gl.domElement,
       w = el.clientWidth,
       h = el.clientHeight;
+    const high = graphics === "Ultra" || graphics === "High";
     this.gl.setPixelRatio(
-      graphics === "Potato"
-        ? 0.7
-        : Math.min(
-            devicePixelRatio,
-            graphics === "Low" ? 1 : this.mobile ? 1.5 : 1.65,
-          ),
+      Math.min(devicePixelRatio, graphics === "Ultra" ? 2 : high ? 1.5 : 1),
     );
     this.gl.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.detail = graphics === "High" ? 1 : graphics === "Low" ? 0.8 : 0.52;
-    this.graphics=graphics;
-    this.gl.shadowMap.enabled=graphics!=="Potato";
-    const size=graphics==="High"?2048:1024;
-    if(this.sun.shadow.mapSize.x!==size||graphics==="Potato"){
+    this.detail = high ? 1 : graphics === "Low" ? 0.8 : 0.52;
+    this.graphics = graphics;
+    this.gl.shadowMap.enabled = graphics !== "Potato";
+    const size = high ? 2048 : 1024;
+    if (this.sun.shadow.mapSize.x !== size || graphics === "Potato") {
       this.sun.shadow.map?.dispose();
-      this.sun.shadow.map=null;
-      this.sun.shadow.mapSize.set(size,size);
+      this.sun.shadow.map = null;
+      this.sun.shadow.mapSize.set(size, size);
     }
-    const hdr=this.gl.extensions.has("EXT_color_buffer_float")||this.gl.extensions.has("EXT_color_buffer_half_float");
-    if(graphics!=="Potato"&&hdr)this.reflections??=new Reflections(this.gl);
-    if(graphics==="High"&&hdr){
-      this.cinema??=new Cinema(this.gl,this.world,this.camera);
+    const hdr =
+      this.gl.extensions.has("EXT_color_buffer_float") ||
+      this.gl.extensions.has("EXT_color_buffer_half_float");
+    if (graphics !== "Potato" && hdr)
+      this.reflections ??= new Reflections(this.gl);
+    if (graphics !== "Potato") this.reflections?.photos(high);
+    if (high && hdr) {
+      if (this.cinema && this.cinema.ultra !== (graphics === "Ultra")) {
+        this.cinema.dispose();
+        this.cinema = undefined;
+      }
+      this.cinema ??= new Cinema(
+        this.gl,
+        this.world,
+        this.camera,
+        graphics === "Ultra",
+      );
       this.cinema.resize(this.gl);
-    }else if(this.cinema){this.cinema.dispose();this.cinema=undefined;}
+    } else if (this.cinema) {
+      this.cinema.dispose();
+      this.cinema = undefined;
+    }
+    if (this.probe && (!high || this.probe.ultra !== (graphics === "Ultra"))) {
+      this.probe.dispose();
+      this.probe = undefined;
+    }
+    if (high && hdr)
+      this.probe ??= new BodyProbe(this.gl, graphics === "Ultra");
+    if (high && hdr) {
+      this.mirror ??= new WetMirror();
+      this.mirror.resize(this.gl, graphics === "Ultra");
+    } else if (this.mirror) {
+      this.mirror.dispose();
+      this.mirror = undefined;
+    }
     this.pool.quality(graphics);
     this.world.traverse((o) => {
       if (o.name === "ink") o.visible = graphics !== "Potato";
     });
   }
-  draw(center: T.Vector3) {
+  draw(center: T.Vector3, road?: RoadLighting, flat = false) {
     // Snap in light space so movement along either shadow axis is a full texel.
-    const right=this.shadowRight.crossVectors(this.sun.up,this.lightDirection).normalize();
-    const up=this.shadowUp.crossVectors(this.lightDirection,right);
-    const step=56/this.sun.shadow.mapSize.x;
-    const target=this.sun.target.position.copy(center);
-    for(const axis of [right,up]){
-      const value=center.dot(axis);
-      target.addScaledVector(axis,Math.round(value/step)*step-value);
+    const right = this.shadowRight
+      .crossVectors(this.sun.up, this.lightDirection)
+      .normalize();
+    const up = this.shadowUp.crossVectors(this.lightDirection, right);
+    const step = 52 / this.sun.shadow.mapSize.x;
+    const target = this.sun.target.position.copy(center);
+    for (const axis of [right, up]) {
+      const value = center.dot(axis);
+      target.addScaledVector(axis, Math.round(value / step) * step - value);
     }
-    this.sun.position.copy(target).addScaledVector(this.lightDirection,72);
-    this.pool.update(center,this.camera,this.lampPower);
+    this.sun.position.copy(target).addScaledVector(this.lightDirection, 72);
+    this.pool.update(center, this.camera, this.lampPower);
     for (const m of this.world.children) {
       if (
         m instanceof T.InstancedMesh &&
@@ -230,12 +313,38 @@ export class Renderer {
       }
     }
     this.sky.position.copy(this.camera.position);
-    if(this.cinema)this.cinema.draw();else this.gl.render(this.world, this.camera);
+    const car = this.world.children.find((o) => o.name === "Player");
+    if (car && this.probe)
+      this.probe.capture(
+        this.world,
+        this.sky,
+        car,
+        this.lampPower + (this.world.environment?.id ?? 0),
+      );
+    if (this.mirror && car && road) {
+      if (this.lampPower > 0.015)
+        this.mirror.draw(
+          this.gl,
+          this.world,
+          this.camera,
+          this.sky,
+          road,
+          center,
+          car.quaternion,
+          flat,
+        );
+      else road.reflect(null);
+    }
+    if (this.cinema) this.cinema.draw();
+    else this.gl.render(this.world, this.camera);
   }
   dispose() {
+    this.mirror?.dispose();
+    this.probe?.dispose();
     this.cinema?.dispose();
     this.reflections?.dispose();
-    this.rain.geometry.dispose();this.rain.material.dispose();
+    this.rain.geometry.dispose();
+    this.rain.material.dispose();
     dispose(this.world);
     releaseSurfaces();
     this.world.clear();
@@ -249,6 +358,7 @@ export function dispose(group: T.Object3D) {
     maps = new Set<T.Texture>();
   group.traverse((o) => {
     o.userData.releaseModel?.();
+    o.userData.releaseLights?.();
     if (!(o instanceof T.Mesh)) return;
     if (o instanceof T.InstancedMesh) o.dispose();
     geometries.add(o.geometry);
@@ -258,7 +368,7 @@ export function dispose(group: T.Object3D) {
       if (materials.has(material)) continue;
       materials.add(material);
       for (const map of Object.values(material))
-        if (map instanceof T.Texture&&!map.userData.sharedPBR) maps.add(map);
+        if (map instanceof T.Texture && !map.userData.sharedPBR) maps.add(map);
     }
   });
   geometries.forEach((g) => g.dispose());

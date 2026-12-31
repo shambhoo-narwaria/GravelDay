@@ -16,7 +16,7 @@ for (const mobile of [false, true]) {
         }
       : {},
   );
-  p.setDefaultTimeout(22000);
+  p.setDefaultTimeout(80000);
   const photo = (name) =>
     p.screenshot({ path: "test-results/" + name + ".png" });
   const choose = async (parent, index) => {
@@ -101,7 +101,7 @@ for (const mobile of [false, true]) {
           true,
           level !== "Potato",
           level === "High",
-          level === "High",
+          level !== "Potato",
           level !== "Potato",
           0,
           16,

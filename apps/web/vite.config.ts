@@ -1,15 +1,32 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 const bengaluruModelsDirectory = "public/models/bengaluru";
 const bengaluruModels = existsSync(bengaluruModelsDirectory)
-  ? readdirSync(bengaluruModelsDirectory).filter((file) => file.endsWith(".glb"))
+  ? readdirSync(bengaluruModelsDirectory).filter((file) =>
+      file.endsWith(".glb"),
+    )
   : [];
+const pbrManifest = "public/textures/pbr/manifest.json";
+function installedAssets() {
+  try {
+    const { files } = JSON.parse(readFileSync(pbrManifest, "utf8"));
+    return Object.keys(files).filter((path) => existsSync("public/" + path));
+  } catch {
+    return [];
+  }
+}
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   define: {
-    __PLAYER_CAR__:JSON.stringify(existsSync("public/models/cars/player-car.glb")),
+    __PBR_FILES__: JSON.stringify(installedAssets()),
+    __CAR_FILES__: JSON.stringify(
+      existsSync("public/models/cars") ? readdirSync("public/models/cars") : [],
+    ),
+    __PLAYER_CAR__: JSON.stringify(
+      existsSync("public/models/cars/player-car.glb"),
+    ),
     __BENGALURU_MODELS__: JSON.stringify(bengaluruModels),
   },
   server: {

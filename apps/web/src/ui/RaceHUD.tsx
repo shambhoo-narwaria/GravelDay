@@ -84,6 +84,10 @@ export function RaceHUD() {
           <button className="red" onClick={() => g.action("Escape")}>
             {tr("Resume")}
           </button>
+          <button onClick={() => g.action("KeyP")}>
+            <Camera />
+            Photo mode
+          </button>
           <button onClick={() => g.action("KeyR")}>
             <RotateCcw />
             {tr("Retry")}

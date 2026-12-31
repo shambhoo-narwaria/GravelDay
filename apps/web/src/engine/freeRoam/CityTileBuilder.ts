@@ -1,8 +1,19 @@
+import { ParkedCars } from "../car/ParkedCars";
+import { sceneTime } from "../SceneTime";
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { texture, type Graphics } from "../Renderer";
 import type { Hub } from "./heroLandmarks";
 import { storefronts, streetscape, type Front, type Items } from "./StreetLife";
+import { Facade as BuildingWalls } from "../Facade";
+import {
+  branches,
+  crownGeometry,
+  crownMaterial,
+  trunkGeometry,
+} from "../Foliage";
+import { RoadDetail } from "../RoadDetail";
+import { StreetFurniture } from "./StreetFurniture";
 import { RoadLighting } from "../RoadLighting";
 import type { MoodState } from "../moodPresets";
 import {
@@ -25,107 +36,8 @@ const paint: Record<Facade, number> = {
   residential: 0xe5cab8,
 };
 const colors = [0xefe0c4, 0xc5d7cf, 0xc0a5be, 0xa2bcc6, 0xe8c795];
-const glowColors = [0xff52a5, 0x50e5fe, 0xffb344];
+const glowColors = [0xf49684, 0x94d8ee, 0xffc57c];
 const scratch = new T.Color();
-function asphalt() {
-  const map = texture(512, 512, (c) => {
-    c.fillStyle = "#595961";
-    c.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 21000; i++) {
-      c.fillStyle = i % 2 ? "#11121d28" : "#ccccdb1f";
-      c.fillRect((i * 7215.3) % 512, (i * i * 43.6) % 512, 2.3, 1.6);
-    }
-    for (const x of [14, 92, 157, 225, 282, 325, 424, 476]) {
-      const shadow = c.createLinearGradient(x - 18, 0, x + 18, 0);
-      shadow.addColorStop(0, "#191a2400");
-      shadow.addColorStop(0.5, "#191a2429");
-      shadow.addColorStop(1, "#191a2400");
-      c.fillStyle = shadow;
-      c.fillRect(x - 18, 0, 36, 512);
-    }
-    for (const x of [260, 498]) {
-      c.fillStyle = "#303039";
-      c.fillRect(x, 240, 10, 26);
-      c.fillStyle = "#757479";
-      for (let k = 0; k < 6; k++) c.fillRect(x + 1, 241 + k * 4, 8, 1.5);
-    }
-    // Black and yellow curb paint and a narrow drainage strip.
-    for (let n = 0; n < 8; n++) {
-      c.fillStyle = n % 2 ? "#282937" : "#ffc247";
-      for (const x of [0, 248, 256, 504]) c.fillRect(x, n * 64, 8, 64);
-    }
-    for (const x of [0, 255]) {
-      c.fillStyle = "#8a8991";
-      c.fillRect(x, 0, 3, 512);
-      c.fillStyle = "#ada9a0";
-      c.fillRect(x + 245, 0, 3, 512);
-    }
-    c.fillStyle = "#f5ece2";
-    c.fillRect(9, 0, 3, 512);
-    c.fillRect(241, 0, 3, 512);
-    c.fillRect(63, 0, 2, 200);
-    c.fillRect(190, 0, 2, 200);
-    c.fillStyle = "#f9b331";
-    c.fillRect(126, 0, 3, 512);
-  });
-  map.wrapT = T.RepeatWrapping;
-  return map;
-}
-function windows(light: boolean) {
-  const map = texture(512, 512, (c) => {
-    c.fillStyle = light ? "black" : "#fffaf1";
-    c.fillRect(0, 0, 512, 512);
-    for (let row = 0; row < 8; row++) {
-      const y = row * 64;
-      if (!light) {
-        c.fillStyle = "#aaa29f";
-        c.fillRect(0, y + 57, 512, 3);
-        c.fillStyle = "#ded6ce";
-        c.fillRect(0, y + 60, 512, 4);
-        c.fillStyle = "#d3cec9";
-        c.fillRect(0, y, 512, 4);
-      }
-      for (let col = 0; col < 8; col++) {
-        const n = (col * 23 + row * 31 + row * col * 3) % 13,
-          x = col * 64;
-        const pane = c.createLinearGradient(0, y + 11, 0, y + 49);
-        if (light) {
-          const warm = ["#ffbc70", "#98d7ec", "#ffd9a0"][n % 3];
-          pane.addColorStop(0, n < 8 ? "#060816" : warm);
-          pane.addColorStop(1, n < 8 ? "#01020a" : "#915338");
-        } else {
-          pane.addColorStop(0, "#608296");
-          pane.addColorStop(0.55, "#2e425e");
-          pane.addColorStop(1, "#20324b");
-          c.fillStyle = "#877e80";
-          c.fillRect(x + 9, y + 11, 46, 39);
-          c.fillStyle = "#d0cac2";
-          c.fillRect(x + 4, y + 48, 56, 6);
-          c.fillStyle = "#fafafa";
-          c.fillRect(x + 4, y + 47, 56, 2);
-        }
-        c.fillStyle = pane;
-        c.fillRect(x + 11, y + 14, 42, 32);
-        c.fillStyle = light ? "#000000" : "#243546";
-        c.fillRect(x + 30, y + 14, 3, 32);
-        c.fillRect(x + 11, y + 21, 42, 1.7);
-        if (n % 3 === 0) {
-          c.fillStyle = light ? "#00000088" : "#d5caba77";
-          c.fillRect(x + 11, y + 14, 9, 32);
-          c.fillRect(x + 46, y + 14, 7, 32);
-        }
-        if (n % 4 === 1) {
-          c.fillStyle = light ? "#000" : "#555860";
-          for (let j = 0; j < 7; j++)
-            c.fillRect(x + 9 + j * 7, y + 36, 1.5, 12);
-          c.fillRect(x + 7, y + 35, 49, 2);
-        }
-      }
-    }
-  });
-  map.wrapS = map.wrapT = T.RepeatWrapping;
-  return map;
-}
 // Append indexed quads directly into a single tile buffer so short residential
 // ways and the numerous small facades never create separate Three objects.
 class Batch {
@@ -189,6 +101,10 @@ function instances(
     m.setMatrixAt(i, o.matrix);
     m.setColorAt(i, scratch.setHex(col));
   });
+  if (material === branches || material.alphaTest > 0) {
+    m.castShadow = true;
+    m.receiveShadow = true;
+  }
   root.add(m);
 }
 function cleanRing(p: Line) {
@@ -204,20 +120,19 @@ export function readableOnBothSides(material: T.MeshBasicMaterial) {
 }
 export class CityTileBuilder {
   private road = new T.MeshStandardMaterial({
-    map: asphalt(),
+    envMapIntensity: 0.95,
     side: T.DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  private lighting = new RoadLighting(this.road, 1200);
-  private facade = new T.MeshLambertMaterial({
-    map: windows(false),
-    emissive: 0xffead1,
-    emissiveMap: windows(true),
-    vertexColors: true,
-    side: T.DoubleSide,
-  });
+  readonly detail = new RoadDetail();
+  private furniture = new StreetFurniture();
+  readonly lighting = new RoadLighting(this.road, 1200);
+  private walls = new BuildingWalls(true);
+  private facade = this.walls.material;
+  private canopy = crownMaterial();
+  private beacons = new T.MeshBasicMaterial();
   private storefront = new T.MeshBasicMaterial({
     map: storefronts(),
     side: T.DoubleSide,
@@ -292,11 +207,16 @@ export class CityTileBuilder {
     };
     const wheels: Items = [],
       shadows: Items = [];
+    const markers: T.BufferGeometry[] = [];
+    const concrete: Items = [],
+      tanks: Items = [],
+      beacons: Items = [],
+      trunks: Items = [];
     const boxes: Items = [],
       lights: Items = [],
       leaves: Items = [],
       polygons: Line[] = [];
-    const high = g === "High",
+    const high = g === "High" || g === "Ultra",
       simple = g === "Potato";
     const clearOfHub = (x: number, z: number) =>
       this.hubs.every(
@@ -308,8 +228,7 @@ export class CityTileBuilder {
       const { p, widthM: w } = r,
         major = w >= 11,
         h = 0.02 + (w - 4.5) * 0.003;
-      let meters = 0,
-        nextLamp = 12 + (i % 4) * 10;
+      let meters = 0;
       for (let j = 0; j < p.length; j += 2) {
         const k = Math.max(0, j - 2),
           l = Math.min(p.length - 2, j + 2);
@@ -334,8 +253,8 @@ export class CityTileBuilder {
             x + nx * edge * s,
             0.015,
             z + nz * edge * s,
-            0,
-            meters,
+            s < 0 ? 0 : w / 4,
+            meters / 4,
             0x96928f,
           );
         }
@@ -344,20 +263,10 @@ export class CityTileBuilder {
           shoulder.indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
           road.indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
         }
-        if (!simple && w >= 8 && j) {
-          while (meters >= nextLamp) {
-            const off = (i % 2 ? -1 : 1) * (w / 2 + 0.86),
-              t =
-                (meters - nextLamp) / (Math.hypot(x - p[k], z - p[k + 1]) || 1);
-            const lx = x + t * (p[k] - x) + nx * off,
-              lz = z + t * (p[k + 1] - z) + nz * off;
-            boxes.push([lx, 3.5, lz, 0.17, 7, 0.17, 0, 0x444052]);
-            lights.push([lx, 7, lz, 0.61, 0.36, 0.61, 0, 0xffbd5b]);
-            nextLamp += high ? 38 : 76;
-          }
-        }
       }
     }
+    this.detail.city(root, data.roads, g, leaves);
+    if (!simple) this.furniture.build(root, data, this.hubs, g, boxes, lights);
     for (const [i, b] of data.buildings.entries()) {
       let p = cleanRing(b.p);
       const { minX: x, maxX: u, minZ: z, maxZ: v } = extent(p);
@@ -386,17 +295,69 @@ export class CityTileBuilder {
           b.facade === "residential"
             ? colors[i % colors.length]
             : paint[b.facade];
-      const mesh = simple ? flat : facades;
+      const mesh = facades;
+      const base = scratch.setHex(color).multiplyScalar(0.43).getHex();
+      const edgeColor = scratch.setHex(color).multiplyScalar(0.76).getHex();
+      const v0 = (i % 8) / 8;
       // Extrude each footprint with metre-scaled facade UVs, then share a roof batch.
       for (let j = 0, k = p.length - 2; j < p.length; k = j, j += 2) {
         const width =
           Math.round(Math.hypot(p[k] - p[j], p[k + 1] - p[j + 1]) / 2.5) / 8;
         const rows = Math.max(1, Math.round(h / 3.2)) / 8;
-        mesh.vertex(p[k], 0, p[k + 1], 0, 0, color);
-        mesh.vertex(p[j], 0, p[j + 1], width, 0, color);
-        mesh.vertex(p[j], h, p[j + 1], width, rows, color);
-        mesh.vertex(p[k], h, p[k + 1], 0, rows, color);
-        mesh.face();
+        const a = p[k],
+          b = p[k + 1],
+          c = p[j],
+          d = p[j + 1];
+        const course = (lo: number, hi: number, low: number, top: number) => {
+          const v1 = v0 + (lo * rows) / h,
+            v2 = v0 + (hi * rows) / h;
+          mesh.vertex(a, lo, b, 0, v1, low);
+          mesh.vertex(c, lo, d, width, v1, low);
+          mesh.vertex(c, hi, d, width, v2, top);
+          mesh.vertex(a, hi, b, 0, v2, top);
+          mesh.face();
+        };
+        const sill = high ? Math.min(2.4, h) : 0;
+        if (sill) course(0, sill, base, color);
+        if (h > sill) course(sill, h, high ? color : base, edgeColor);
+        if (high && width > 0.35) {
+          const angle = Math.atan2(b - d, c - a),
+            w = Math.hypot(a - c, b - d);
+          boxes.push([
+            (a + c) / 2,
+            h + 0.19,
+            (b + d) / 2,
+            w,
+            0.43,
+            0.21,
+            angle,
+            edgeColor,
+          ]);
+          if (i % 4 === 1 && h > 7 && j === 2) {
+            boxes.push(
+              [
+                (a + c) / 2,
+                4.6,
+                (b + d) / 2,
+                1.06,
+                0.65,
+                1.02,
+                angle,
+                0xbdbdb6,
+              ],
+              [
+                (a + c) / 2,
+                4.61,
+                (b + d) / 2,
+                0.76,
+                0.36,
+                1.05,
+                angle,
+                0x696a66,
+              ],
+            );
+          }
+        }
       }
       flat.polygon(p, h, 0x777582);
       if (
@@ -409,7 +370,12 @@ export class CityTileBuilder {
           cz = (z + v) / 2;
         boxes.push([cx, h + 0.7, cz, 3.3, 1.4, 2.6, 0, 0x9d9997]);
         if (i % 3 === 0)
-          boxes.push([cx, h + 2.25, cz, 1.42, 1.72, 1.42, 0.5, 0x252a35]);
+          tanks.push(
+            [cx, h + 2.25, cz, 1.7, 1.72, 1.7, 0.5, 0x22282f],
+            [cx, h + 3.14, cz, 1.38, 0.14, 1.38, 0, 0x35353d],
+          );
+        if (h > 45)
+          beacons.push([cx, h + 3.38, cz, 0.39, 0.36, 0.39, 0, 0xff210d]);
       }
       // Street-level awnings over larger shop windows, in the same instance batch.
       if (
@@ -459,7 +425,7 @@ export class CityTileBuilder {
             )
           )
             continue;
-          boxes.push([x, 2, z, 0.5, 4, 0.5, 0, 0x534034]);
+          trunks.push([x, 2, z, 0.56, 4, 0.56, j, 0xffffff]);
           leaves.push([x, 4.8, z, 6, 5, 6, j, j % 5 ? 0x368754 : 0xf487ab]);
         }
       }
@@ -487,7 +453,7 @@ export class CityTileBuilder {
               polygons.some((p) => pointIn(p, x, z))
             )
               continue;
-            boxes.push([x, 2.25, z, 0.39, 4.5, 0.39, 0, 0x533836]);
+            trunks.push([x, 2.25, z, 0.49, 4.5, 0.49, j, 0xffebe1]);
             leaves.push(
               [x, 5, z, 5.4, 4.6, 5.1, j, i % 6 ? 0x2b714b : 0xda6596],
               [
@@ -514,7 +480,7 @@ export class CityTileBuilder {
             dz = z - p[j - 1],
             d = Math.hypot(dx, dz),
             yaw = Math.atan2(dx, dz);
-          boxes.push([
+          concrete.push([
             x - dx / 2,
             9,
             z - dz / 2,
@@ -538,8 +504,14 @@ export class CityTileBuilder {
             !data.roads.some(
               (r) => nearest(r.p, { x, z }).distance < r.widthM * 0.5 + 1,
             )
-          )
-            boxes.push([x, 4.45, z, 1.25, 9, 1.25, yaw, 0xcdc1b7]);
+          ) {
+            if (high) this.furniture.markPier(markers, x, z, yaw);
+            concrete.push(
+              [x, 4.45, z, 1.25, 9, 1.25, yaw, 0xcdc1b7],
+              [x, 7.96, z, 5.72, 0.82, 1.91, yaw, 0xf1e8de],
+              [x, 7.34, z, 3.54, 0.44, 1.59, yaw, 0xc6c0be],
+            );
+          }
         }
       }
 
@@ -593,6 +565,7 @@ export class CityTileBuilder {
       // A party street gets its own catenary and lanterns. End posts stay
       // outside the curb and the lowest bulb sits above the chase camera.
       for (const hub of this.hubs) {
+        if (!/church|brigade|koramangala|indiranagar/.test(hub.id)) continue;
         const q = roadAt(data.roads, hub);
         if (
           !q ||
@@ -679,7 +652,10 @@ export class CityTileBuilder {
       root.add(new T.Mesh(mergeGeometries(planes), mat));
       planes.forEach((p) => p.dispose());
     }
+    const parked = new ParkedCars();
     streetscape({
+      parked,
+      trunks,
       data,
       hubs: this.hubs,
       quality: g,
@@ -692,6 +668,7 @@ export class CityTileBuilder {
       shadows,
       front,
     });
+    parked.build(root);
     if (shadows.length)
       instances(
         root,
@@ -707,7 +684,10 @@ export class CityTileBuilder {
         this.solid,
         wheels,
       );
-    shoulder.add(root, this.flat);
+    shoulder.add(root, this.detail.pavement);
+    this.furniture.addMarkers(root, markers);
+    if (concrete.length)
+      instances(root, new T.BoxGeometry(), this.furniture.concrete, concrete);
     road.add(root, this.road);
     flat.add(root, this.flat);
     water.add(root, this.water);
@@ -727,7 +707,17 @@ export class CityTileBuilder {
       instances(root, new T.PlaneGeometry(), this.halos, halos);
     }
     if (leaves.length)
-      instances(root, new T.DodecahedronGeometry(0.5), this.solid, leaves);
+      instances(root, crownGeometry(0.5, high), this.canopy, leaves);
+    if (trunks.length) instances(root, trunkGeometry(), branches, trunks);
+    if (tanks.length)
+      instances(
+        root,
+        new T.CylinderGeometry(0.5, 0.5, 1, 12),
+        this.solid,
+        tanks,
+      );
+    if (beacons.length)
+      instances(root, new T.SphereGeometry(0.5, 6, 4), this.beacons, beacons);
     this.world.add(root);
     return { root, polygons };
   }
@@ -739,18 +729,25 @@ export class CityTileBuilder {
     g: Graphics,
   ) {
     this.lighting.update(s, pos, yaw, beams, g);
-    this.facade.emissiveIntensity = s.glass * 1.16;
-    this.storefront.color.setScalar(0.89 + s.lamps * 0.4);
-    this.glow.color.setScalar(0.32 + s.lamps * 2.1);
+    this.detail.apply(s, g);
+    this.furniture.apply(s, g);
+    this.walls.quality(g);
+    this.walls.apply(s);
+    this.beacons.color.setScalar(
+      0.4 + s.lamps * (Math.sin(sceneTime.seconds * 3) > 0.8 ? 6 : 0.6),
+    );
+    this.storefront.color.setScalar(0.84 + s.lamps * 0.18);
+    this.glow.color.setScalar(0.28 + s.lamps * 1.68);
     this.halos.opacity = 0.66 * s.lamps;
     for (const m of this.boards) m.color.setScalar(0.82 + s.neon * 0.86);
     this.water.emissiveIntensity = 0.1 + s.lamps * 0.83;
   }
   unload(root: T.Group) {
     for (const child of root.children) {
+      if (child instanceof T.LineSegments) child.geometry.dispose();
       if (!(child instanceof T.Mesh)) continue;
       if (child instanceof T.InstancedMesh) child.dispose();
-      child.geometry.dispose();
+      if (!child.userData.parked) child.geometry.dispose();
       if (this.boards.delete(child.material)) {
         child.material.map.dispose();
         child.material.dispose();
@@ -764,9 +761,10 @@ export class CityTileBuilder {
     this.contact.dispose();
     this.storefront.map?.dispose();
     this.storefront.dispose();
-    this.facade.map?.dispose();
-    this.facade.emissiveMap?.dispose();
-    this.road.map?.dispose();
+    this.canopy.dispose();
+    this.beacons.dispose();
+    this.detail.dispose();
+    this.furniture.dispose();
     this.halos.map?.dispose();
     this.halos.dispose();
     for (const m of [

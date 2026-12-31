@@ -114,26 +114,13 @@ export class FreeRoam {
       d = b.maxZ - b.minZ,
       x = (b.minX + b.maxX) / 2,
       z = (b.minZ + b.maxZ) / 2;
-    const paving = texture(256, 256, (c) => {
-      c.fillStyle = "#7e7b77";
-      c.fillRect(0, 0, 256, 256);
-      for (let n = 0; n < 5500; n++) {
-        c.fillStyle = n % 2 ? "#1512201f" : "#faf1dd20";
-        c.fillRect((n * 27.61) % 256, (n * n * 8.13) % 256, 2, 2);
-      }
-      for (let i = 0; i < 8; i++) {
-        c.fillStyle = "#34323d4d";
-        c.fillRect(0, 32 * i, 256, 1.5);
-        for (let j = 0; j < 5; j++)
-          c.fillRect(j * 64 - (i % 2) * 32, 32 * i, 1.3, 32);
-      }
-    });
-    paving.wrapS = paving.wrapT = T.RepeatWrapping;
-    paving.repeat.set((w + 2000) / 6, (d + 2000) / 6);
     const ground = new T.Mesh(
       new T.PlaneGeometry(w + 2000, d + 2000),
-      new T.MeshLambertMaterial({ map: paving }),
+      this.city.detail.pavement,
     );
+    const uv = ground.geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++)
+      uv.setXY(i, (uv.getX(i) * (w + 2000)) / 4, (uv.getY(i) * (d + 2000)) / 4);
     ground.position.set(x, -0.015, z);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
@@ -264,6 +251,10 @@ export class FreeRoam {
     this.game.input.clear();
     this.game.update();
   }
+  showRoute(visible: boolean) {
+    this.ribbon.visible = visible;
+    this.beacon.visible = visible && !!this.gps;
+  }
   action(key: string) {
     const g = this.game;
     if (key === "Escape") {
@@ -274,7 +265,7 @@ export class FreeRoam {
       g.paused = false;
     } else if (!this.mapOpen && !g.paused && !this.loading) {
       if (key === "KeyC") {
-        g.cam = (g.cam + 1) % 5;
+        g.cycleCamera();
         g.rig.last = -1;
         g.update();
         return;
@@ -428,7 +419,7 @@ export class FreeRoam {
           this.streamer.loaded,
           this.heroes.blocks,
         );
-        if (q !== "Potato") g.effects.update(c,.072);
+        if (q !== "Potato") g.effects.update(c, 0.072);
       }
       if (now > this.sampleTime) this.locationUpdate(now);
       this.guide(now);
@@ -437,20 +428,20 @@ export class FreeRoam {
     if (!this.loading) {
       this.wall.opacity = 0.51 + Math.sin(now * 0.004) * 0.2;
       this.beacon.material.opacity = 0.58 + Math.sin(now * 0.004) * 0.15;
-      g.model.sync(c, g.cam,g.settings.reducedMotion);
+      g.model.sync(c, g.cam, g.settings.reducedMotion);
       g.model.root.position.y = 0.078;
       g.model.applyLights(g.headlights, s.lamps, q);
       g.rig.draw(c, g.sim, g.cam, now * 0.001, g.settings.reducedMotion, dt);
       if (g.cam <= 1) this.protectView();
-      g.renderer.applyMood(s,g.settings.reducedMotion);
+      g.renderer.applyMood(s, g.settings.reducedMotion, c.forwardSpeedKmh);
       (g.renderer.world.fog as T.FogExp2).density = Math.max(
         s.density,
-        q === "High" ? 0.0028 : 0.0046,
+        q === "High" || q === "Ultra" ? 0.0028 : 0.0046,
       );
-      g.effects.tint(s.dust,s.wet,q,g.renderer.camera);
+      g.effects.tint(s.dust, s.wet, q, g.renderer.camera);
       this.city.applyMood(s, g.model.root.position, c.yaw, g.headlights, q);
       this.heroes.update(c, s, q);
-      g.renderer.draw(g.model.root.position);
+      g.renderer.draw(g.model.root.position, this.city.lighting, true);
     }
     g.audio.update(paused ? undefined : c);
     if (now - g.uiLast >= 55) {

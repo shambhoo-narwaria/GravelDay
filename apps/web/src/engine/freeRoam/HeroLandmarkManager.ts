@@ -132,11 +132,11 @@ function board(h: Hub) {
   obj.rotation.y = h.sign.yaw;
   obj.add(
     new T.Mesh(
-      new T.BoxGeometry(0.17, 3.6, 0.16),
+      new T.BoxGeometry(0.17, 2.98, 0.16),
       new T.MeshLambertMaterial({ color: steel }),
     ),
   );
-  obj.children[0].position.set(0, -2.27, -0.12);
+  obj.children[0].position.set(0, -2.28, -0.12);
   return obj;
 }
 class Landmark {
@@ -157,6 +157,7 @@ class Landmark {
     parent.add(this.root, this.label);
     this.kit = new CityKit(this.root, undefined, true);
     fallback(this.kit, h, g);
+    this.kit.quality(g);
     this.kit.root.scale.multiplyScalar(size / 13);
     if (g !== "Potato" && __BENGALURU_MODELS__.includes(h.id + ".glb"))
       void this.upgrade().catch(() => {});

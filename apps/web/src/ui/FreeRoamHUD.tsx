@@ -572,6 +572,10 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
           <button className="red" onClick={() => r.action("Escape")}>
             Resume
           </button>
+          <button onClick={() => g.action("KeyP")}>
+            <Camera />
+            Photo mode
+          </button>
           <button onClick={() => r.action("KeyM")}>City map</button>
           <button onClick={() => g.home()}>
             <Home />

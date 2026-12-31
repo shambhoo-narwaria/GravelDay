@@ -15,8 +15,8 @@ const lowEnd =
 export const defaults = {
   mood: moods[0] as (typeof moods)[number],
   headlights: "Auto" as Headlights,
-  graphics: (lowEnd ? "Low" : "High") as import("./Renderer").Graphics,
-  fps: lowEnd ? 30 : 60,
+  graphics: (mobile ? "Low" : "High") as import("./Renderer").Graphics,
+  fps: mobile ? 30 : 60,
   camera: 0,
   steering: "split" as Steering,
   showTouch: mobile,

@@ -1,3 +1,5 @@
+import { Facade } from "./Facade";
+import { crownGeometry, crownMaterial } from "./Foliage";
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { random } from "@gravelday/shared";
@@ -145,7 +147,7 @@ const geometry: Record<Shape, () => T.BufferGeometry> = {
   water: cube,
   round: () => new T.CylinderGeometry(0.5, 0.5, 1, 12),
   dome: () => new T.SphereGeometry(0.5, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2),
-  leaf: () => new T.DodecahedronGeometry(0.5),
+  leaf: () => crownGeometry(),
   aura: () => new T.PlaneGeometry(),
 };
 
@@ -162,17 +164,13 @@ export class CityKit {
   private local = new T.Matrix4();
   private obj = new T.Object3D();
   private paint = new T.MeshLambertMaterial({ flatShading: true });
-  private glass = new T.MeshStandardMaterial({
-    color: 0x386385,
-    emissive: 0xffffff,
-    emissiveMap: windows(),
-    roughness: 0.32,
-  });
+  private walls = new Facade();
+  private glass = this.walls.material;
   private neon = new T.MeshBasicMaterial();
   private lamp = new T.MeshBasicMaterial();
   private skyline = new T.MeshBasicMaterial({
     fog: false,
-    map: this.glass.emissiveMap,
+    map: windows(),
   });
   private skylineLights = { value: 0 };
   private ads = 0;
@@ -326,7 +324,7 @@ export class CityKit {
       block: this.paint,
       dome: this.paint,
       round: this.paint,
-      leaf: this.paint,
+      leaf: crownMaterial(),
       glass: this.glass,
       neon: this.neon,
       lamp: this.lamp,
@@ -362,11 +360,12 @@ export class CityKit {
     this.boards.clear();
   }
   quality(graphics: Graphics) {
+    this.walls.quality(graphics);
     this.tiers.street.visible = graphics !== "Potato";
-    this.tiers.detail.visible = graphics === "High";
+    this.tiers.detail.visible = graphics === "High" || graphics === "Ultra";
   }
   applyMood(s: MoodState) {
-    this.glass.emissiveIntensity = s.glass * 1.2;
+    this.walls.apply(s);
     this.neon.color.setScalar(0.56 + s.neon * 1.2);
     this.lamp.color.setScalar(0.36 + s.lamps * 2.6);
     this.aura.opacity = s.lamps * 0.69;

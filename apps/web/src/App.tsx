@@ -13,6 +13,7 @@ import { Economy } from "./ui/Economy";
 import { Account, Archive, Standings } from "./ui/Accounts";
 import { refresh } from "./api/client";
 import { Landing } from "./ui/LandingOverlay";
+import { PhotoMode } from "./ui/PhotoMode";
 import { RaceHUD } from "./ui/RaceHUD";
 import { HowTo } from "./ui/common";
 const Roam = lazy(() => import("./ui/FreeRoamUI"));
@@ -74,44 +75,48 @@ export function App() {
   return (
     <>
       <canvas ref={ref} id="world" />
-      {ready && (
-        <>
-          {game.mode === "free" || modal === "Free Roam" ? (
-            <Suspense
-              fallback={
-                <div className="shade">
-                  Loading Free Roam · Map data © OpenStreetMap contributors
-                </div>
-              }
-            >
-              <Roam />
-            </Suspense>
-          ) : game.mode === "garage" ? null : game.mode === "home" ? (
-            <Landing />
-          ) : game.mode === "replay" ? (
-            <ReplayControls />
-          ) : (
-            <RaceHUD />
-          )}
-          {["Garage", "Shop", "Crates", "Streak", "Nations Cup"].includes(
-            modal,
-          ) && <Economy key={game.track.date} page={modal} />}
-          <Position />
-          {(modal === "Friends" || modal === "Online") && (
-            <Online quick={modal === "Online"} />
-          )}
-          {modal === "Pace cars" && <PaceCars />}
-          {modal === "Settings" && <Settings />}
-          {modal === "Account" && <Account />}
-          {modal === "Archive" && <Archive />}
-          {modal === "Standings" && <Standings key={game.track.date} />}
-          {modal === "My clips" && <MyClips />}
-          {modal === "How to play" && <HowTo />}
-          {offline && (
-            <div className="offline">Timing offline — Practice available</div>
-          )}
-          {notice && <div className="toast">{notice}</div>}
-        </>
+      {ready && game.photo ? (
+        <PhotoMode />
+      ) : (
+        ready && (
+          <>
+            {game.mode === "free" || modal === "Free Roam" ? (
+              <Suspense
+                fallback={
+                  <div className="shade">
+                    Loading Free Roam · Map data © OpenStreetMap contributors
+                  </div>
+                }
+              >
+                <Roam />
+              </Suspense>
+            ) : game.mode === "garage" ? null : game.mode === "home" ? (
+              <Landing />
+            ) : game.mode === "replay" ? (
+              <ReplayControls />
+            ) : (
+              <RaceHUD />
+            )}
+            {["Garage", "Shop", "Crates", "Streak", "Nations Cup"].includes(
+              modal,
+            ) && <Economy key={game.track.date} page={modal} />}
+            <Position />
+            {(modal === "Friends" || modal === "Online") && (
+              <Online quick={modal === "Online"} />
+            )}
+            {modal === "Pace cars" && <PaceCars />}
+            {modal === "Settings" && <Settings />}
+            {modal === "Account" && <Account />}
+            {modal === "Archive" && <Archive />}
+            {modal === "Standings" && <Standings key={game.track.date} />}
+            {modal === "My clips" && <MyClips />}
+            {modal === "How to play" && <HowTo />}
+            {offline && (
+              <div className="offline">Timing offline — Practice available</div>
+            )}
+            {notice && <div className="toast">{notice}</div>}
+          </>
+        )
       )}
     </>
   );

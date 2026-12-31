@@ -1,3 +1,9 @@
+import {
+  branches,
+  crownGeometry,
+  crownMaterial,
+  trunkGeometry,
+} from "./Foliage";
 import * as T from "three";
 import {
   height,
@@ -8,6 +14,7 @@ import {
   type Point,
 } from "@gravelday/shared";
 import { NightlifeProps } from "./NightlifeProps";
+import { RoadDetail } from "./RoadDetail";
 import { RoadLighting } from "./RoadLighting";
 import { gateFlags } from "./GateFlags";
 import { palettes, sign, texture } from "./Renderer";
@@ -21,32 +28,6 @@ export function xyz(p: Point, d: number, y = 0) {
   );
 }
 
-function roadMap(seed: number, tint: string) {
-  const r = random(seed);
-  const map = texture(1024, 1024, (c) => {
-    c.fillStyle = tint;
-    c.fillRect(0, 0, 1024, 1024);
-    for (let i = 0; i < 85000; i++) {
-      c.fillStyle = r() > 0.5 ? "#23173322" : "#fff5dc2b";
-      const s = r() ** 5 * 6 + 0.8;
-      c.fillRect(r() * 1024, r() * 1024, s, s * 0.57);
-    }
-    for (const x of [25, 245, 405, 635, 795, 999]) {
-      const g = c.createLinearGradient(x - 59, 0, x + 59, 0);
-      g.addColorStop(0, "#26142900");
-      g.addColorStop(0.5, "#26142940");
-      g.addColorStop(1, "#26142900");
-      c.fillStyle = g;
-      c.fillRect(x - 59, 0, 118, 1024);
-      for (let i = 0; i < 95; i++) {
-        c.fillStyle = "#32162811";
-        c.fillRect(x + r() * 80 - 40, r() * 1024, 1 + r() * 2, r() * 180);
-      }
-    }
-  });
-  map.wrapT = T.RepeatWrapping;
-  return map;
-}
 export function buildTrack(world: T.Scene, track: TrackData) {
   const { points: p, seed, biome: b } = track,
     n = p.length,
@@ -56,12 +37,13 @@ export function buildTrack(world: T.Scene, track: TrackData) {
   const open = /^(NICE Road|Electronic City|Hesaraghatta|Yelahanka)/.test(
     track.name,
   );
-  const [, horizon, road, earth, rock, peak, foliage, tips] = palettes[b];
+  const [, , road, earth, rock, peak, foliage, tips] = palettes[b];
   const tree = b === 5 || b === 3 ? "#20524b" : foliage,
     tip = b === 5 ? "#75a239" : b === 3 ? "#399b75" : tips;
   const terrain = mat(earth),
     dirt = mat("#ffffff");
-  dirt.map = roadMap(seed, road);
+  const detail = new RoadDetail();
+  detail.rally(world, track);
   const lighting = new RoadLighting(dirt, track.length);
   const at = (i: number) => p[(i + n) % n];
   function strip(
@@ -79,7 +61,10 @@ export function buildTrack(world: T.Scene, track: TrackData) {
         const d = f(a),
           pt = xyz(a, d, lift[j]);
         v.push(...pt.toArray());
-        uv.push(j / (k - 1), (i * track.length) / (n * 12));
+        uv.push(
+          ((m === dirt ? 0.5 : 1) * j) / (k - 1),
+          (i * track.length) / (n * 12),
+        );
         const t = i * k + j;
         if (j && i) idx.push(t - k - 1, t - k, t, t - k - 1, t, t - 1);
       });
@@ -110,11 +95,6 @@ export function buildTrack(world: T.Scene, track: TrackData) {
       [0, -0.04, 0, -0.55],
       terrain,
     );
-    strip(
-      [(a) => s * (a.width - 0.22), (a) => s * (a.width - 0.04)],
-      [0.016, 0.016],
-      mat("#f7d6b4"),
-    );
   }
   const field = new T.PlaneGeometry(880, 880, 155, 155).rotateX(-Math.PI / 2);
   const pos = field.attributes.position;
@@ -134,15 +114,19 @@ export function buildTrack(world: T.Scene, track: TrackData) {
   }
   field.computeVertexNormals();
   mesh(world, field, terrain).castShadow = false;
+  // Keep even the widest hill (150 m radius) beyond the track, including offsets on imported courses.
+  const horizonStart = p.reduce(
+    (radius, q) => Math.max(radius, Math.hypot(q.x, q.z) + q.width + 232),
+    375,
+  );
   const mountains: number[][] = [],
     rocks: number[][] = [],
     leaves: number[][] = [],
     trunks: number[][] = [],
-    grass: number[][] = [],
-    clouds: number[][] = [];
+    grass: number[][] = [];
   for (let i = 0; i < 110; i++) {
     const a = i * 2.4,
-      rad = 375 + r() * 210,
+      rad = horizonStart + r() * 210,
       x = Math.cos(a) * rad,
       z = Math.sin(a) * rad,
       h =
@@ -159,25 +143,27 @@ export function buildTrack(world: T.Scene, track: TrackData) {
       color(r() > 0.4 ? peak : rock),
     ]);
 
-    if (i % 3 === 0)
-      clouds.push([
-        x,
-        122 + r() * 114,
-        z,
-        45 + r() * 130,
-        3 + r() * 10,
-        50,
-        a,
-        color(horizon),
-      ]);
+    // Preserve the seeded variation of roadside decorations.
+    if (i % 3 === 0) {
+      r();
+      r();
+      r();
+    }
   }
-  batch(
-    world,
-    new T.CylinderGeometry(b === 0 ? 0.78 : 0, 1, 1, 7),
-    mountains,
-    false,
-  );
-  batch(world, new T.DodecahedronGeometry(1), clouds, false);
+  const hill = new T.SphereGeometry(0.96, 24, 12).scale(1, 0.52, 1);
+  const hillPos = hill.attributes.position;
+  for (let i = 0; i < hillPos.count; i++) {
+    const x = hillPos.getX(i),
+      z = hillPos.getZ(i);
+    hillPos.setY(
+      i,
+      hillPos.getY(i) +
+        0.042 * Math.sin(x * 8 + z * 3) +
+        0.02 * Math.cos(z * 14 - x * 5),
+    );
+  }
+  hill.computeVertexNormals();
+  batch(world, hill, mountains, false, 0, new T.MeshLambertMaterial());
   const metal = mat("#bfb9ba"),
     wood = mat("#52404a"),
     red = mat("#f73023"),
@@ -307,11 +293,11 @@ export function buildTrack(world: T.Scene, track: TrackData) {
           o.x,
           o.y + s * 0.31,
           o.z,
-          s * 0.047,
+          s * 0.088,
           s * 0.68,
-          s * 0.047,
+          s * 0.088,
           0,
-          0x443040,
+          0xd2b9b0,
         ]);
         for (let k = 0; k < 3; k++)
           leaves.push([
@@ -330,16 +316,8 @@ export function buildTrack(world: T.Scene, track: TrackData) {
   gateFlags(world, track);
   batch(world, new T.DodecahedronGeometry(1), rocks, true, 115);
   batch(world, new T.ConeGeometry(1, 1, 4), grass, false, 85);
-  batch(world, new T.CylinderGeometry(1, 1, 1, 6), trunks, true, 275);
-  batch(
-    world,
-    b !== 1
-      ? new T.DodecahedronGeometry(1)
-      : new T.CylinderGeometry(0, 1, 1, 7),
-    leaves,
-    true,
-    275,
-  );
+  batch(world, trunkGeometry(), trunks, true, 240, branches);
+  batch(world, crownGeometry(1), leaves, true, 240, crownMaterial());
   mergeStatic(rail);
   const gate = new T.Group(),
     a = p[0];
@@ -397,5 +375,5 @@ export function buildTrack(world: T.Scene, track: TrackData) {
         0.12,
       ).material as T.MeshBasicMaterial,
   );
-  return { lights, city, lighting };
+  return { lights, city, lighting, detail };
 }

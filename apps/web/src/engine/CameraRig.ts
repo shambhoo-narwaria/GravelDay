@@ -2,9 +2,9 @@ import * as T from "three";
 import { angle, mix, type Vehicle, type Race } from "@gravelday/shared";
 import { xyz } from "./TrackBuilder";
 export const cameras = [
-  "Chase",
-  "Close chase",
-  "Bonnet",
+  "Chase (Close)",
+  "Chase (Far)",
+  "Hood / Bonnet",
   "Cockpit",
   "Bumper",
   "Trackside",
@@ -15,8 +15,8 @@ export const cameras = [
 export class CameraRig {
   yaw = 0;
   orbit = 0;
-  private sway=0;
-  private brakeDip=0;
+  private sway = 0;
+  private brakeDip = 0;
   last = -1;
   constructor(public camera: T.PerspectiveCamera) {}
   draw(
@@ -81,22 +81,37 @@ export class CameraRig {
       );
       fov = id === -1 ? 43 : 47;
     } else if (id <= 1) {
-      const far = id === 0;
-      const response=cut||reduced?1:1-Math.exp(-dt*6);
-      this.sway=mix(this.sway,reduced?0:T.MathUtils.clamp(c.slipAngleDeg*.014,-.38,.38)*speed,response);
-      this.brakeDip=mix(this.brakeDip,!reduced&&c.braking?.18*speed:0,response);
+      const far = id === 1;
+      const response = cut || reduced ? 1 : 1 - Math.exp(-dt * 6);
+      this.sway = mix(
+        this.sway,
+        reduced
+          ? 0
+          : T.MathUtils.clamp(c.slipAngleDeg * 0.014, -0.38, 0.38) * speed,
+        response,
+      );
+      this.brakeDip = mix(
+        this.brakeDip,
+        !reduced && c.braking ? 0.18 * speed : 0,
+        response,
+      );
       const inset = mobile ? Math.min(1.6, (0.91 - cam.aspect) * 3.4) : 0;
       cam.position.copy(
         local(
           this.sway,
-          (far ? 3.6 : 2.21) +
+          (far ? 3.6 : 2.64) +
             inset * 0.25 +
             Math.sin(time * 49) * speed * (reduced ? 0 : 0.014),
-          (far ? 7.4 : 5.29) + inset,
+          (far ? 7.4 : 6.15) + inset,
           this.yaw,
         ),
       );
-      look = local(0, 0.78 - inset * 0.22-this.brakeDip, -4.2 + inset * 0.75, this.yaw);
+      look = local(
+        0,
+        0.78 - inset * 0.22 - this.brakeDip,
+        -4.2 + inset * 0.75,
+        this.yaw,
+      );
     } else if (id <= 4) {
       const [x, y, z] = [
         [0, 1.11, -1.05],

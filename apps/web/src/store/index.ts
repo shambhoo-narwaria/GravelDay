@@ -42,7 +42,8 @@ export function bind(g: GameEngine) {
   ghost = new GhostManager(g);
   g.update = () => ui.setState((s) => ({ frame: s.frame + 1 }));
   g.keyHook = (k) => {
-    if (online.getState().racing && ["KeyR", "Escape"].includes(k)) return true;
+    if (online.getState().racing && ["KeyR", "Escape", "KeyP"].includes(k))
+      return true;
     if (k === "KeyH" && g.replay) {
       ui.setState((s) => ({ hidden: !s.hidden }));
       return true;

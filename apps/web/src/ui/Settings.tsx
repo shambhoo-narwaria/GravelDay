@@ -106,9 +106,9 @@ export function Settings() {
             value={s.camera}
             onChange={(e) => settings({ camera: +e.target.value })}
           >
-            {cameras.slice(0, 5).map((x, i) => (
-              <option key={x} value={i}>
-                {x}
+            {[0, 1, 2, 4].map((i) => (
+              <option key={i} value={i}>
+                {cameras[i]}
               </option>
             ))}
           </select>
@@ -146,12 +146,15 @@ export function Settings() {
       </label>
       <b>{t("Graphics")}</b>
       <div className="row flex-wrap">
-        {(["Potato", "Low", "High"] as const).map((graphics) => (
+        {(["Potato", "Low", "High", "Ultra"] as const).map((graphics) => (
           <button
             key={graphics}
             className={graphics === s.graphics ? "active" : ""}
             onClick={() =>
-              settings({ graphics, fps: graphics === "High" ? 60 : 30 })
+              settings({
+                graphics,
+                fps: graphics === "Ultra" || graphics === "High" ? 60 : 30,
+              })
             }
           >
             {graphics}
