@@ -40,7 +40,10 @@ export class AudioEngine {
         return g;
       };
       this.fx = gain(this.output);
-      this.music = gain(this.output);
+      this.radioFilter = c.createBiquadFilter();
+      this.radioFilter.frequency.value = 20000;
+      this.radioFilter.connect(this.output);
+      this.music = gain(this.radioFilter);
       this.motor = gain(this.fx);
       this.car = new CarAudio(c, this.motor);
       this.next = c.currentTime;
@@ -113,6 +116,186 @@ export class AudioEngine {
   stopRadio() {
     this.storyRadio.stop();
   }
+  private radioFilter?: BiquadFilterNode;
+  private radioLevel = 1;
+  private noise?: AudioBuffer;
+  private bed?: {
+    node: AudioBufferSourceNode;
+    gain: GainNode;
+    filter: BiquadFilterNode;
+  };
+  private nextBird = 0;
+  private nextSiren = 0;
+  private air() {
+    const c = this.ctx!;
+    if (!this.noise) {
+      this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+      const samples = this.noise.getChannelData(0);
+      for (let i = 0; i < samples.length; i++)
+        samples[i] = Math.random() * 2 - 1;
+    }
+    const node = c.createBufferSource(),
+      gain = c.createGain(),
+      filter = c.createBiquadFilter();
+    node.buffer = this.noise;
+    node.connect(filter).connect(gain).connect(this.fx);
+    return { node, gain, filter };
+  }
+  private hiss(freq: number, level: number, duration: number) {
+    if (!this.ctx) return;
+    const { node, gain, filter } = this.air(),
+      t = this.ctx.currentTime;
+    filter.type = "bandpass";
+    filter.frequency.value = freq;
+    gain.gain.setValueAtTime(level, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    node.start(t);
+    node.stop(t + duration);
+  }
+  street(
+    paused: boolean,
+    walking: boolean,
+    distance: number,
+    cockpit: boolean,
+    mood: string,
+    cafe: number,
+    stars: number,
+  ) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.radioLevel = walking ? Math.max(0, 1 - distance / 25) ** 2 : 1;
+    this.radioFilter?.frequency.setTargetAtTime(walking ? 950 : 20000, t, 0.12);
+    if (!this.bed) {
+      this.bed = this.air();
+      this.bed.node.loop = true;
+      this.bed.gain.gain.value = 0;
+      this.bed.node.start();
+    }
+    const wet = mood === "Monsoon Dusk",
+      near = walking && cafe < 22;
+    this.bed.gain.gain.setTargetAtTime(
+      paused
+        ? 0
+        : (near ? 0.075 : wet ? 0.043 : 0.024) *
+            (walking ? 1 : cockpit ? 0.32 : 0.64),
+      t,
+      0.3,
+    );
+    this.bed.filter.frequency.setTargetAtTime(
+      walking ? (wet ? 4100 : near ? 680 : 1250) : cockpit ? 360 : 760,
+      t,
+      0.2,
+    );
+    if (paused || this.options.muted) return;
+    if (stars && t >= this.nextSiren) {
+      this.nextSiren = t + 0.85;
+      this.beep(1240, 0.81, 0.016 * stars, false, t, "triangle");
+    }
+    if (walking && t > this.nextBird) {
+      this.nextBird = t + 2 + Math.random() * 4;
+      if (mood === "Morning Mist") {
+        this.beep(3600, 0.16, 0.022);
+        this.beep(4150, 0.12, 0.019, false, t + 0.14);
+      }
+      if (near)
+        for (let i = 0; i < 6; i++)
+          this.beep(
+            210 + Math.random() * 110,
+            0.21,
+            0.012,
+            false,
+            t + i * 0.14,
+            "triangle",
+          );
+    }
+  }
+  leaveStreet() {
+    this.bed?.node.stop();
+    this.bed = undefined;
+    this.radioLevel = 1;
+    if (this.ctx)
+      this.radioFilter?.frequency.setTargetAtTime(
+        20000,
+        this.ctx.currentTime,
+        0.1,
+      );
+  }
+  horn(chirp = false) {
+    const c = this.ctx;
+    if (!c) return;
+    const t = c.currentTime,
+      d = chirp ? 0.115 : 0.34;
+    for (const f of [395, 498]) {
+      const o = c.createOscillator(),
+        g = c.createGain();
+      o.type = "triangle";
+      o.frequency.value = f;
+      o.frequency.linearRampToValueAtTime(f * 0.984, t + d);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(chirp ? 0.046 : 0.14, t + 0.014);
+      g.gain.setTargetAtTime(0.0001, t + d - 0.04, 0.016);
+      o.connect(g).connect(this.fx);
+      o.start();
+      o.stop(t + d + 0.06);
+    }
+  }
+  spray() {
+    this.hiss(4400, 0.32, 0.85);
+    this.beep(290, 0.32, 0.07, false, 0, "triangle");
+  }
+  ignition(start: boolean) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (start)
+      for (let i = 0; i < 4; i++)
+        this.beep(138, 0.096, 0.12, false, t + i * 0.063, "triangle");
+    this.beep(
+      start ? 156 : 108,
+      0.66,
+      0.21,
+      false,
+      t + (start ? 0.23 : 0),
+      "triangle",
+    );
+    this.hiss(start ? 290 : 700, 0.08, 0.36);
+  }
+  footstep(sprinting = false, surface = "stone") {
+    const c = this.ctx;
+    if (!c || this.options.muted) return;
+    const t = c.currentTime;
+    const o = c.createOscillator(),
+      g = c.createGain();
+    o.type = "triangle";
+    if (surface === "wet" || surface === "grass")
+      this.hiss(surface === "wet" ? 3900 : 1100, 0.055, 0.14);
+    const base = (sprinting ? 148 : 118) * (surface === "asphalt" ? 0.72 : 1);
+    o.frequency.setValueAtTime(base, t);
+    o.frequency.exponentialRampToValueAtTime(48, t + 0.048);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(sprinting ? 0.095 : 0.06, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.052);
+    o.connect(g).connect(this.fx);
+    o.start(t);
+    o.stop(t + 0.055);
+  }
+  doorThud(entering = false) {
+    const c = this.ctx;
+    if (!c || this.options.muted) return;
+    const t = c.currentTime;
+    // Metallic door latch click + low cabin thud
+    this.beep(entering ? 1420 : 1780, 0.028, 0.075, false, t, "square");
+    const o = c.createOscillator(),
+      g = c.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(entering ? 115 : 98, t + 0.035);
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.175);
+    g.gain.setValueAtTime(0.0001, t + 0.035);
+    g.gain.linearRampToValueAtTime(0.22, t + 0.043);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    o.connect(g).connect(this.fx);
+    o.start(t + 0.035);
+    o.stop(t + 0.19);
+  }
   update(car?: CarTelemetry, stone = false, cockpit = false) {
     const c = this.ctx;
     if (!c) return;
@@ -121,7 +304,11 @@ export class AudioEngine {
     const duck = !a.muted && this.storyRadio.isDucking();
     this.output.gain.value = a.muted ? 0 : a.master;
     this.fx.gain.value = a.sfx;
-    this.music.gain.setTargetAtTime(a.music * (duck ? 0.35 : 1), t, 0.08);
+    this.music.gain.setTargetAtTime(
+      a.music * this.radioLevel * (duck ? 0.35 : 1),
+      t,
+      0.08,
+    );
     this.motor.gain.setTargetAtTime(
       a.carVolume * (duck ? 0.62 : 1),
       t,
@@ -166,6 +353,8 @@ export class AudioEngine {
   }
   dispose() {
     this.storyRadio.stop();
+    this.leaveStreet();
+    this.noise = undefined;
     this.car?.dispose();
     this.stream?.stream.getTracks().forEach((t) => t.stop());
     void this.ctx?.close().catch(() => {});

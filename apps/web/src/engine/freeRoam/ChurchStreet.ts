@@ -372,6 +372,7 @@ export function dressChurch(
   high: boolean,
   readers: Items[],
   tileSize: number,
+  liveCrowd = false,
 ) {
   const streets = data.roads.filter(isChurch);
   if (!streets.length) return;
@@ -502,7 +503,8 @@ export function dressChurch(
                 facing,
                 seed % 2 ? 0xfff3dc : 0xdce6ff,
               ]);
-              shadows.push([q.x, 0.026, q.z, 1.12, 1, 0.81, yaw, 0xffffff]);
+              if (!liveCrowd)
+                shadows.push([q.x, 0.026, q.z, 1.12, 1, 0.81, yaw, 0xffffff]);
             }
           }
           // Reserve the actual mapped entrances instead of placing a shop in front.

@@ -80,11 +80,15 @@ export class Effects {
       g === "High" || g === "Ultra" ? 0.31 : g === "Medium" ? 0.2 : 0;
     this.skids.visible = g !== "Potato";
   }
-  burst(x: number, z: number, energy: number) {
+  burst(x: number, z: number, energy: number, ground = 0) {
     // Reuse the tyre spray pool so an impact needs no new material or draw call.
     for (let i = 0; i < 8; i++) {
       const puff = this.clouds[this.k++ % this.clouds.length];
-      puff.v.set(x, 0.38 + 0.09 * i, z);
+      puff.v.set(
+        x,
+        ground + (energy < 0.15 ? 0.06 : 0.38) + energy * 0.09 * i,
+        z,
+      );
       puff.age = 0;
       puff.size = (0.38 + i * 0.064) * energy;
       puff.dx = Math.cos(i * 2.4) * 0.043;

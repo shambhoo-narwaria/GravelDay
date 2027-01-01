@@ -23,6 +23,10 @@ const chase = {
 export class CameraRig {
   yaw = 0;
   orbit = 0;
+  lookYaw = 0;
+  lookPitch = 0;
+  lookActive = false;
+  lookHold = 0;
   private sway = 0;
   private brakeDip = 0;
   private preview = 0;
@@ -34,6 +38,17 @@ export class CameraRig {
   private surge = 0;
   last = -1;
   constructor(public camera: T.PerspectiveCamera) {}
+  addLook(dxRad: number, dyRad: number) {
+    this.lookYaw = angle(this.lookYaw + dxRad);
+    this.lookPitch = T.MathUtils.clamp(this.lookPitch + dyRad, -0.22, 0.62);
+    this.lookHold = 2.6;
+  }
+  resetLook() {
+    this.lookYaw = 0;
+    this.lookPitch = 0;
+    this.lookHold = 0;
+    this.lookActive = false;
+  }
   draw(
     c: Vehicle,
     s: Race,
@@ -51,6 +66,21 @@ export class CameraRig {
     this.rush*=reduced?0:Math.exp(-dt*6);
     const cut = this.last !== id;
     this.last = id;
+    if (cut) this.resetLook();
+    // GTA-style free-look: stay put while dragging or parked, smoothly recenter while driving
+    if (!this.lookActive && (Math.abs(this.lookYaw) > 0.0005 || Math.abs(this.lookPitch) > 0.0005)) {
+      if (Math.abs(c.speedKmh) >= 3) {
+        if (this.lookHold > 0) {
+          this.lookHold = Math.max(0, this.lookHold - dt);
+        } else {
+          const decay = Math.exp(-dt * 2.8);
+          this.lookYaw *= decay;
+          this.lookPitch *= decay;
+          if (Math.abs(this.lookYaw) < 0.001) this.lookYaw = 0;
+          if (Math.abs(this.lookPitch) < 0.001) this.lookPitch = 0;
+        }
+      }
+    }
     this.jolt = reduced
       ? 0
       : Math.max(c.impactIntensity, this.jolt * Math.exp(-dt * 11));
@@ -94,6 +124,12 @@ export class CameraRig {
       driver.updateWorldMatrix(true, false);
       driver.getWorldPosition(cam.position);
       driver.getWorldQuaternion(cam.quaternion);
+      if (Math.abs(this.lookYaw) > 0.0005 || Math.abs(this.lookPitch) > 0.0005) {
+        const yawClamped = T.MathUtils.clamp(this.lookYaw, -2.18, 2.18);
+        const pitchClamped = T.MathUtils.clamp(this.lookPitch, -0.25, 0.35);
+        cam.rotateY(-yawClamped);
+        cam.rotateX(-pitchClamped);
+      }
       cam.fov = (mobile ? 84 : 66) + speed * 5;
       cam.updateProjectionMatrix();
       return;
@@ -169,24 +205,57 @@ export class CameraRig {
         response,
       );
       const inset = mobile ? Math.min(1.6, (0.91 - cam.aspect) * 3.4) : 0;
-      cam.position.copy(
-        local(
-          this.sway,
-          (far ? 3.6 : 2.64) +
-            inset * 0.25 +
-            Math.sin(c.phase * 49) *
-              (Math.max(0, speed - 0.55) * 0.022 +
-                (reduced ? 0 : c.tireSlip * 0.007)),
-          (far ? 7.4 : 6.15) + inset + this.surge,
+      const baseH = (far ? 3.6 : 2.64) + inset * 0.25;
+      const baseDist = (far ? 7.4 : 6.15) + inset + this.surge;
+      const orbitAmt = Math.min(
+        1,
+        Math.hypot(this.lookYaw, this.lookPitch) * 2.2,
+      );
+      if (orbitAmt > 0.001) {
+        const radius = Math.hypot(baseDist, baseH - 0.96);
+        const baseElev = Math.atan2(baseH - 0.96, baseDist);
+        const elev = T.MathUtils.clamp(baseElev + this.lookPitch, 0.08, 1.05);
+        const horiz = Math.cos(elev) * radius;
+        const height = 0.96 + Math.sin(elev) * radius;
+        const h = this.yaw + this.lookYaw;
+        cam.position.copy(
+          local(
+            this.sway * (1 - orbitAmt),
+            height +
+              Math.sin(c.phase * 49) *
+                (Math.max(0, speed - 0.55) * 0.022 +
+                  (reduced ? 0 : c.tireSlip * 0.007)),
+            horiz,
+            h,
+          ),
+        );
+        const chaseLook = local(
+          this.preview,
+          0.78 - inset * 0.22 - this.brakeDip,
+          -4.2 + inset * 0.75,
           this.yaw,
-        ),
-      );
-      look = local(
-        this.preview,
-        0.78 - inset * 0.22 - this.brakeDip,
-        -4.2 + inset * 0.75,
-        this.yaw,
-      );
+        );
+        const carLook = local(0, 0.98, 0.05, c.yaw);
+        look = chaseLook.lerp(carLook, orbitAmt);
+      } else {
+        cam.position.copy(
+          local(
+            this.sway,
+            baseH +
+              Math.sin(c.phase * 49) *
+                (Math.max(0, speed - 0.55) * 0.022 +
+                  (reduced ? 0 : c.tireSlip * 0.007)),
+            baseDist,
+            this.yaw,
+          ),
+        );
+        look = local(
+          this.preview,
+          0.78 - inset * 0.22 - this.brakeDip,
+          -4.2 + inset * 0.75,
+          this.yaw,
+        );
+      }
     } else if (id <= 4) {
       const [x, y, z] = [
         [0, 1.11, -1.05],
@@ -194,7 +263,18 @@ export class CameraRig {
         [0, 0.39, -2.44],
       ][id - 2];
       cam.position.copy(local(x, y, z));
-      look = local(x, y - 0.58, -15);
+      const glance = T.MathUtils.clamp(
+        this.lookYaw,
+        id === 3 ? -2.18 : -1.35,
+        id === 3 ? 2.18 : 1.35,
+      );
+      const vTilt = T.MathUtils.clamp(this.lookPitch, -0.25, 0.35);
+      const lookDist = 15;
+      look = local(
+        x + Math.sin(glance) * lookDist,
+        y - 0.58 - Math.sin(vTilt) * lookDist,
+        z - Math.cos(glance) * lookDist,
+      );
       fov = 76 + speed * 6;
     } else if (id === 5) {
       const p = s.track.points,

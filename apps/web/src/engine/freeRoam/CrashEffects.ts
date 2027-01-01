@@ -99,6 +99,7 @@ export class CrashEffects {
       y: 0,
       z: 0,
       vx: 0,
+      floor: 0,
       vy: 0,
       vz: 0,
       life: 0,
@@ -126,7 +127,7 @@ export class CrashEffects {
   }
   strike(
     s: Strike,
-    car: { x: number; z: number; yaw: number },
+    car: { x: number; z: number; y?: number; yaw: number },
     reduced: boolean,
     graphics: Graphics = this.mobile ? "Low" : "High",
   ) {
@@ -157,7 +158,8 @@ export class CrashEffects {
       p.glass = s.power > feel.glass && j % 3 === 0;
       p.x = s.x;
       p.z = s.z;
-      p.y = p.glass ? 1.12 : 0.42;
+      p.floor = (car.y ?? 0) + 0.04;
+      p.y = p.floor + (p.glass ? 1.08 : 0.38);
       const v = 2 + (j % 6) * (1 + s.power);
       p.vx = s.nx * 2 + Math.sin(j * 2.4) * v;
       p.vz = s.nz * 2 + Math.cos(j * 2.4) * v;
@@ -189,8 +191,8 @@ export class CrashEffects {
       p.x += p.vx * dt;
       p.z += p.vz * dt;
       p.y += p.vy * dt;
-      if (p.y < 0.04) {
-        p.y = 0.04;
+      if (p.y < p.floor) {
+        p.y = p.floor;
         p.vy = Math.abs(p.vy) * 0.28;
       }
       o.position.set(p.x, p.y, p.z);

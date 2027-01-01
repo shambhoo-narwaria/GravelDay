@@ -14,6 +14,8 @@ import {
   type Input,
 } from "@gravelday/shared";
 import {
+  deckHeight,
+  type Road,
   extent,
   nearest,
   pointIn,
@@ -40,7 +42,36 @@ const flat: ReturnType<Query> = {
   normal: { x: 0, y: 1, z: 0 },
   surface: "dirt",
 };
-const plane: Query = () => flat;
+// Track the current level by continuity, including where two roads cross in plan.
+export function deckAt(roads: Iterable<Road>, p: XY, yaw: number) {
+  let score = Infinity;
+  const result = { ...flat };
+  for (const r of roads) {
+    if (!r.heights) continue;
+    const q = nearest(r.p, p),
+      i = q.segment * 2,
+      y = deckHeight(r, q),
+      dy = Math.abs(y - (p.y ?? 0));
+    if (dy > 0.48 || q.distance > r.widthM / 2 + 1.5) continue;
+    const cost = q.distance + dy * 3;
+    if (cost >= score) continue;
+    score = cost;
+    const h = q.yaw,
+      dx = r.p[i + 2] - r.p[i],
+      dz = r.p[i + 3] - r.p[i + 1];
+    result.y = y;
+    result.h = h;
+    result.cx = q.x;
+    result.cz = q.z;
+    result.slope =
+      ((r.heights[q.segment + 1] - r.heights[q.segment]) /
+        Math.max(0.1, Math.hypot(dx, dz))) *
+      Math.cos(yaw - h);
+    result.d = (p.x - q.x) * Math.cos(h) + (p.z - q.z) * Math.sin(h);
+    result.width = y > 0.65 ? r.widthM / 2 - 0.8 - 4.5 : Infinity;
+  }
+  return result;
+}
 const cell = (v: number) => Math.floor(v / 32);
 const key = (x: number, z: number) => x * 1048576 + z;
 const radius = 1.34;
@@ -80,10 +111,23 @@ export class FreeRoamPhysics {
   distance = 0;
   boundary = false;
   constructor(public bounds: Bounds) {}
+  private raised: Road[] = [];
+  private plane: Query = (x, z) =>
+    this.raised.length
+      ? deckAt(this.raised, { x, z, y: this.car.y }, this.car.yaw)
+      : flat;
   reset(q: XY & { yaw: number }) {
     Object.assign(
       this.car,
-      spawn({ x: q.x, z: q.z, y: 0, h: q.yaw, bank: 0, width: 1, curve: 0 }),
+      spawn({
+        x: q.x,
+        z: q.z,
+        y: q.y ?? 0,
+        h: q.yaw,
+        bank: 0,
+        width: 1,
+        curve: 0,
+      }),
     );
     this.previous = vehicleSnapshot(this.car);
     this.grip = 1;
@@ -164,6 +208,7 @@ export class FreeRoamPhysics {
       x = cell(c.x),
       z = cell(c.z),
       id = key(x, z);
+    this.raised.length = 0;
     this.cobbles = false;
     const paved = rain && this.spec.monsoon ? "asphalt_wet" : "asphalt_dry";
     let edge = Infinity,
@@ -188,14 +233,17 @@ export class FreeRoamPhysics {
         this.near.set(data, features);
       }
       for (const r of features.roads) {
-        edge = Math.min(edge, nearest(r.p, c).distance - r.widthM / 2);
+        if (r.heights) this.raised.push(r);
+        const q = nearest(r.p, c);
+        if (Math.abs(deckHeight(r, q) - c.y) > 0.55) continue;
+        edge = Math.min(edge, q.distance - r.widthM / 2);
         if (edge < -0.15) {
-          this.cobbles = r.name === "Church Street";
-          return paved;
+          this.cobbles ||= r.name === "Church Street";
         }
       }
       park ||= features.parks.some((p) => pointIn(p, c.x, c.z));
     }
+    if (edge < -0.15 || c.y > 0.65) return paved;
     return edge < 0.52
       ? "curb"
       : park
@@ -237,9 +285,9 @@ export class FreeRoamPhysics {
         c.pitchRate +=
           (feel.curbKick / this.tuning.stability) * Math.min(1, c.speedMs / 12);
     }
-    stepCar(c, input, plane, this.tuning, this.spec, surface, () => {
+    stepCar(c, input, this.plane, this.tuning, this.spec, surface, () => {
       traffic?.contact(c, this.spec.mass);
-      for (let pass = 0; pass < 2; pass++) {
+      for (let pass = 0; pass < 2 && c.y < 1.6; pass++) {
         for (const tile of loaded.values()) this.resolve(tile.blocks);
         this.resolve(extra);
         if (!c.hit) break;

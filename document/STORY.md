@@ -17,7 +17,7 @@ The upper-right row has Restart, Camera, Pause and More. More contains the horn,
 
 ## Map and route decisions
 
-[All resolved player, gate, finish and actor coordinates](story-coordinates.csv) include projected metres, heading in radians and approximate WGS84 coordinates. The source references remain in [story_missions.json](../apps/web/src/engine/story/story_missions.json). X increases east, Z south. Yaw zero faces north. Reference waypoints describe narrative locations. The playable gates are interpolated along the graph at equal distance intervals. M07–M10 follow the mapped road graph through the airport corridor. Their hub anchors take priority over the narrative coordinates. The road surface stays flat at flyovers. Buildings, gantries and toll booths are game scenery. The final upload locks at 100% and the player must reach Cargo Road before the deadline.
+[All resolved player, gate, finish and actor coordinates](story-coordinates.csv) include projected metres, heading in radians and approximate WGS84 coordinates. The source references remain in [story_missions.json](../apps/web/src/engine/story/story_missions.json). X increases east, Z south. Yaw zero faces north. Reference waypoints describe narrative locations. The playable gates are interpolated along the graph at equal distance intervals. M07–M10 follow the mapped road graph through the airport corridor. Their hub anchors take priority over the narrative coordinates. Mapped bridge spans use estimated heights and graded approaches. Mission gates and traffic follow the route elevation. Buildings, gantries and toll booths are game scenery. The final upload locks at 100% and the player must reach Cargo Road before the deadline.
 
 | Episode | Playable length | Resolution |
 |---|---:|---|

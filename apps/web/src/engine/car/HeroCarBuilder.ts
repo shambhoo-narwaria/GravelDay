@@ -1,4 +1,5 @@
 import * as T from "three";
+import { berlinettaDoors } from "./Doors";
 import { fitBerlinetta, tuneBerlinetta } from "./Berlinetta";
 import { dispose } from "../Renderer";
 declare const __CAR_FILES__: string[];
@@ -270,7 +271,7 @@ export async function playerSlot(
             : /paint|body|chassis|exterior/i.test(name)
         ) {
           if (!(m instanceof T.MeshPhysicalMaterial)) return m;
-          m.userData.bodyPaint=true;
+          m.userData.bodyPaint = true;
           paints.push({ original: src.color.clone(), material: m });
           m.metalness = 0.62;
           m.roughness = 0.22;
@@ -346,6 +347,14 @@ export async function playerSlot(
     stock.visible = false;
     wheels.splice(0, wheels.length, ...imported);
     body.add(anchor);
+    if (detailed)
+      void berlinettaDoors(scene, compact, () => live)
+        .then((doors) => {
+          if (doors && live) root.userData.doors = doors;
+        })
+        .catch((e) => {
+          if (import.meta.env.DEV) console.warn("Door rig unavailable", e);
+        });
   } catch (err) {
     if (import.meta.env.DEV) console.info("Using built-in car geometry", err);
   }

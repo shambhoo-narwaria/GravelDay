@@ -3,6 +3,7 @@ import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Vehicle } from "@gravelday/shared";
 import { texture } from "../Renderer";
+import { cloneCharacterScene, findMixamoBone } from "../freeRoam/CharacterActor";
 
 export type CabinLayout = {
   seatX: number;
@@ -627,10 +628,234 @@ function batchParts(parent: T.Object3D, moving: T.Object3D[] = []) {
     addMesh(parent, geo, mat);
   }
 }
+const _axisX = new T.Vector3(1, 0, 0);
+const _axisY = new T.Vector3(0, 1, 0);
+const _axisZ = new T.Vector3(0, 0, 1);
+const _qParent = new T.Quaternion();
+const _qWorld = new T.Quaternion();
+const _qDelta = new T.Quaternion();
+const _vBone = new T.Vector3();
+const _vChild = new T.Vector3();
+const _vCur = new T.Vector3();
+const _vDst = new T.Vector3();
+const _vTarget = new T.Vector3();
+const _vElbow = new T.Vector3();
+
+const _qRef = new T.Quaternion();
+const _vAxis = new T.Vector3();
+
+function rotBoneWorld(
+  bone: T.Object3D | undefined,
+  axis: T.Vector3,
+  rad: number,
+  refSpace?: T.Object3D,
+) {
+  if (!bone?.parent || Math.abs(rad) < 1e-6) return;
+  bone.updateWorldMatrix(true, false);
+  _vAxis.copy(axis);
+  if (refSpace) {
+    refSpace.updateWorldMatrix(true, false);
+    refSpace.getWorldQuaternion(_qRef);
+    _vAxis.applyQuaternion(_qRef);
+  }
+  _vAxis.normalize();
+  bone.parent.getWorldQuaternion(_qParent);
+  bone.getWorldQuaternion(_qWorld);
+  _qDelta.setFromAxisAngle(_vAxis, rad);
+  _qWorld.premultiply(_qDelta);
+  bone.quaternion.copy(_qParent.invert().multiply(_qWorld));
+  bone.updateMatrixWorld(true);
+}
+
+function aimBoneWorld(
+  bone: T.Object3D | undefined,
+  child: T.Object3D | undefined,
+  targetWorld: T.Vector3,
+) {
+  if (!bone?.parent || !child) return;
+  bone.updateWorldMatrix(true, true);
+  _vBone.setFromMatrixPosition(bone.matrixWorld);
+  _vChild.setFromMatrixPosition(child.matrixWorld);
+  _vCur.subVectors(_vChild, _vBone);
+  _vDst.subVectors(targetWorld, _vBone);
+  if (_vCur.lengthSq() < 1e-8 || _vDst.lengthSq() < 1e-8) return;
+  _vCur.normalize();
+  _vDst.normalize();
+  _qDelta.setFromUnitVectors(_vCur, _vDst);
+  bone.parent.getWorldQuaternion(_qParent);
+  bone.getWorldQuaternion(_qWorld);
+  _qWorld.premultiply(_qDelta);
+  bone.quaternion.copy(_qParent.invert().multiply(_qWorld));
+  bone.updateMatrixWorld(true);
+}
+
+export type SeatedGlbRig = {
+  holder: T.Group;
+  scene: T.Group;
+  isDriver: boolean;
+  spine?: T.Object3D;
+  head?: T.Object3D;
+  leftArm?: T.Object3D;
+  leftFore?: T.Object3D;
+  leftHand?: T.Object3D;
+  rightArm?: T.Object3D;
+  rightFore?: T.Object3D;
+  rightHand?: T.Object3D;
+  baseSpineQ?: T.Quaternion;
+  baseHeadQ?: T.Quaternion;
+  baseLeftArmQ?: T.Quaternion;
+  baseLeftForeQ?: T.Quaternion;
+  baseRightArmQ?: T.Quaternion;
+  baseRightForeQ?: T.Quaternion;
+};
+
+export function poseSeatedGlb(
+  scene: T.Group,
+  isDriver: boolean,
+  layout: CabinLayout,
+): SeatedGlbRig {
+  const holder = new T.Group();
+  holder.name = isDriver ? "SeatedGLB-Boy" : "SeatedGLB-Girl";
+  scene.position.set(0, 0, 0);
+  scene.rotation.set(0, Math.PI, 0); // OpenGame GLBs face +Z -> rotate to car forward (-Z)
+  scene.scale.setScalar(isDriver ? 0.88 : 0.85);
+  holder.add(scene);
+  holder.updateMatrixWorld(true);
+
+  const byName = (name: string) => findMixamoBone(scene, name);
+
+  const leftUpLeg = byName("LeftUpLeg");
+  const rightUpLeg = byName("RightUpLeg");
+  const leftLeg = byName("LeftLeg");
+  const rightLeg = byName("RightLeg");
+  const spine = byName("Spine");
+  const spine1 = byName("Spine1");
+  const neck = byName("Neck");
+  const head = byName("Head");
+  const hips = byName("Hips");
+  const leftArm = byName("LeftArm");
+  const leftFore = byName("LeftForeArm");
+  const leftHand = byName("LeftHand");
+  const rightArm = byName("RightArm");
+  const rightFore = byName("RightForeArm");
+  const rightHand = byName("RightHand");
+
+  // Sports-car seated pose: thighs raised forward and knees bent cleanly above the car floor
+  rotBoneWorld(leftUpLeg, _axisX, 1.68);
+  rotBoneWorld(rightUpLeg, _axisX, 1.68);
+  rotBoneWorld(leftUpLeg, _axisY, 0.04);
+  rotBoneWorld(rightUpLeg, _axisY, -0.04);
+  rotBoneWorld(leftLeg, _axisX, -0.82);
+  rotBoneWorld(rightLeg, _axisX, -0.82);
+
+  // Relaxed sporty seat recline with upright gaze through the windscreen
+  rotBoneWorld(spine, _axisX, 0.12);
+  rotBoneWorld(spine1, _axisX, 0.05);
+  rotBoneWorld(neck, _axisX, -0.14);
+  if (!isDriver) rotBoneWorld(spine, _axisY, 0.08);
+
+  // Anchor hips directly onto the seat cushion in holder-local space
+  if (hips) {
+    hips.updateWorldMatrix(true, false);
+    const hp = new T.Vector3().setFromMatrixPosition(hips.matrixWorld);
+    scene.position.set(
+      -hp.x,
+      (isDriver ? 0.04 : 0.05) - hp.y,
+      (isDriver ? -0.07 : 0.02) - hp.z,
+    );
+    holder.updateMatrixWorld(true);
+  }
+
+  const rig: SeatedGlbRig = {
+    holder,
+    scene,
+    isDriver,
+    spine,
+    head,
+    leftArm,
+    leftFore,
+    leftHand,
+    rightArm,
+    rightFore,
+    rightHand,
+    baseSpineQ: spine?.quaternion.clone(),
+    baseHeadQ: head?.quaternion.clone(),
+    baseLeftArmQ: leftArm?.quaternion.clone(),
+    baseLeftForeQ: leftFore?.quaternion.clone(),
+    baseRightArmQ: rightArm?.quaternion.clone(),
+    baseRightForeQ: rightFore?.quaternion.clone(),
+  };
+
+  if (isDriver) {
+    aimDriverHands(rig, layout, 0);
+  } else {
+    aimBoneWorld(leftArm, leftFore, _vElbow.set(-0.19, 0.17, 0.0));
+    aimBoneWorld(leftFore, leftHand, _vTarget.set(-0.09, 0.12, -0.22));
+    aimBoneWorld(rightArm, rightFore, _vElbow.set(0.19, 0.17, 0.0));
+    aimBoneWorld(rightFore, rightHand, _vTarget.set(0.09, 0.12, -0.22));
+  }
+
+  scene.traverse((o) => {
+    if ((o as T.Mesh).isMesh) {
+      const m = o as T.Mesh;
+      m.castShadow = false;
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+    }
+  });
+  return rig;
+}
+
+function aimDriverHands(
+  rig: SeatedGlbRig,
+  layout: CabinLayout,
+  steerAngle: number,
+) {
+  if (!rig.leftArm || !rig.leftFore || !rig.leftHand || !rig.rightArm || !rig.rightFore || !rig.rightHand) {
+    return;
+  }
+  // Reset arms to clean rest pose before re-aiming so twist never accumulates over time
+  if (rig.baseLeftArmQ) rig.leftArm.quaternion.copy(rig.baseLeftArmQ);
+  if (rig.baseLeftForeQ) rig.leftFore.quaternion.copy(rig.baseLeftForeQ);
+  if (rig.baseRightArmQ) rig.rightArm.quaternion.copy(rig.baseRightArmQ);
+  if (rig.baseRightForeQ) rig.rightFore.quaternion.copy(rig.baseRightForeQ);
+  rig.holder.updateMatrixWorld(true);
+  const wheelY = (layout.wheelY - layout.seatY) / layout.scale;
+  const wheelZ = Math.max(-0.46, (layout.wheelZ - layout.seatZ) / layout.scale + 0.06);
+  const wheelSpin = T.MathUtils.clamp(-steerAngle * 1.45, -0.62, 0.62);
+  const rimR = 0.16;
+  const cos = Math.cos(wheelSpin);
+  const sin = Math.sin(wheelSpin);
+
+  // Convert seat-local wheel targets to world space (matches holder world matrix)
+  const toWorld = (v: T.Vector3) => v.applyMatrix4(rig.holder.matrixWorld);
+
+  const lHandTarget = toWorld(
+    new T.Vector3(-rimR * cos, wheelY - rimR * sin, wheelZ),
+  );
+  const lElbowTarget = toWorld(
+    new T.Vector3(-0.23, wheelY - 0.1, wheelZ + 0.25),
+  );
+  aimBoneWorld(rig.leftArm, rig.leftFore, lElbowTarget);
+  aimBoneWorld(rig.leftFore, rig.leftHand, lHandTarget);
+
+  const rHandTarget = toWorld(
+    new T.Vector3(rimR * cos, wheelY + rimR * sin, wheelZ),
+  );
+  const rElbowTarget = toWorld(
+    new T.Vector3(0.23, wheelY - 0.1, wheelZ + 0.25),
+  );
+  aimBoneWorld(rig.rightArm, rig.rightFore, rElbowTarget);
+  aimBoneWorld(rig.rightFore, rig.rightHand, rHandTarget);
+}
+
 export class CabinOccupants {
   readonly group = new T.Group();
   private boy: ReturnType<typeof buildBoyDriver>;
   private girl: ReturnType<typeof buildGirlfriendPassenger>;
+  private boyGlb?: SeatedGlbRig;
+  private girlGlb?: SeatedGlbRig;
+  private glbRequested = false;
   private readonly toTorso = new T.Matrix4();
   private layout: CabinLayout;
 
@@ -647,7 +872,7 @@ export class CabinOccupants {
       sheenColor: new T.Color(0xf2bda0),
     });
     const girlSkin = new T.MeshPhysicalMaterial({
-      color: 0xe5a47d,
+      color: 0xdca07b,
       roughness: 0.52,
       sheen: 0.28,
       sheenRoughness: 0.65,
@@ -659,27 +884,27 @@ export class CabinOccupants {
       metalness: 0.05,
     });
     const girlHair = new T.MeshStandardMaterial({
-      map: hairTexture("#30191d", "#995947"),
+      map: hairTexture("#2a1916", "#6f4b3c"),
       roughness: 0.48,
       metalness: 0.08,
     });
     const jacket = new T.MeshPhysicalMaterial({
-      map: fabricTexture("#187e87", "#78c7bb", 16),
-      roughness: 0.62,
-      sheen: 0.3,
+      map: fabricTexture("#5c3b28", "#78513a", 16),
+      roughness: 0.58,
+      sheen: 0.25,
       sheenRoughness: 0.8,
-      sheenColor: new T.Color(0x428b96),
+      sheenColor: new T.Color(0x7c543c),
     });
     const shirt = new T.MeshStandardMaterial({
-      map: fabricTexture("#ebe6de", "#d4cec4", 12),
+      map: fabricTexture("#b8b3aa", "#9e9990", 12),
       roughness: 0.82,
     });
     const top = new T.MeshPhysicalMaterial({
-      map: fabricTexture("#eb587d", "#ffaab0", 18),
-      roughness: 0.68,
-      sheen: 0.35,
+      map: fabricTexture("#2d3036", "#424750", 18),
+      roughness: 0.72,
+      sheen: 0.25,
       sheenRoughness: 0.78,
-      sheenColor: new T.Color(0xe0768b),
+      sheenColor: new T.Color(0x4b515c),
     });
     const jeans = new T.MeshStandardMaterial({
       map: fabricTexture("#222b3d", "#33415c", 22),
@@ -747,6 +972,27 @@ export class CabinOccupants {
     this.applyLayout(layout);
   }
 
+  private loadGlbOccupants() {
+    if (this.glbRequested || typeof window === "undefined") return;
+    this.glbRequested = true;
+    void Promise.all([
+      cloneCharacterScene("boy").catch(() => null),
+      cloneCharacterScene("girl").catch(() => null),
+    ]).then(([boyRes, girlRes]) => {
+      if (boyRes) {
+        this.boyGlb = poseSeatedGlb(boyRes.scene, true, this.layout);
+        this.group.add(this.boyGlb.holder);
+        this.boy.root.visible = false;
+      }
+      if (girlRes) {
+        this.girlGlb = poseSeatedGlb(girlRes.scene, false, this.layout);
+        this.group.add(this.girlGlb.holder);
+        this.girl.root.visible = false;
+      }
+      this.applyLayout(this.layout);
+    });
+  }
+
   applyLayout(layout: CabinLayout) {
     this.layout = layout;
     this.boy.root.position.set(-layout.seatX, layout.seatY, layout.seatZ);
@@ -765,6 +1011,20 @@ export class CabinOccupants {
     );
     this.girl.root.scale.setScalar(layout.scale * 0.95);
     this.poseDriverArms(0);
+
+    if (this.boyGlb) {
+      this.boyGlb.holder.position.set(-layout.seatX, layout.seatY, layout.seatZ);
+      this.boyGlb.holder.scale.setScalar(layout.scale);
+      aimDriverHands(this.boyGlb, layout, 0);
+    }
+    if (this.girlGlb) {
+      this.girlGlb.holder.position.set(
+        layout.seatX,
+        layout.seatY + 0.01,
+        layout.seatZ + 0.015,
+      );
+      this.girlGlb.holder.scale.setScalar(layout.scale);
+    }
   }
 
   private poseDriverArms(steerAngle: number) {
@@ -793,13 +1053,14 @@ export class CabinOccupants {
     }
   }
 
+  seats(driver:boolean,passenger:boolean){
+    (this.boyGlb?.holder??this.boy.root).visible=driver;
+    (this.girlGlb?.holder??this.girl.root).visible=passenger;
+  }
   update(v: Vehicle, cam: number, visible: boolean, reduced = false) {
     this.group.visible = visible;
     if (!visible) return;
-    // Hide the driver in cockpit view so his head never blocks the eye camera,
-    // while keeping his girlfriend clearly visible in the passenger seat beside you.
-    this.boy.root.visible = cam !== 3;
-    this.girl.root.visible = true;
+    this.loadGlbOccupants();
 
     const steer = v.steerAngle;
     const roll = reduced
@@ -808,35 +1069,83 @@ export class CabinOccupants {
     const pitch = reduced
       ? 0
       : T.MathUtils.clamp(v.bodyPitchRad * 1.25, -0.1, 0.1);
-    const breath = reduced ? 0 : Math.sin(v.phase * 2.1) * 0.012;
-
-    this.boy.torso.rotation.set(0.065 + pitch, 0, -roll * 0.7);
-    this.boy.chest.scale.set(1 + breath, 1, 1 + breath * 1.4);
-    // Brief shared look while parked. Fade immediately as the car pulls away.
     const speed = Math.abs(v.speedMs);
     const idle = reduced ? 0 : 1 - T.MathUtils.smoothstep(speed, 0.04, 0.45);
     const look = (delay: number) =>
       idle * Math.max(0, Math.sin((v.phase - delay) * 0.76)) ** 4;
     const reply = look(0.25);
-    this.boy.head.rotation.set(
-      -pitch * 0.45 - 0.035 * reply,
-      -steer * 0.58 - 0.58 * reply,
-      -roll * 0.42 - 0.08 * reply,
-    );
-    this.poseDriverArms(steer);
-    const wind = reduced ? 0 : Math.min(1, speed / 21);
-    const glance = 0.06 + 0.67 * look(0);
-    this.girl.torso.rotation.set(0.075 + pitch * 1.15, 0.09, -roll * 0.95);
-    this.girl.chest.scale.set(1 + breath * 0.9, 1, 1 + breath * 1.3);
-    this.girl.head.rotation.set(
-      -pitch * 0.35,
-      glance - steer * 0.2,
-      -roll * 0.52 + 0.11 * look(0),
-    );
-    this.girl.hairFlow.rotation.set(
-      Math.max(0, pitch * 0.8) - wind * (0.22 + 0.044 * Math.sin(v.phase * 11)),
-      wind * 0.045 * Math.sin(v.phase * 6),
-      -roll * 0.85,
-    );
+
+    // Photoreal GLB couple seated inside the car (matches On-Foot Mode characters 1:1)
+    if (this.boyGlb) {
+      this.boy.root.visible = false;
+      this.boyGlb.holder.visible = cam !== 3;
+      if (this.boyGlb.holder.visible) {
+        if (this.boyGlb.spine && this.boyGlb.baseSpineQ) {
+          this.boyGlb.spine.quaternion.copy(this.boyGlb.baseSpineQ);
+          rotBoneWorld(this.boyGlb.spine, _axisX, pitch * 0.75, this.boyGlb.holder);
+          rotBoneWorld(this.boyGlb.spine, _axisZ, -roll * 0.65, this.boyGlb.holder);
+        }
+        if (this.boyGlb.head && this.boyGlb.baseHeadQ) {
+          this.boyGlb.head.quaternion.copy(this.boyGlb.baseHeadQ);
+          rotBoneWorld(
+            this.boyGlb.head,
+            _axisY,
+            -steer * 0.45 - 0.42 * reply,
+            this.boyGlb.holder,
+          );
+          rotBoneWorld(this.boyGlb.head, _axisX, -pitch * 0.35, this.boyGlb.holder);
+        }
+        aimDriverHands(this.boyGlb, this.layout, steer);
+      }
+    } else {
+      // Hide the driver in cockpit view so his head never blocks the eye camera
+      this.boy.root.visible = cam !== 3;
+      const breath = reduced ? 0 : Math.sin(v.phase * 2.1) * 0.012;
+      this.boy.torso.rotation.set(0.065 + pitch, 0, -roll * 0.7);
+      this.boy.chest.scale.set(1 + breath, 1, 1 + breath * 1.4);
+      this.boy.head.rotation.set(
+        -pitch * 0.45 - 0.035 * reply,
+        -steer * 0.58 - 0.58 * reply,
+        -roll * 0.42 - 0.08 * reply,
+      );
+      this.poseDriverArms(steer);
+    }
+
+    if (this.girlGlb) {
+      this.girl.root.visible = false;
+      this.girlGlb.holder.visible = true;
+      if (this.girlGlb.spine && this.girlGlb.baseSpineQ) {
+        this.girlGlb.spine.quaternion.copy(this.girlGlb.baseSpineQ);
+        rotBoneWorld(this.girlGlb.spine, _axisX, pitch * 0.9, this.girlGlb.holder);
+        rotBoneWorld(this.girlGlb.spine, _axisZ, -roll * 0.8, this.girlGlb.holder);
+      }
+      if (this.girlGlb.head && this.girlGlb.baseHeadQ) {
+        this.girlGlb.head.quaternion.copy(this.girlGlb.baseHeadQ);
+        rotBoneWorld(
+          this.girlGlb.head,
+          _axisY,
+          0.06 + 0.48 * look(0) - steer * 0.18,
+          this.girlGlb.holder,
+        );
+        rotBoneWorld(this.girlGlb.head, _axisX, -pitch * 0.3, this.girlGlb.holder);
+      }
+    } else {
+      this.girl.root.visible = true;
+      const breath = reduced ? 0 : Math.sin(v.phase * 2.1) * 0.012;
+      const wind = reduced ? 0 : Math.min(1, speed / 21);
+      const glance = 0.06 + 0.67 * look(0);
+      this.girl.torso.rotation.set(0.075 + pitch * 1.15, 0.09, -roll * 0.95);
+      this.girl.chest.scale.set(1 + breath * 0.9, 1, 1 + breath * 1.3);
+      this.girl.head.rotation.set(
+        -pitch * 0.35,
+        glance - steer * 0.2,
+        -roll * 0.52 + 0.11 * look(0),
+      );
+      this.girl.hairFlow.rotation.set(
+        Math.max(0, pitch * 0.8) - wind * (0.22 + 0.044 * Math.sin(v.phase * 11)),
+        wind * 0.045 * Math.sin(v.phase * 6),
+        -roll * 0.85,
+      );
+    }
   }
 }

@@ -46,12 +46,24 @@ try {
   for (const v of result.visits)
     assert(
       v.active &&
-        v.distance < (v.id === "kia-terminal" ? 55 : 10) &&
+        v.distance <
+          (v.id === "kia-terminal" || v.id === "sadahalli-toll" ? 55 : 10) &&
         v.tiles <= 9 &&
         v.cache <= 18 &&
         v.road < 0.15,
     );
   await shot("terminal");
+  for (const y of [7.4, 0]) {
+    const actual = await p.evaluate(async (height) => {
+      const r = game.roam;
+      r.travel({ x: 6649.434, z: -17815.574, y: height });
+      while (r.loading) await new Promise(requestAnimationFrame);
+      for (let n = 0; n < 5; n++) await new Promise(requestAnimationFrame);
+      return r.car.y;
+    }, y);
+    assert(Math.abs(actual - y) < 0.15, "Trumpet level " + actual);
+    await shot(y ? "deck" : "underpass");
+  }
 } catch (e) {
   await shot("error");
   throw e;

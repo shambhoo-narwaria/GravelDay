@@ -1,3 +1,5 @@
+import { bays } from "../engine/freeRoam/CityLife";
+import { CAFE_NARWARIA_SPOT } from "../engine/freeRoam/OnFootController";
 import { nightlife } from "../engine/freeRoam/nightlife";
 import type { FreeRoam } from "../engine/freeRoam/FreeRoam";
 import {
@@ -43,17 +45,24 @@ export function paintMap(
   const c = el.getContext("2d")!;
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   const b = atlas.manifest.boundsM,
-    car = session?.car;
+    car = session?.car,
+    onFoot = session?.onFoot?.active ? session.onFoot : undefined;
   // Lead the radar along the car's heading and zoom out with speed.
   const span =
-    radar && car ? 218 + Math.min(245, Math.abs(car.speedMs) * 5.5) : 365;
+    radar && onFoot
+      ? 122
+      : radar && car
+        ? 218 + Math.min(245, Math.abs(car.speedMs) * 5.5)
+        : 365;
   const v =
-    radar && car
-      ? {
-          x: car.x + Math.sin(car.yaw) * span * 0.13,
-          z: car.z - Math.cos(car.yaw) * span * 0.13,
-        }
-      : view;
+    radar && onFoot
+      ? { x: onFoot.boy.x, z: onFoot.boy.z }
+      : radar && car
+        ? {
+            x: car.x + Math.sin(car.yaw) * span * 0.13,
+            z: car.z - Math.cos(car.yaw) * span * 0.13,
+          }
+        : view;
   const a = radar ? w / span : fitScale(el, atlas) * view.zoom;
   const { streets, overview } = atlas;
   const route = plan ? plan.route : session?.route;
@@ -70,7 +79,8 @@ export function paintMap(
   c.fillRect(0, 0, w, h);
   c.save();
   c.translate(w / 2, h / 2);
-  if (radar && car) c.rotate(-car.yaw);
+  if (radar && onFoot) c.rotate(-onFoot.camYaw);
+  else if (radar && car) c.rotate(-car.yaw);
   c.scale(a, a);
   c.translate(-v.x, -v.z);
   c.lineJoin = "round";
@@ -307,10 +317,77 @@ export function paintMap(
       }
   }
   if (radar && destination) dot(route?.end ?? destination, 6, "#ffbc36");
-  if (car) {
+  if (session?.life) {
+    if (session.personal) dot(session.personal, 5, "#58faff");
+    for (const cop of session.traffic?.flow.special ?? [])
+      if (cop.role === "patrol")
+        dot(
+          cop,
+          5,
+          Math.floor(performance.now() / 230) % 2 ? "#ff3656" : "#458aff",
+        );
+    for (const b of [...bays, CAFE_NARWARIA_SPOT]) {
+      const coffee = b === CAFE_NARWARIA_SPOT;
+      dot(b, 8, coffee ? "#ffbf50" : "#49febb");
+      c.save();
+      c.translate(b.x, b.z);
+      if (radar) c.rotate(onFoot?.camYaw ?? car?.yaw ?? 0);
+      c.scale(1 / a, 1 / a);
+      c.strokeStyle = "#102330";
+      c.lineWidth = 1.8;
+      c.beginPath();
+      if (coffee) {
+        c.rect(-4, -2, 6, 5);
+        c.arc(3, 0, 2, -1.57, 1.57);
+        c.moveTo(-2, -5);
+        c.lineTo(-2, -3);
+      } else {
+        c.moveTo(-4, 4);
+        c.lineTo(1, -1);
+        c.arc(2, -2, 3, -1.7, 0.3, true);
+      }
+      c.stroke();
+      c.restore();
+      if (!radar) hits.push({ ...project(b), w: 9, h: 9, place: b });
+    }
+    if (destination?.name === "Map pin") {
+      dot(destination, 8, "#ae6aff");
+      dot(destination, 3, "#ffd465");
+    }
+  }
+  if (onFoot && car) {
+    // Parked car icon so player can always find their ride on foot
     c.save();
     c.translate(car.x, car.z);
     c.rotate(car.yaw);
+    c.scale(1 / a, 1 / a);
+    c.fillStyle = "#68f4db";
+    c.strokeStyle = "#082032";
+    c.lineWidth = 2;
+    c.beginPath();
+    c.roundRect(-5, -8, 10, 16, 3);
+    c.fill();
+    c.stroke();
+    c.restore();
+    // Girlfriend companion dot
+    dot(onFoot.girl, 4.5, "#ff7aa8");
+  }
+  const arrowPos = onFoot ? onFoot.boy : car;
+  if (arrowPos) {
+    c.save();
+    c.translate(arrowPos.x, arrowPos.z);
+    if (radar && session?.life) {
+      c.save();
+      c.rotate(onFoot?.camYaw ?? arrowPos.yaw + session.game.rig.lookYaw);
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.arc(0, 0, 43 / a, -2.17, -0.97);
+      c.closePath();
+      c.fillStyle = "#bfeaff44";
+      c.fill();
+      c.restore();
+    }
+    c.rotate(arrowPos.yaw);
     c.scale(1 / a, 1 / a);
     c.beginPath();
     c.moveTo(0, -11);
@@ -330,14 +407,15 @@ export function paintMap(
   c.textAlign = "center";
   c.lineJoin = "round";
   if (radar) {
-    if (car) {
+    const northYaw = onFoot ? onFoot.camYaw : car?.yaw;
+    if (northYaw !== undefined) {
       const r = w * 0.4;
       c.font = "bold 11px Arial";
       c.fillStyle = "#fff";
       c.fillText(
         "N",
-        w / 2 - Math.sin(car.yaw) * r,
-        h / 2 - Math.cos(car.yaw) * r,
+        w / 2 - Math.sin(northYaw) * r,
+        h / 2 - Math.cos(northYaw) * r,
       );
     }
     return a;
@@ -419,7 +497,7 @@ export function paintMap(
       route?.end ?? destination,
       "B",
       destination,
-      "#ffbf46",
+      destination.name === "Map pin" ? "#c495ff" : "#ffbf46",
       !!start && start.z <= destination.z,
     );
   // Protect the navigation line from long street labels and place names.

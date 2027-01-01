@@ -265,7 +265,14 @@ test("story cloud sync merges guest/offline progress, isolates accounts, and han
 });
 
 test("story radio selects character voices, respects toggles/mute, and cancels on stop", () => {
-  for (const speaker of ["KABIR", "ROHAN", "MEERA", "VIKRAM", "KIRAN", "UNKNOWN"]) {
+  for (const speaker of [
+    "KABIR",
+    "ROHAN",
+    "MEERA",
+    "VIKRAM",
+    "KIRAN",
+    "UNKNOWN",
+  ]) {
     const p = speakerProfile(speaker);
     expect(p).toBe(SPEAKER_PROFILES[speaker]);
     expect(p.chirpHz[0]).toBeGreaterThan(400);
@@ -280,9 +287,17 @@ test("story radio selects character voices, respects toggles/mute, and cancels o
   expect(pickSpeechVoice(fakeVoices, true)?.name).toBe("Microsoft Heera");
   expect(pickSpeechVoice(fakeVoices, false)?.name).toBe("Microsoft Ravi");
 
-  const spoken: Array<{ text: string; pitch: number; rate: number; volume: number }> = [];
+  const spoken: Array<{
+    text: string;
+    pitch: number;
+    rate: number;
+    volume: number;
+  }> = [];
   let cancels = 0;
-  const origSynth = Object.getOwnPropertyDescriptor(globalThis, "speechSynthesis");
+  const origSynth = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "speechSynthesis",
+  );
   const origUtt = Object.getOwnPropertyDescriptor(
     globalThis,
     "SpeechSynthesisUtterance",
@@ -357,7 +372,8 @@ test("story radio selects character voices, respects toggles/mute, and cancels o
     else delete (globalThis as Record<string, unknown>).speechSynthesis;
     if (origUtt)
       Object.defineProperty(globalThis, "SpeechSynthesisUtterance", origUtt);
-    else delete (globalThis as Record<string, unknown>).SpeechSynthesisUtterance;
+    else
+      delete (globalThis as Record<string, unknown>).SpeechSynthesisUtterance;
   }
 });
 
@@ -402,6 +418,7 @@ test("route simulations can clear all ten missions against the moving actors", (
       const p = pointAt(route, at);
       Object.assign(car, {
         x: p.x,
+        y: p.y,
         z: p.z,
         yaw: p.yaw,
         speedMs: speed,

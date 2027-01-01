@@ -4,7 +4,7 @@ import { segmentAt, type Route } from "./Navigation";
 // Use metres from the original route for progress, even where a rounded
 // corner takes a shorter path. Turn prompts and arrival use those same metres.
 export function guidePoints({ points }: Route) {
-  const smooth: { x: number; z: number; meters: number }[] = [];
+  const smooth: { y?: number; x: number; z: number; meters: number }[] = [];
   for (const [i, p] of points.entries()) {
     const a = points[i - 1],
       b = points[i + 1];
@@ -29,6 +29,7 @@ export function guidePoints({ points }: Route) {
         u = ((1 - t) ** 2 * trim) / before,
         v = (t * t * trim) / after;
       smooth.push({
+        y: (p.y ?? 0) * (1 - u - v) + (a.y ?? 0) * u + (b.y ?? 0) * v,
         x: p.x + u * (a.x - p.x) + v * (b.x - p.x),
         z: p.z + u * (a.z - p.z) + v * (b.z - p.z),
         meters: p.meters + trim * (2 * t - 1),
@@ -111,7 +112,7 @@ export class RouteRibbon extends T.Mesh<T.BufferGeometry, T.ShaderMaterial> {
       const x = Math.cos(yaw) * 1.03,
         z = Math.sin(yaw) * 1.03;
       for (const side of [-1, 1]) {
-        pos.push(p.x + side * x, 0.087, p.z + side * z);
+        pos.push(p.x + side * x, (p.y ?? 0) + 0.1, p.z + side * z);
         uv.push(side, p.meters);
       }
       const j = i * 2;

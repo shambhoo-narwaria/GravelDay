@@ -382,3 +382,35 @@
     display: none;
   }
 }
+
+.hud.roaming .drive-shortcuts button[aria-pressed="true"] {
+  background: #174039;
+  color: #a6ffe9;
+  border-color: #53c8ae;
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .hud.roaming
+    .drive-tools
+    .driving-options:has(.drive-shortcuts button[aria-pressed]) {
+    width: min(534px, 72vw);
+    max-height: calc(
+      100dvh - var(--tools-y) - var(--tools-height) - var(--above) - 28px
+    );
+  }
+  .hud.roaming .drive-tools .drive-shortcuts:has(button[aria-pressed]) {
+    overflow-x: auto;
+    touch-action: pan-x;
+    scrollbar-width: thin;
+  }
+  .hud.roaming .drive-tools .drive-shortcuts:has(button[aria-pressed]) button {
+    flex: 1 0 64px;
+    font-size: 13px;
+    gap: 2px;
+  }
+}
+@media (orientation: portrait) {
+  .hud.roaming .drive-tools .drive-shortcuts:has(button[aria-pressed]) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

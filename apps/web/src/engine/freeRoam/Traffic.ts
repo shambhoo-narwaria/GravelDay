@@ -356,6 +356,7 @@ export class Traffic {
     d = 1,
     col?: number,
     roll = 0,
+    pitch = 0,
   ) {
     if (m.count >= m.instanceMatrix.count) return;
     const mat = this.matrix.makeRotationY(-yaw),
@@ -365,6 +366,7 @@ export class Traffic {
     e[5] = h;
     e[8] *= d;
     e[10] *= d;
+    if (pitch) mat.multiply(this.lean.makeRotationX(pitch));
     if (roll) mat.multiply(this.lean.makeRotationZ(roll));
     mat.setPosition(x, y, z);
     if (col !== undefined) m.setColorAt(m.count, this.colour.setHex(col));
@@ -373,17 +375,19 @@ export class Traffic {
   private drawCar(v: Driver) {
     const { x, z, yaw, kind } = v;
     const idx =
-      v.role && v.role !== "pace"
-        ? v.role === "tail"
-          ? 8
-          : v.role === "rival"
-            ? 7
-            : 9
-        : v.parked && kind === "auto"
-          ? 6
-          : kind === "car"
-            ? [0, 4, 5][v.paint % 3]
-            : kinds.indexOf(kind);
+      v.role === "patrol"
+        ? 0
+        : v.role && v.role !== "pace"
+          ? v.role === "tail"
+            ? 8
+            : v.role === "rival"
+              ? 7
+              : 9
+          : v.parked && kind === "auto"
+            ? 6
+            : kind === "car"
+              ? [0, 4, 5][v.paint % 3]
+              : kinds.indexOf(kind);
     const lean = (v.motion?.lean ?? 0) + (v.motion?.fall ?? 0);
     const dents = this.models[idx].geometry.getAttribute("gdHit");
     const d = v.dent;
@@ -401,7 +405,19 @@ export class Traffic {
             : 1.17,
     );
     dents.needsUpdate = true;
-    this.push(this.models[idx], x, 0.046, z, yaw, 1, 1, 1, undefined, lean);
+    this.push(
+      this.models[idx],
+      x,
+      (v.y ?? 0) + 0.046,
+      z,
+      yaw,
+      1,
+      1,
+      1,
+      undefined,
+      lean,
+      v.pitch,
+    );
     const bus = kind === "bus",
       bike = kind === "bike",
       auto = kind === "auto";
@@ -411,7 +427,7 @@ export class Traffic {
     this.push(
       this.shadow,
       x,
-      0.068,
+      (v.y ?? 0) + 0.068,
       z,
       yaw,
       bus ? 2.44 : bike ? 0.58 : auto ? 1.42 : 1.81,
@@ -423,7 +439,7 @@ export class Traffic {
         this.push(
           this.boards,
           x - sin * s * 4.71,
-          2.877,
+          (v.y ?? 0) + 2.877,
           z + cos * s * 4.71,
           yaw + (s < 0 ? Math.PI : 0),
         );
@@ -434,7 +450,7 @@ export class Traffic {
         this.push(
           this.brake,
           x - sin * back + cos * side,
-          (bus ? 1.17 : auto ? 0.64 : 0.77) + 0.046,
+          (v.y ?? 0) + (bus ? 1.17 : auto ? 0.64 : 0.77) + 0.046,
           z + cos * back + sin * side,
           yaw,
           bus || auto || bike ? 0.12 : 0.4,

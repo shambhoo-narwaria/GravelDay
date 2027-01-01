@@ -133,6 +133,7 @@ export function collide(
   lengthB: number,
   hook?: ContactHook,
 ) {
+  if (Math.abs((a.y ?? 0) - (b.y ?? 0)) > 2.5) return;
   const x = a.x - b.x,
     z = a.z - b.z;
   const reach = (lengthA + lengthB) * 0.5;

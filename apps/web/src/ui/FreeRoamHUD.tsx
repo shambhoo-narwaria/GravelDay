@@ -6,6 +6,8 @@ import {
   ArrowUp,
   ArrowUpDown,
   Flag,
+  Footprints,
+  Volume2,
   Undo2,
   Focus,
   Camera,
@@ -21,11 +23,14 @@ import {
   MapPin,
 } from "lucide-react";
 import { clamp } from "@gravelday/shared";
+import { bays } from "../engine/freeRoam/CityLife";
+import { CAFE_NARWARIA_SPOT } from "../engine/freeRoam/OnFootController";
 import { nightlife } from "../engine/freeRoam/nightlife";
 import { game as g, modal, toast } from "../store";
 import { DrivePanel, Instruments } from "./DrivePanel";
 import { MoodSelector } from "./MoodSelector";
 import { Fullscreen, TouchControls } from "./TouchControls";
+import { OnFootControls } from "./OnFootControls";
 import {
   dist,
   inside,
@@ -233,6 +238,7 @@ function CityMap({
       onSelect?.({
         x: road?.x ?? point.x,
         z: road?.z ?? point.z,
+        y: road?.y,
         name: "Map pin",
       });
     }
@@ -252,6 +258,14 @@ function CityMap({
       >
         <canvas ref={ref} />
         <span aria-hidden="true">M</span>
+        {g.roam?.onFoot?.active && g.roam.onFoot.stamina < 1 && (
+          <meter
+            className="stamina"
+            aria-label="Stamina"
+            value={g.roam.onFoot.stamina}
+            max={1}
+          />
+        )}
       </button>
     );
   return (
@@ -330,7 +344,12 @@ export function MapScreen({
   const { heroes, region } = atlas.manifest;
   const [current] = useState<Label | undefined>(() =>
     session && !session.loading
-      ? { x: session.car.x, z: session.car.z, name: "Current position" }
+      ? {
+          x: session.playerPos.x,
+          z: session.playerPos.z,
+          y: session.playerPos.y,
+          name: "Current position",
+        }
       : undefined,
   );
   const [from, setFrom] = useState<Label>(
@@ -385,7 +404,7 @@ export function MapScreen({
     const role = start ? "start" : "destination";
     const p = start ? from : to,
       label = start ? "Start" : "Destination";
-    const options: Label[] = [...heroes];
+    const options: Label[] = [...heroes, ...bays, CAFE_NARWARIA_SPOT];
     if (start && current) options.unshift(current);
     const places: Label[] = [...options, ...nightlife];
     if (p && !places.some((h) => h.name === p.name)) options.unshift(p);
@@ -569,7 +588,8 @@ export function MapScreen({
 }
 
 function Guidance({ session: r }: { session: FreeRoam }) {
-  const { route, gps, progress, car } = r;
+  const { route, gps, progress } = r;
+  const car = r.playerPos;
   if (!gps) return null;
   const left = route ? Math.max(0, route.length - progress) : dist(car, gps);
   const turn = route?.turns.find((t) => t.meters > progress + 3);
@@ -582,7 +602,7 @@ function Guidance({ session: r }: { session: FreeRoam }) {
   const target =
     route?.points.find((p) => p.meters >= progress + 12) ?? route?.end ?? gps;
   const angle = rejoin
-    ? Math.atan2(target.x - car.x, car.z - target.z) - car.yaw
+    ? Math.atan2(target.x - car.x, car.z - target.z) - r.playerYaw
     : r.wrongWay
       ? Math.PI
       : (turn?.angle ?? 0);
@@ -699,12 +719,15 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
       </div>
     );
 
+  const walking = !!r.onFoot?.active;
+  const canStepOut = !r.story && !walking && !!r.onFoot?.canExit(r.car);
   return (
     <div
       dir="ltr"
       className={
         "hud roaming" +
-        (compact ? " compact-drive" : "") +
+        (compact || r.life ? " compact-drive" : "") +
+        (walking ? " on-foot" : "") +
         (g.settings.showTouch ? " touch" : "") +
         (g.settings.dedicatedHB ? " has-hb" : "") +
         (g.settings.leftHanded ? " left-handed" : "") +
@@ -728,11 +751,20 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
           {r.location}
         </div>
       )}
-      {compact ? (
+      {compact || r.life ? (
         <DrivingActions city={r} />
       ) : (
         <>
           <nav className="roam-nav">
+            {!r.story && (
+              <button
+                title={walking ? "Enter car (F)" : "Exit car / Walk (F)"}
+                aria-label={walking ? "Enter car" : "Exit car"}
+                onClick={() => r.toggleOnFoot()}
+              >
+                <Footprints />
+              </button>
+            )}
             <button title="Reset to road" onClick={() => r.action("KeyR")}>
               <RotateCcw />
             </button>
@@ -766,9 +798,62 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
         />
       )}
       <CityMap atlas={atlas} radar />
-      <Instruments city compact={compact} data={r.physics.telemetry} />
+      {!walking && (
+        <Instruments
+          city
+          compact={compact || !!r.life}
+          data={r.physics.telemetry}
+        />
+      )}
+      {r.life && (
+        <>
+          <div className="city-context">
+            {canStepOut && (
+              <button
+                className="gta-prompt primary"
+                onClick={() => r.toggleOnFoot()}
+              >
+                <Footprints size={16} />
+                {g.settings.showTouch ? "Exit Car" : "F · Exit Car"}
+              </button>
+            )}
+            {r.service && (
+              <button className="gta-prompt venue" onClick={() => r.respray()}>
+                {!g.settings.showTouch && "E · "}Respray &amp; Repair
+              </button>
+            )}
+            {!walking && (
+              <button
+                title="Horn (H)"
+                aria-label="Horn"
+                className="gta-prompt city-horn"
+                onClick={() => r.horn()}
+              >
+                <Volume2 size={19} />
+                {!g.settings.showTouch && "H"}
+              </button>
+            )}
+          </div>
+          {r.life.heat.stars > 0 && (
+            <div
+              className={
+                "city-heat" + (r.life.heat.unseen > 0 ? " fading" : "")
+              }
+            >
+              {"★".repeat(r.life.heat.stars)}{" "}
+              {r.life.heat.unseen > 0
+                ? Math.ceil(18 - r.life.heat.unseen) + "s"
+                : ""}
+            </div>
+          )}
+        </>
+      )}
       <Credit />
-      {g.settings.showTouch && <TouchControls />}
+      {walking ? (
+        <OnFootControls session={r} />
+      ) : (
+        g.settings.showTouch && <TouchControls />
+      )}
     </div>
   );
 }

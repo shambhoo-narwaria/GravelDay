@@ -21,6 +21,9 @@ body {
   overflow: hidden;
   user-select: none;
 }
+#world {
+  touch-action: none;
+}
 #world,
 .home,
 .hud,

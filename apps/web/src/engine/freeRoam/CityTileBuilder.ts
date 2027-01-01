@@ -120,7 +120,10 @@ function instances(
 function cleanRing(p: Line) {
   return p[0] === p.at(-2) && p[1] === p.at(-1) ? p.slice(0, -2) : p;
 }
-export function readableOnBothSides(material: T.MeshBasicMaterial, columns = 1) {
+export function readableOnBothSides(
+  material: T.MeshBasicMaterial,
+  columns = 1,
+) {
   // Mirror inside the selected atlas cell, never across adjacent shops.
   material.customProgramCacheKey = () => "two-sided-sign-" + columns;
   const count = columns.toFixed(1);
@@ -205,6 +208,7 @@ export class CityTileBuilder {
     private world: T.Object3D,
     private hubs: Hub[],
     private tileSize: number,
+    private liveCrowd = false,
   ) {
     readableOnBothSides(this.storefront, 2);
   }
@@ -252,7 +256,8 @@ export class CityTileBuilder {
         major = w >= 11,
         h = 0.02 + (w - 4.5) * 0.003;
       const church = isChurch(r);
-      let meters = 0;
+      let meters = 0,
+        lastPier = -25;
       for (let j = 0; j < p.length; j += 2) {
         const k = Math.max(0, j - 2),
           l = Math.min(p.length - 2, j + 2);
@@ -262,6 +267,7 @@ export class CityTileBuilder {
         const nx = Math.cos(yaw),
           nz = Math.sin(yaw);
         if (j) meters += Math.hypot(x - p[k], z - p[k + 1]);
+        const lift = r.heights?.[j / 2] ?? 0;
         if (church) {
           // Six metres of stone between drains. Drop the sidewalks below
           // connecting roads so they never cover a side-street entrance.
@@ -286,7 +292,7 @@ export class CityTileBuilder {
         for (const s of [-1, 1])
           road.vertex(
             x + nx * w * s * 0.5,
-            h,
+            lift + h,
             z + nz * w * s * 0.5,
             (major ? 0.25 : 0.75) + s * 0.246,
             meters / 11,
@@ -296,7 +302,7 @@ export class CityTileBuilder {
           const edge = w * 0.5 + 1.6;
           shoulder.vertex(
             x + nx * edge * s,
-            0.015,
+            lift + 0.015,
             z + nz * edge * s,
             s < 0 ? 0 : w / 4,
             meters / 4,
@@ -305,6 +311,49 @@ export class CityTileBuilder {
         }
         if (j) {
           const a = road.pos.length / 3 - 4;
+          if (r.heights && Math.max(lift, r.heights[j / 2 - 1]) > 0.15) {
+            // Reuse the edge coordinates of the paved strip to keep seams closed.
+            const edge = (v: number, dy: number, color: number) =>
+              flat.vertex(
+                road.pos[v * 3],
+                road.pos[v * 3 + 1] + dy,
+                road.pos[v * 3 + 2],
+                0,
+                0,
+                color,
+              );
+            for (const side of [0, 1]) {
+              const i = a + side;
+              for (const [lo, hi, tint] of [
+                [-0.72, 0.02, 0x717680],
+                [0.02, 0.68, 0xb2b3ab],
+                [0.68, 0.82, j % 4 ? 0xf7b534 : 0x242b39],
+              ]) {
+                edge(i, lo, tint);
+                edge(i + 2, lo, tint);
+                edge(i + 2, hi, tint);
+                edge(i, hi, tint);
+                flat.face();
+              }
+            }
+            for (const v of [a, a + 1, a + 3, a + 2]) edge(v, -0.72, 0x454651);
+            flat.face();
+            if (
+              lift > 4 &&
+              meters - lastPier > 32 &&
+              !data.roads.some(
+                (other) =>
+                  other !== r &&
+                  nearest(other.p, { x, z }).distance < other.widthM / 2 + 2,
+              )
+            ) {
+              concrete.push(
+                [x, (lift - 0.7) / 2, z, 1.35, lift - 0.7, 1.6, -yaw, 0x989791],
+                [x, lift - 1, z, w * 0.8, 0.65, 1.7, -yaw, 0xa8a59f],
+              );
+              lastPier = meters;
+            }
+          }
           shoulder.indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
           road.indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
         }
@@ -312,10 +361,11 @@ export class CityTileBuilder {
     }
     // Align crosswalks to connected side streets. Reuse the flat mesh and
     // keep stop bars on the left-hand approach, below the route decal.
-    const paintZones: number[]=[];
+    const paintZones: number[] = [];
     const marked: XY[] = [];
     if (!simple)
       for (const road of data.roads) {
+        if (road.heights) continue;
         const { p, widthM: w } = road;
         if (w < 6 || w > 13 || road.highway === "motorway") continue;
         for (let i = 0; i < p.length; i += 2) {
@@ -350,7 +400,7 @@ export class CityTileBuilder {
           const y = 0.034 + (w - 4.5) * 0.003;
           const from = cross.widthM * 0.5 + 1.7;
           function paint(a: number, b: number, l: number, r: number) {
-            paintZones.push(x,z,tx,tz,a,b,l,r);
+            paintZones.push(x, z, tx, tz, a, b, l, r);
             for (const [u, v] of [
               [a, l],
               [b, l],
@@ -380,7 +430,7 @@ export class CityTileBuilder {
       }
     this.detail.city(
       root,
-      surfaceRoads.filter((r) => !isChurch(r)),
+      surfaceRoads.filter((r) => !r.heights && !isChurch(r)),
       g,
       leaves,
     );
@@ -908,11 +958,14 @@ export class CityTileBuilder {
         high,
         readers,
         this.tileSize,
+        this.liveCrowd,
       );
-      readers.forEach((people, i) => {
-        if (people.length)
-          instances(root, readerGeometry(i), this.readers, people);
-      });
+      if (this.liveCrowd) root.userData.readers = readers.flat();
+      else
+        readers.forEach((people, i) => {
+          if (people.length)
+            instances(root, readerGeometry(i), this.readers, people);
+        });
       localShops.add(root, this.bookshops!);
       const night = new Batch(),
         bulbs: Items = [],
@@ -938,7 +991,8 @@ export class CityTileBuilder {
         }
         night.add(root, this.pubs);
         instances(root, new T.BoxGeometry(), this.party, bulbs);
-        if (!simple)
+        if (this.liveCrowd) root.userData.patrons = patrons.flat();
+        else if (!simple)
           patrons.forEach((people, i) => {
             if (people.length)
               instances(root, readerGeometry(i), this.queue, people);
@@ -1012,7 +1066,7 @@ export class CityTileBuilder {
     if (beacons.length)
       instances(root, new T.SphereGeometry(0.5, 6, 4), this.beacons, beacons);
     this.world.add(root);
-    return { root, polygons, parked:parked.vehicles, paintZones };
+    return { root, polygons, parked: parked.vehicles, paintZones };
   }
   applyMood(
     s: MoodState,

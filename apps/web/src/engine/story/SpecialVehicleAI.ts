@@ -123,6 +123,7 @@ export class SpecialVehicleAI {
       a.at = Math.min(r.length, a.at + dt * a.speed);
       const next = pointAt(r, a.at);
       state.lane += (lane - state.lane) * dt * 3;
+      a.y = next.y;
       a.x = next.x + Math.cos(next.yaw) * state.lane;
       a.z = next.z + Math.sin(next.yaw) * state.lane;
       a.yaw = next.yaw;

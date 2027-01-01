@@ -53,7 +53,7 @@ export function Landing() {
   const me = ui((s) => s.me),
     t = game.track,
     pb = best(t.date),
-    lines = stageLines(t.name);
+    lines = stageLines("Explore Bengaluru");
   const day = new Date(t.date).toLocaleDateString(
     document.documentElement.lang === "en"
       ? "en-GB"
@@ -90,12 +90,12 @@ export function Landing() {
         <div className="flex items-center gap-4">
           <span className="tag">
             <Flag size={17} fill="currentColor" />
-            {tr("Daily stage")}
+            Open world
           </span>
           <span className="date">{day}</span>
         </div>
         <h1
-          aria-label={t.name}
+          aria-label="Explore Bengaluru"
           style={
             {
               "--letters": Math.max(10, ...lines.map((x) => x.length)),
@@ -111,27 +111,44 @@ export function Landing() {
           <div>
             <div className="row">
               <MapPin />
-              {t.tagline} <i /> {(t.length / 1000).toFixed(2)} km
+              22 landmarks <i /> 10 story missions
             </div>
             <div className="row pb">
               <Timer />
-              {tr("Personal best")}{" "}
+              {t.name} · {tr("Personal best")}{" "}
               <b>{pb ? lapTime(pb.claimedTimeMs) : "--:--.---"}</b>
             </div>
           </div>
         </div>
-        <button className="go" onClick={() => game.start()}>
-          {tr("DO A LAP")} <ArrowRight strokeWidth={3.6} />
+        <button
+          className="go"
+          aria-label="Free Roam"
+          onClick={() => {
+            cityModes.free();
+            modal("Free Roam");
+          }}
+        >
+          Free Roam <ArrowRight strokeWidth={3.6} />
         </button>
         <div className="cruise-links">
           <button
-            className="pace-link roam-link"
-            onClick={() => {cityModes.free();modal("Free Roam");}} title="Free Roam — Explore Bengaluru"
+            className="story-entry roam-link"
+            title="One Crazy Night"
+            onClick={() => {
+              cityModes.open();
+              modal("Free Roam");
+            }}
           >
-            <Compass size={19} />
-            Free Roam
+            Story Mode
           </button>
-          <button className="story-entry" title="One Crazy Night" onClick={()=>{cityModes.open();modal("Free Roam");}}>Story Mode</button>
+          <button
+            className="lap-choice"
+            title={t.name}
+            onClick={() => game.start()}
+          >
+            <Compass size={15} />
+            {tr("DO A LAP")}
+          </button>
           <PaceButton />
         </div>
         <MoodSelector compact />

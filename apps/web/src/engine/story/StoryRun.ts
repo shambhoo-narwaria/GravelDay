@@ -62,7 +62,7 @@ export class StoryRun extends MissionEngine {
         beam.position.set(side * 5, side ? 2.3 : 4.6, 0);
         gate.add(beam);
       }
-      gate.position.set(p.x, 0, p.z);
+      gate.position.set(p.x, p.y, p.z);
       gate.rotation.y = -p.yaw;
       this.markers.push(gate);
       city.root.add(gate);
@@ -92,7 +92,8 @@ export class StoryRun extends MissionEngine {
     const finished = this.ai.step(c, meters, dt);
     const a = this.ai.actors[0];
     this.target.visible = !!a && a.role !== "pace" && this.sync < 100;
-    if (this.target.visible) this.target.position.set(a.x, 3.4, a.z);
+    if (this.target.visible)
+      this.target.position.set(a.x, (a.y ?? 0) + 3.4, a.z);
     const speed = c.forwardSpeedKmh;
     const gate = this.markers[this.nextGate];
     if (
@@ -120,8 +121,7 @@ export class StoryRun extends MissionEngine {
       finished,
     );
     if (this.radio && old !== this.radio) g.audio.radio?.(this.radio);
-    else if (old && !this.radio && !this.done)
-      g.audio.endRadio?.(old.speaker);
+    else if (old && !this.radio && !this.done) g.audio.endRadio?.(old.speaker);
     if (this.done) {
       g.paused = true;
       g.acc = 0;

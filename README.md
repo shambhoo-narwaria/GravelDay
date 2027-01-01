@@ -4,7 +4,7 @@
 
 # GRAVELDAY
 
-**Daily Bengaluru rally time trials and metre-scale Bengaluru city Free Roam for desktop and mobile browsers.**
+**Explore Bengaluru with Dante and Layla, take on ten Story missions, or set a time on the Daily Rally stage. Play on desktop or mobile.**
 
 [![Play Live](https://img.shields.io/badge/Play%20Live-gravelday.duckdns.org-e11d48?style=for-the-badge)](https://gravelday.duckdns.org/)
 [![Project Page](https://img.shields.io/badge/Project%20Page-GitHub%20Pages-111827?style=for-the-badge)](https://shambhoo-narwaria.github.io/GravelDay/)
@@ -180,7 +180,19 @@ Open **`http://127.0.0.1:5173/`** in your browser. Vite serves the web app and p
 
 ## Controls and Shortcuts
 
-Choose your input below to explore the controls. Open the sections you need on GitHub.
+**Free Roam** opens the Bengaluru map. Pick a starting point and leave the destination blank to explore. Tap a road to preview a route, then confirm it. You can also select Cafe Narwaria or an SN Customs bay from the location list.
+
+| Free Roam action | Keyboard and mouse | Touch |
+| --- | --- | --- |
+| Step out at 14 km/h or slower, board nearby, cancel boarding | F | Exit Car, Drive, Cancel |
+| Walk together, sprint, hop | WASD or arrows, Shift, Space | Stick, Run, Jump |
+| Look around | Drag | Swipe outside the controls |
+| Sound the horn | H | Speaker button |
+| Stop for coffee on foot | E | Coffee prompt |
+| Repair and change paint below 20 km/h | E in the marked bay | Respray & Repair |
+| Find your car or enable pursuits | More | More |
+
+City Heat starts off. Enable it in **More**, then hard impacts and near misses above 140 km/h attract patrols. Break line of sight for 18 seconds or use SN Customs. Coffee restores stamina and repairs a car parked within 22 metres. For the graphics budgets and verification guide see [Free Roam](document/FREE_ROAM.md).
 
 <details open>
 <summary><strong>Keyboard</strong></summary>

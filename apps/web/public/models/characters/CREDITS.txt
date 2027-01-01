@@ -1,0 +1,26 @@
+GRAVELDAY  /  CHARACTER MODEL CREDITS
+Maintained by Shambhoo Narwaria (https://github.com/shambhoo-narwaria/GravelDay)
+
+Source: OpenGame Game Character Database (https://opengame.io/gcd)
+License: Free to use in your own games (personal and commercial), no credit required.
+Do not redistribute the characters or animations as a standalone asset pack or library.
+Full license: https://github.com/opengamehq/game-character-database/blob/main/LICENSE.md
+
+1. boy.glb (Driver — Dante Ferraro, Photoreal AAA PBR)
+   Athletic young man in leather jacket, henley shirt, dark denim, and boots (52-bone Mixamo rig).
+
+2. girl.glb (Companion — Layla Salameh, Photoreal AAA PBR)
+   Matching stylish young woman paired with Dante Ferraro (52-bone Mixamo rig).
+
+3. Shared Skeletal Animation Clips (/models/characters/anims/)
+   - idle.glb  (standing_idle)
+   - walk.glb  (standard_walk — smooth natural stroll for both)
+   - run.glb   (jogging — natural upright athletic jog)
+   - emote.glb (two_hand_wave)
+
+Custom replacements
+Drop any Mixamo-rigged humanoid GLB as `/models/characters/boy.glb` or
+`/models/characters/girl.glb` (with embedded clips or using the shared `anims/*.glb` clips).
+
+City pedestrians
+city-boy.glb and city-girl.glb are in-game reduced meshes derived from the above OpenGame models. They reuse the character textures and animation clips at runtime. Regenerate them with scripts/assets/prepare-city.mjs.

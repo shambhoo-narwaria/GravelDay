@@ -4,6 +4,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { paints, type Vehicle } from "@gravelday/shared";
 import { mesh } from "./geometry";
 import { texture } from "./Renderer";
+import { stockDoors } from "./car/Doors";
 import { playerSlot, type Wheels } from "./car/HeroCarBuilder";
 import { CabinOccupants, STOCK_CABIN } from "./car/CabinOccupants";
 
@@ -356,7 +357,7 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
   const glassBase = belt + 0.01,
     frontEdge = -Math.min(1.14, ax * 0.89),
     rearEdge = Math.min(length - 0.2, back + 0.92);
-  loft(
+  const canopy = loft(
     cabin,
     glass,
     [
@@ -934,8 +935,9 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
       stripe,
       hull.material as T.MeshStandardMaterial,
     ]);
-    coat.userData.bodyPaint=true;
+    coat.userData.bodyPaint = true;
     root.userData.reflect = reflect;
+    root.userData.doors = stockDoors(stock, hull, canopy);
     root.userData.releaseLights = () => cutoff?.dispose();
     if (id === 0)
       void playerSlot(

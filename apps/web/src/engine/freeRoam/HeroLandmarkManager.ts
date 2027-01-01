@@ -29,6 +29,36 @@ function fallback(k: CityKit, h: Hub, g: Graphics) {
         k.box(steel, 0.18, 6.5 + crest, 0.18, x, 3.25 + crest * 0.5, 3.2);
         k.strip(gold, 2.2, 0.095, 0.14, x, 6.22 + crest, 5);
         k.box(ivory, 2.2, 0.21, 2.9, x, 3.2, 3);
+        // Branching roof trusses, glazed entry vestibules and curb lighting.
+        for (const s of [-1, 1]) {
+          k.box(
+            ivory,
+            0.11,
+            2.4,
+            0.13,
+            x + s * 0.47,
+            5 + crest,
+            3.28,
+            -s * 0.42,
+          );
+          k.box(steel, 0.055, 5.85, 0.1, x + s * 0.89, 2.93, 2.56);
+          k.box(steel, 0.06, 2.1, 0.08, x + s * 0.68, 1.05, 3.55);
+          k.box(0xffb23d, 0.09, 0.52, 0.09, x + s * 0.77, 0.26, 4.56);
+          k.box(
+            ivory,
+            1.17,
+            0.1,
+            10,
+            x + s * 0.54,
+            6.73 + crest,
+            0.05,
+            -s * 0.09,
+          );
+        }
+        k.part("glass", 0x6697b3, 1.36, 2.1, 0.11, x, 1.05, 3.52);
+        k.strip(0xffe7b5, 2.1, 0.06, 0.1, x, 3.04, 4.45);
+        k.box(0x123151, 1.55, 0.48, 0.16, x, 2.48, 3.72);
+        k.light(0xfff0be, x, 2.96, 4, 0.14);
       } else {
         k.box(steel, 2.05, 4.6, 7, x, 2.3, 0);
         k.box(0x627990, 1.72, 2.6, 0.3, x, 1.3, 3.5);
@@ -186,7 +216,7 @@ function approach(h: Hub) {
   const mesh = new T.InstancedMesh(
     new T.BoxGeometry(),
     new T.MeshStandardMaterial(),
-    58,
+    240,
   );
   mesh.count = 0;
   const matrix = new T.Matrix4(),
@@ -211,8 +241,33 @@ function approach(h: Hub) {
   for (const side of [-1, 1]) box(0.41, 7, 0.4, side * half, 3.5, 0, 0xbac9ce);
   box(half * 2 + 1, 0.6, toll ? 10 : 0.7, 0, 6.8, 0, 0xdbe2e4);
   if (toll) {
+    for (const s of [-1, 1]) {
+      box(27, 0.23, 0.18, 0, 6.96, s * 5.13, 0xffa329);
+      for (const x of [-10, -6, 0, 6, 10]) {
+        box(2.3, 0.92, 0.24, x, 5.73, s * 4.76, 0x092637);
+        for (const dx of [-0.22, 0, 0.22])
+          box(0.2, 0.2, 0.06, x + dx, 5.56 + Math.abs(dx), s * 4.91, 0x22ff94);
+        box(1.8, 0.07, 0.3, x, 6.26, s * 2.2, 0xfff5cb);
+        box(0.19, 0.48, 0.24, x + 1, 5.23, s * 3.5, 0x26313a);
+      }
+    }
     box(27, 0.27, 10.2, 0, 6.45, 0, 0x076e87);
     for (const x of [-12, -8, -4, 4, 8, 12]) {
+      box(1.32, 0.19, 3.39, x, 2.6, 0, 0xecf2ed);
+      for (const s of [-1, 1]) {
+        box(0.15, 2.2, 0.15, x, 1.1, s * 2.9, 0x29353c);
+        box(0.21, 0.28, 0.21, x, 2.21, s * 2.9, 0x37fb99);
+        for (let i = 0; i < 5; i++)
+          box(
+            1.21,
+            0.32,
+            0.62,
+            x,
+            0.16,
+            s * (2.65 + i * 0.62),
+            i % 2 ? 0x282b30 : 0xf6ac28,
+          );
+      }
       box(0.96, 2.5, 3, x, 1.25, 0, 0x006992);
       box(1, 1, 3.1, x, 1.87, 0, 0xafd0dc);
       box(1.2, 0.25, 5, x, 0.15, 0, 0xfcb831);
@@ -282,6 +337,34 @@ class Landmark {
     fallback(this.kit, h, g);
     this.kit.quality(g);
     this.kit.root.scale.multiplyScalar(size / 13);
+    if (h.id === "kia-terminal") {
+      const map = texture(1024, 112, (c) => {
+        c.fillStyle = "#112d41";
+        c.fillRect(0, 0, 1024, 112);
+        c.fillStyle = "#ffc449";
+        c.fillRect(0, 0, 148, 112);
+        c.fillStyle = "#102233";
+        c.font = "bold 84px Arial";
+        c.fillText("T1", 24, 87);
+        c.fillStyle = "#fff";
+        c.font = "bold 45px Arial";
+        c.fillText("KEMPEGOWDA INTERNATIONAL AIRPORT", 167, 49, 825);
+        c.fillStyle = "#b4f0ff";
+        c.font = "bold 36px Arial";
+        c.fillText(
+          "BENGALURU     /     ARRIVALS    ·    DEPARTURES",
+          168,
+          94,
+          824,
+        );
+      });
+      const sign = new T.Mesh(
+        new T.PlaneGeometry(34, 3.72),
+        new T.MeshBasicMaterial({ map }),
+      );
+      sign.position.set(0, 15.1, 12.4);
+      this.root.add(sign);
+    }
     if (g !== "Potato" && __BENGALURU_MODELS__.includes(h.id + ".glb"))
       void this.upgrade().catch(() => {});
   }

@@ -1,5 +1,5 @@
 import type { Hub } from "./heroLandmarks";
-export type XY = { x: number; z: number };
+export type XY = { x: number; z: number; y?: number };
 export type Bounds = { minX: number; maxX: number; minZ: number; maxZ: number };
 export type Line = number[];
 export const widths = {
@@ -16,7 +16,7 @@ export const widths = {
   primary_link: 7,
 };
 export type Road = {
-  heights?:number[];
+  heights?: number[];
   p: Line;
   highway: keyof typeof widths;
   widthM: number;
@@ -61,7 +61,7 @@ export type Manifest = {
 };
 // Decimetre coordinate pairs. Each way holds [width, street name index, one-way, ...node indices].
 export type Network = {
-  elevations?:Record<number,number>;
+  elevations?: Record<number, number>;
   coords: number[];
   ways: number[][];
   names: string[];
@@ -107,7 +107,9 @@ export function pointIn(p: Line, x: number, z: number) {
   return hit;
 }
 export function nearest(p: Line, at: XY, closed = false) {
-  let best = Infinity, segment=0, fraction=0,
+  let best = Infinity,
+    segment = 0,
+    fraction = 0,
     x = 0,
     z = 0,
     yaw = 0;
@@ -125,20 +127,36 @@ export function nearest(p: Line, at: XY, closed = false) {
       b = p[j + 1] + t * dz,
       ds = (a - at.x) ** 2 + (b - at.z) ** 2;
     if (ds < best) {
-      best = ds;segment=j/2;fraction=t;
+      best = ds;
+      segment = j / 2;
+      fraction = t;
       x = a;
       z = b;
       yaw = Math.atan2(dx, -dz);
     }
   }
-  return { x, z, yaw,segment,fraction, distance: Math.sqrt(best) };
+  return { x, z, yaw, segment, fraction, distance: Math.sqrt(best) };
+}
+export function deckHeight(r: Road, q: { segment: number; fraction: number }) {
+  const h = r.heights;
+  if (!h) return 0;
+  const a = h[q.segment] ?? 0;
+  return a + ((h[q.segment + 1] ?? a) - a) * q.fraction;
 }
 export function roadAt(roads: Iterable<Road>, pos: XY) {
   let best;
   for (const road of roads) {
     const q = nearest(road.p, pos);
-    if (!best || q.distance < best.distance)
-      best = { ...q, road, yaw: q.yaw + (road.oneway === -1 ? Math.PI : 0) };
+    const y = deckHeight(road, q);
+    const cost = q.distance + Math.abs((pos.y ?? y) - y) * 4;
+    if (!best || cost < best.cost)
+      best = {
+        ...q,
+        y,
+        cost,
+        road,
+        yaw: q.yaw + (road.oneway === -1 ? Math.PI : 0),
+      };
   }
   return best;
 }

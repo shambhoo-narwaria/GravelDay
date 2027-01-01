@@ -1,6 +1,6 @@
 # Bengaluru Free Roam map
 
-GRAVELDAY includes the North and Central city tiles and the NH 44 airport corridor. The game streams local files from `apps/web/public/maps/bengaluru/` at play time. The data uses a flat, metre-scale projection. Flyovers and streets share a driving surface. Elevated rail runs above it. The route planner runs locally. Use this map for gameplay only. It has no live traffic, turn restriction relations, or current closures.
+GRAVELDAY includes the North and Central city tiles and the NH 44 airport corridor. The game streams local files from `apps/web/public/maps/bengaluru/` at play time. The data uses a flat, metre-scale projection. OSM bridge spans rise to an estimated 7.4 m with up to 155 m of approach along connecting roads. The renderer, navigation graph and vehicle queries use the same baked heights. Elevated rail runs above it. The route planner runs locally. Use this map for gameplay only. It has no live traffic, turn restriction relations, or current closures.
 
 The default **airport** bake uses the original north cache and two additional Overpass extracts. It includes the through roads, ramps and selected surrounding features rather than full district coverage outside the highway corridor. Airport Road, Sadahalli Toll Plaza, Trumpet Interchange, Cargo Road and Terminal 1 are selectable. Their anchors are on the public road approach. The terminal, toll canopy and signage are procedural. The older north and quick bakes lack the M07–M10 routes. Run `node tests/airport.mjs` against the dev server to exercise the corridor and mobile streaming limits.
 
@@ -62,7 +62,7 @@ Run `pnpm typecheck`, `pnpm test` and `pnpm build`. With `pnpm dev` running, use
 ## File guide
 
 - The offline pipeline is in `scripts/free-roam/{source,geometry,fetch-city,write-fallback}.ts` and `tsconfig.json`. The root `package.json` exposes the CLI. The map folder contains `manifest.json`, `overview.json`, `tiles/t_<x>_<z>.json` and the data licence.
-- Under `apps/web/src/engine/freeRoam/`, `FreeRoam.ts` owns a session, `FreeRoamPhysics.ts` handles the flat world, `FreeRoamStreamer.ts` manages the cache, and `CityTileBuilder.ts` builds indexed geometry. `mapData.ts`, `heroLandmarks.ts` and `HeroLandmarkManager.ts` define the data, hubs and models.
+- Under `apps/web/src/engine/freeRoam/`, `FreeRoam.ts` owns a session, `FreeRoamPhysics.ts` selects the current driving surface, `FreeRoamStreamer.ts` manages the cache, and `CityTileBuilder.ts` builds indexed geometry. `mapData.ts`, `heroLandmarks.ts` and `HeroLandmarkManager.ts` define the data, hubs and models.
 - Under `apps/web/src/`, the mode uses `App.tsx`, `engine/GameEngine.ts`, `ui/LandingOverlay.tsx`, `ui/FreeRoamUI.tsx`, `ui/FreeRoamHUD.tsx`, `ui/roam.css` and `ui/mobile.css`. `apps/web/vite.config.ts` indexes GLBs and `apps/web/public/draco/` supplies local decoding.
 - The three moods and Daily Rally scenery use `engine/{moodPresets,nightlifeCatalog,roadside,CityKit,BengaluruBuildings,NightlifeProps,RoadLighting,Renderer,TrackBuilder,CarBuilder,Effects,RemoteCars,GhostManager,InputManager}.ts`, `store/index.ts`, `i18n/index.ts`, `ui/{MoodSelector,RaceHUD,ReplayControls,Settings}.tsx` and `ui/moods.css`.
 - Tests live in `apps/web/test/{freeRoam,moods}.test.ts`, `tests/free-roam.mjs` and `tests/moods.mjs`.

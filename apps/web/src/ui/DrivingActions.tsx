@@ -149,6 +149,38 @@ export function DrivingActions({ city, multiplayer, tune }: Props) {
                 >
                   <RotateCcw /> Reset to road
                 </button>
+                {city.life && (
+                  <>
+                    <button
+                      aria-pressed={city.life.heat.enabled}
+                      onClick={() => {
+                        const l = city.life!;
+                        l.heat.enabled = !l.heat.enabled;
+                        if (!l.heat.enabled) l.clear();
+                        g.update();
+                      }}
+                    >
+                      City Heat · {city.life.heat.enabled ? "On" : "Off"}
+                    </button>
+                    <button
+                      aria-pressed={city.life.ambient}
+                      onClick={() => {
+                        city.life!.ambient = !city.life!.ambient;
+                        g.update();
+                      }}
+                    >
+                      Street life · {city.life.ambient ? "On" : "Off"}
+                    </button>
+                    <button
+                      onClick={() => {
+                        dismiss();
+                        city.callCar();
+                      }}
+                    >
+                      Call my car
+                    </button>
+                  </>
+                )}
                 <SpeedModeButton />
               </>
             )}
@@ -167,9 +199,7 @@ export function DrivingActions({ city, multiplayer, tune }: Props) {
               <button
                 type="button"
                 aria-pressed={g.settings.voiceRadio}
-                onClick={() =>
-                  settings({ voiceRadio: !g.settings.voiceRadio })
-                }
+                onClick={() => settings({ voiceRadio: !g.settings.voiceRadio })}
               >
                 {g.settings.voiceRadio ? <Volume2 /> : <VolumeX />}
                 {g.settings.voiceRadio ? "Voice: On" : "Voice: Off"}

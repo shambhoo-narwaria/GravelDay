@@ -170,9 +170,12 @@ export class Streets {
           );
           const x = ax + dx * t,
             z = az + dz * t,
-            distance = Math.hypot(p.x - x, p.z - z);
+            y =
+              (this.data.elevations?.[a] ?? 0) * (1 - t) +
+              (this.data.elevations?.[b] ?? 0) * t,
+            distance = Math.hypot(p.x - x, p.z - z, ((p.y ?? y) - y) * 4);
           if (distance <= radius && (!best || distance < best.distance))
-            best = { x, z, a, b, t, way: id, distance };
+            best = { x, y, z, a, b, t, way: id, distance };
         }
       }
       if (best) break;
@@ -205,6 +208,7 @@ export class Streets {
       }
       points.push({
         x: p.x,
+        y: p.y,
         z: p.z,
         meters: (last?.meters ?? 0) + d,
         yaw: 0,
@@ -265,7 +269,10 @@ export class Streets {
       const ids: number[] = [];
       for (let i = finish; i !== -1; i = previous[i]) ids.push(i);
       for (const i of ids.reverse())
-        append({ x: this.x(i), z: this.z(i) }, via[i]);
+        append(
+          { x: this.x(i), y: this.data.elevations?.[i] ?? 0, z: this.z(i) },
+          via[i],
+        );
     }
     append(e, e.way);
     const start = points[0],
@@ -358,7 +365,11 @@ export function track(route: Route, p: XY, progress: number) {
       0,
       Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (length * length)),
     );
-    const d = Math.hypot(p.x - a.x - t * dx, p.z - a.z - t * dz);
+    const d = Math.hypot(
+      p.x - a.x - t * dx,
+      p.z - a.z - t * dz,
+      p.y === undefined ? 0 : 4 * (p.y - (a.y ?? 0) * (1 - t) - (b.y ?? 0) * t),
+    );
     if (d < distance) {
       distance = d;
       meters = a.meters + t * length;
@@ -366,4 +377,23 @@ export function track(route: Route, p: XY, progress: number) {
     }
   }
   return { distance, meters, yaw };
+}
+
+export function arrived(
+  route: Route | undefined,
+  gps: XY & { name: string },
+  player: XY,
+  progress: number,
+) {
+  const end = route?.end ?? gps;
+  return (
+    Math.abs((end.y ?? 0) - (player.y ?? 0)) < 2.5 &&
+    dist(end, player) <
+      (gps.name === "Map pin"
+        ? 15
+        : route
+          ? Math.min(18, route.length * 0.35)
+          : 22) &&
+    (!route || route.length - progress < 32)
+  );
 }

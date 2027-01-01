@@ -28,7 +28,9 @@ export type Driver = XY & {
   yaw: number;
   brake: boolean;
   motion?: ReturnType<typeof motion>;
-  role?: "pursuer" | "escort" | "tail" | "boss" | "rival" | "pace";
+  flash?: number;
+  pitch?: number;
+  role?: "patrol" | "pursuer" | "escort" | "tail" | "boss" | "rival" | "pace";
   integrity?: number;
   parked?: boolean;
   detach?: () => void;
@@ -65,6 +67,8 @@ function pose(v: Driver) {
   const a = v.path[v.index],
     b = v.path[v.index + 1],
     q = clamp((v.at - a.at) / (b.at - a.at), 0, 1);
+  v.y = (a.y ?? 0) * (1 - q) + (b.y ?? 0) * q;
+  v.pitch = Math.atan2((b.y ?? 0) - (a.y ?? 0), b.at - a.at);
   v.x = a.x + (b.x - a.x) * q;
   v.z = a.z + (b.z - a.z) * q;
   const look = Math.min(1, (b.at - v.at) / (v.kind === "bus" ? 6 : 3));
@@ -179,7 +183,15 @@ export class TrafficFlow {
         z = r.z(id) - Math.sin(yaw) * offset;
       const prev = path.at(-1);
       if (prev) total += Math.hypot(x - prev.x, z - prev.z);
-      path.push({ x, z, yaw, at: total, junction: this.nodes.get(id), id });
+      path.push({
+        x,
+        y: r.data.elevations?.[id] ?? 0,
+        z,
+        yaw,
+        at: total,
+        junction: this.nodes.get(id),
+        id,
+      });
     };
     add(e.a, e.yaw, r.data.ways[e.way][0]);
     for (let n = 0; n < 115 && total < 590; n++) {
@@ -307,12 +319,14 @@ export class TrafficFlow {
     c: Vehicle,
     tiles: Map<string, import("./FreeRoamPhysics").Loaded>,
     dt: number,
+    focus: XY = c,
   ) {
     this.parked.length = 0;
     for (const tile of tiles.values()) {
       if (!tile.parked) continue;
       for (const v of tile.parked) {
-        if (Math.abs(v.x - c.x) > 65 || Math.abs(v.z - c.z) > 65) continue;
+        if (Math.abs(v.x - focus.x) > 65 || Math.abs(v.z - focus.z) > 65)
+          continue;
         moveParked(v, dt);
         this.parked.push(v);
       }
@@ -328,7 +342,7 @@ export class TrafficFlow {
           : this.special[i - this.cars.length];
       const x = v.x - c.x,
         z = v.z - c.z;
-      if (x * x + z * z > 900) {
+      if (Math.abs((v.y ?? 0) - (c.y ?? 0)) > 2.5 || x * x + z * z > 900) {
         v.pass = undefined;
         continue;
       }
@@ -387,6 +401,11 @@ export class TrafficFlow {
     if (c.hit) this.combo = 0;
   }
   step(p: XY, yaw: number, dt: number, cap: number, wet = false) {
+    if (!this.profile)
+      cap = Math.max(
+        0,
+        cap - (this.special[0]?.role === "patrol" ? this.special.length : 0),
+      );
     if (this.profile) cap = Math.max(5, Math.round(cap * this.profile.density));
     this.time += dt;
     const moved = dist(this.centre, p);
@@ -430,6 +449,7 @@ export class TrafficFlow {
       const sin = Math.sin(v.yaw),
         cos = Math.cos(v.yaw);
       const yieldTo = (q: XY, len: number, width: number) => {
+        if (Math.abs((q.y ?? 0) - (v.y ?? 0)) > 2.5) return;
         const dx = q.x - v.x,
           dz = q.z - v.z,
           forward = dx * sin - dz * cos;
@@ -461,7 +481,9 @@ export class TrafficFlow {
         corner,
         Math.sqrt(6.4 * grip * gap),
       );
-      v.brake = m.hold > 0 || target < v.speed - 0.05 || gap < 0.25;
+      v.flash = Math.max(0, (v.flash ?? 0) - dt);
+      v.brake =
+        v.flash > 0 || m.hold > 0 || target < v.speed - 0.05 || gap < 0.25;
       const desired =
         m.hold > 0
           ? -spec.brake * grip

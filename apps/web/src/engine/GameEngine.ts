@@ -71,7 +71,8 @@ export class GameEngine {
   get manual() {
     return (
       (this.mode === "free" || (this.mode === "race" && this.tuning)) &&
-      !this.roam?.story && this.drive.transmission === "Manual"
+      !this.roam?.story &&
+      this.drive.transmission === "Manual"
     );
   }
   controls(): Input {
@@ -104,7 +105,10 @@ export class GameEngine {
   }
   mood = new MoodTransition(this.settings.mood);
   get headlights() {
-    return beamStrength(this.settings.headlights, this.roam?.sky??this.mood.state);
+    return beamStrength(
+      this.settings.headlights,
+      this.roam?.sky ?? this.mood.state,
+    );
   }
   audio = new AudioEngine(this.settings);
   input = new InputManager((key) => this.action(key));
@@ -155,23 +159,51 @@ export class GameEngine {
     addEventListener("pointerdown", this.audio.unlock);
     addEventListener("touchend", this.audio.unlock, { passive: true });
     addEventListener("keydown", this.audio.unlock);
-    let drag: { id: number; x: number } | undefined;
+    let drag:
+      | { id: number; x: number; y: number; kind: "orbit" | "drive" }
+      | undefined;
     canvas.onpointerdown = (e) => {
-      if (drag || (this.mode !== "garage" && !(this.replay && this.cam === 8)))
-        return;
+      if (drag) return;
+      const orbitMode =
+        this.mode === "garage" ||
+        (this.replay && this.cam === 8) ||
+        (this.mode === "free" && this.cam === 8 && !this.roam?.onFoot?.active);
+      const driveFreeLook =
+        this.mode === "free" &&
+        !this.roam?.onFoot?.active &&
+        !this.roam?.mapOpen &&
+        !this.paused &&
+        this.cam !== 8;
+      if (!orbitMode && !driveFreeLook) return;
       canvas.setPointerCapture(e.pointerId);
-      drag = { id: e.pointerId, x: e.clientX };
+      drag = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        kind: orbitMode ? "orbit" : "drive",
+      };
+      if (drag.kind === "drive") this.rig.lookActive = true;
     };
     canvas.onpointerup =
       canvas.onpointercancel =
       canvas.onlostpointercapture =
         (e: PointerEvent) => {
-          if (e.pointerId === drag?.id) drag = undefined;
+          if (e.pointerId === drag?.id) {
+            if (drag.kind === "drive") this.rig.lookActive = false;
+            drag = undefined;
+          }
         };
     canvas.onpointermove = (e) => {
       if (drag?.id !== e.pointerId) return;
-      this.rig.orbit += (e.clientX - drag.x) * 0.009;
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
       drag.x = e.clientX;
+      drag.y = e.clientY;
+      if (drag.kind === "orbit") {
+        this.rig.orbit += dx * 0.009;
+      } else {
+        this.rig.addLook(dx * 0.0075, dy * 0.0048);
+      }
     };
     this.raf = requestAnimationFrame(this.loop);
   }
@@ -290,7 +322,8 @@ export class GameEngine {
       return;
     }
     if (
-      key === "KeyP" && !this.roam?.story &&
+      key === "KeyP" &&
+      !this.roam?.story &&
       ["free", "race", "replay"].includes(this.mode) &&
       !this.roam?.mapOpen &&
       !this.roam?.loading
@@ -305,6 +338,8 @@ export class GameEngine {
     }
     if (
       this.manual &&
+      !this.roam?.onFoot?.active &&
+      !(key === "KeyE" && this.roam?.service) &&
       !this.paused &&
       !this.roam?.mapOpen &&
       !this.countdown &&
@@ -447,10 +482,10 @@ export class GameEngine {
         r = this.roam,
         q = this.settings.graphics,
         c = r?.car ?? this.sim.car;
-      const s = r?.sky??this.mood.sample(this.settings.mood, now);
+      const s = r?.sky ?? this.mood.sample(this.settings.mood, now);
       this.model.sync(c, 0, this.settings.reducedMotion, true, !!r);
       const pos = this.model.root.position;
-      if (r) pos.y = 0.05;
+      if (r) pos.y = c.y + 0.05;
       this.model.applyLights(this.headlights, s.lamps, q);
       shot.frame(this.renderer.camera, pos);
       this.renderer.applyMood(s, this.settings.reducedMotion, 0, shot.time);

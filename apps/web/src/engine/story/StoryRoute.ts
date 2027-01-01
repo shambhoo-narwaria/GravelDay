@@ -10,6 +10,7 @@ export function pointAt(route: Route, meters: number) {
     b = p[i];
   const f = clamp((meters - a.meters) / (b.meters - a.meters), 0, 1);
   return {
+    y: (a.y ?? 0) * (1 - f) + (b.y ?? 0) * f,
     x: a.x + (b.x - a.x) * f,
     z: a.z + (b.z - a.z) * f,
     meters,
