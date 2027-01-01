@@ -22,7 +22,9 @@ export default function Menus({
       )}
       {modal === "Pace cars" && <PaceCars />}
       {modal === "Settings" && <Settings />}
-      {modal === "Account" && <Account />}
+      {(modal === "Account" || modal === "Welcome") && (
+        <Account welcome={modal === "Welcome"} />
+      )}
       {modal === "Archive" && <Archive />}
       {modal === "Standings" && <Standings key={game.track.date} />}
     </>

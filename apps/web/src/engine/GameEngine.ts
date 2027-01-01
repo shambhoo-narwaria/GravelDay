@@ -124,6 +124,7 @@ export class GameEngine {
   photo?: PhotoSession;
   tuning = false;
   driveOpen = false;
+  modalOpen = false;
   speed = 1;
   frames: Input[] = [];
   replay?: Replay;
@@ -196,6 +197,11 @@ export class GameEngine {
     this.equip(this.car, this.paint);
   }
   equip(car: number, paint: number) {
+    if (this.model?.root.parent && this.car === car && this.model.setPaint) {
+      this.paint = paint;
+      this.model.setPaint(paint);
+      return;
+    }
     if (this.model?.root.parent) dispose(this.model.root);
     this.car = car;
     this.paint = paint;
@@ -423,7 +429,11 @@ export class GameEngine {
           !this.roam?.loading &&
           ["race", "free", "replay"].includes(this.mode),
       );
-    if (now - this.last < 1000 / this.settings.fps - 1) return;
+    const frameBudget =
+      this.mode === "home" && this.modalOpen
+        ? 100
+        : 1000 / this.settings.fps - 1;
+    if (now - this.last < frameBudget) return;
     const dt = frameDt((now - this.last) / 1000);
     this.last = now;
     if (this.photo) {

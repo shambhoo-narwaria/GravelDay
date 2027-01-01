@@ -2,7 +2,7 @@ import { rallyDate } from "@gravelday/shared";
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { useWakeLock } from "./engine/useWakeLock";
 import { GameEngine } from "./engine/GameEngine";
-import { bind, game, toast, ui } from "./store";
+import { bind, game, modal as openModal, toast, ui } from "./store";
 import { MyClips, ReplayControls } from "./ui/ReplayControls";
 import { online } from "./api/online";
 import { invite } from "./api/online";
@@ -26,10 +26,28 @@ export function App() {
     bind(g);
     invite();
     let lastCheck = 0;
-    const check = () => {
+    const check = (initial = false) => {
       lastCheck = Date.now();
       if (!navigator.onLine) ui.setState({ offline: true });
-      else void refresh().catch(() => {});
+      else
+        void refresh()
+          .then(() => {
+            if (
+              initial &&
+              !navigator.webdriver &&
+              !ui.getState().me &&
+              !ui.getState().modal &&
+              g.mode === "home"
+            ) {
+              try {
+                if (!sessionStorage.getItem("gd.welcomeSeen")) {
+                  sessionStorage.setItem("gd.welcomeSeen", "1");
+                  openModal("Welcome");
+                }
+              } catch {}
+            }
+          })
+          .catch(() => {});
     };
     const interval = setInterval(() => {
       if (g.mode === "home" && g.track.date !== rallyDate()) g.home();
@@ -53,11 +71,12 @@ export function App() {
       }
     };
     const visibility = () => (document.hidden ? suspend() : g.input.resume());
+    const onNetwork = () => check();
     document.addEventListener("visibilitychange", visibility);
     addEventListener("blur", suspend);
-    addEventListener("offline", check);
-    addEventListener("online", check);
-    check();
+    addEventListener("offline", onNetwork);
+    addEventListener("online", onNetwork);
+    check(true);
     const params = new URLSearchParams(location.search);
     const verifyToken = params.get("verifyToken");
     if (verifyToken) {
@@ -75,8 +94,8 @@ export function App() {
       document.removeEventListener("visibilitychange", visibility);
       removeEventListener("blur", suspend);
       clearInterval(interval);
-      removeEventListener("online", check);
-      removeEventListener("offline", check);
+      removeEventListener("online", onNetwork);
+      removeEventListener("offline", onNetwork);
       g.dispose();
     };
   }, []);

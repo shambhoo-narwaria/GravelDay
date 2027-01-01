@@ -1022,6 +1022,11 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
     occupants?.update(c, cam, freeRoam, reduced || frozen);
     root.userData.driveCabin?.(c, cam);
   }
+  function setPaint(next: number) {
+    const [, nextBase, nextAccent] = paints[next] ?? paints[1];
+    coat.color.set(nextBase);
+    stripe.color.set(nextAccent);
+  }
   applyLights(0, 1, "Low");
-  return { root, sync, applyLights };
+  return { root, sync, applyLights, setPaint };
 }

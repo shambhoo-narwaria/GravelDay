@@ -5,6 +5,8 @@ import type { GameEngine } from "../engine/GameEngine";
 import { best, GhostManager } from "../engine/GhostManager";
 export const ui = create(() => ({
   frame: 0,
+  mode: "home",
+  photo: false,
   modal: "",
   notice: "",
   offline: false,
@@ -13,7 +15,10 @@ export const ui = create(() => ({
   previousMs: undefined as number | undefined,
   hidden: false,
 }));
-export const modal = (modal = "") => ui.setState({ modal });
+export const modal = (modal = "") => {
+  if (game) game.modalOpen = Boolean(modal);
+  ui.setState({ modal });
+};
 let timer = 0;
 export function toast(notice: string) {
   ui.setState({ notice });
@@ -40,7 +45,12 @@ export function bind(g: GameEngine) {
     onlineDraw();
   };
   ghost = new GhostManager(g);
-  g.update = () => ui.setState((s) => ({ frame: s.frame + 1 }));
+  g.update = () =>
+    ui.setState((s) => ({
+      frame: s.frame + 1,
+      mode: g.mode,
+      photo: Boolean(g.photo),
+    }));
   g.keyHook = (k) => {
     if (online.getState().racing && ["KeyR", "Escape", "KeyP"].includes(k))
       return true;

@@ -307,6 +307,17 @@ export function Results() {
             <ChevronRight />
           </button>
         )}
+        {eligible && !ui.getState().me && (
+          <div className="guest-nudge">
+            <span>
+              Great run! Claim a free Driver Pass to post verified times &amp;
+              get 400 coins.
+            </span>
+            <button className="red" onClick={() => modal("Welcome")}>
+              Driver Pass
+            </button>
+          </div>
+        )}
         <div className="result-actions">
           <button className="red" onClick={() => g.action("KeyR")}>
             <RotateCcw />

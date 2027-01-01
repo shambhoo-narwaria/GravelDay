@@ -373,8 +373,7 @@ h1 span {
 .shade {
   display: grid;
   place-items: center;
-  background: #0d0a16a8;
-  backdrop-filter: blur(6px);
+  background: rgba(10, 8, 18, 0.78);
   padding: 14px;
   z-index: 5;
 }

@@ -1,5 +1,13 @@
 import { t as tr } from "../i18n";
-import { useState, useEffect, type FormEvent } from "react";
+import { memo, useState, useEffect, type FormEvent } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Coins,
+  Eye,
+  EyeOff,
+  Shuffle,
+} from "lucide-react";
 import {
   archive,
   stage,
@@ -7,6 +15,7 @@ import {
   lapTime,
   flag,
   countries,
+  paints,
   type Lap,
   type Replay,
   type Profile,
@@ -15,9 +24,42 @@ import { api, report, setMe } from "../api/client";
 import { game, ui, modal, toast } from "../store";
 import { Modal } from "./common";
 import { raceGhost, watch } from "./ReplayControls";
+import "./account.css";
+
+const DRIVER_PREFIXES = [
+  "ApexDriver",
+  "TurboPulse",
+  "NightRider",
+  "DriftKing",
+  "VelocityGT",
+  "RallyAce",
+  "RedlinePro",
+  "RoadRunner",
+  "GravelFox",
+  "TrackStar",
+];
+const QUICK_FLAGS = ["IN", "US", "GB", "DE", "JP", "AU"] as const;
+const STARTER_PAINTS = [1, 0] as const;
+
+function randomDriverName() {
+  const base =
+    DRIVER_PREFIXES[Math.floor(Math.random() * DRIVER_PREFIXES.length)];
+  const num = 10 + Math.floor(Math.random() * 89);
+  return `${base}_${num}`.slice(0, 18);
+}
+function quickSuggestions() {
+  const set = new Set<string>();
+  while (set.size < 3) set.add(randomDriverName());
+  return [...set];
+}
+function detectCountry() {
+  const part = navigator.language?.split("-")[1]?.toUpperCase();
+  return part && countries.includes(part) ? part : "IN";
+}
 const names = new Intl.DisplayNames([navigator.language], { type: "region" });
 export const country = (c: string) =>
   flag(c) + " " + (names.of(c) ?? c) + " (" + c + ")";
+const COUNTRY_OPTIONS = countries.map((c) => ({ code: c, label: country(c) }));
 function Country({
   code,
   onChange,
@@ -30,47 +72,71 @@ function Country({
       {tr("Country")}
       <select
         name="countryCode"
-        defaultValue={code}
+        value={code}
         onChange={(e) => onChange?.(e.target.value)}
       >
-        {countries.map((c) => (
-          <option key={c} value={c}>
-            {country(c)}
+        {COUNTRY_OPTIONS.map((c) => (
+          <option key={c.code} value={c.code}>
+            {c.label}
           </option>
         ))}
       </select>
     </label>
   );
 }
-export function Account() {
-  const [create, set] = useState(false),
+export const Account = memo(function Account({
+  welcome = false,
+}: {
+  welcome?: boolean;
+}) {
+  const [mode, setMode] = useState<"new" | "signin">(
+      welcome ? "new" : "signin",
+    ),
+    [step, setStep] = useState<1 | 2 | 3>(1),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [token, setToken] = useState(""),
+    [suggestions, setSuggestions] = useState(quickSuggestions),
+    [username, setUsername] = useState(() =>
+      welcome ? randomDriverName() : "",
+    ),
+    [countryCode, setCountryCode] = useState(detectCountry),
+    [paintId, setPaintId] = useState<number>(1),
+    [email, setEmail] = useState(""),
+    [password, setPassword] = useState(""),
+    [emailOptIn, setEmailOptIn] = useState(false),
+    [showPass, setShowPass] = useState(false),
     me = ui((s) => s.me);
-  async function send(e: FormEvent<HTMLFormElement>) {
+
+  function dismissGuest() {
+    try {
+      sessionStorage.setItem("gd.welcomeSeen", "1");
+    } catch {}
+    modal();
+  }
+
+  function pickPaint(id: number) {
+    setPaintId(id);
+    if (game.mode === "home" || game.mode === "garage") game.equip(0, id);
+  }
+
+  async function submitSignIn(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const data = Object.fromEntries(new FormData(e.currentTarget));
-      if (create) Object.assign(data, { emailOptIn: !!data.emailOptIn });
-      const res = await api<Profile & { verificationRequired?: boolean }>(
-        "auth/" + (create ? "register" : "login"),
-        "POST",
-        data,
-      );
-      if (res.verificationRequired) {
-        setNotice("Account created — please verify your email before signing in.");
-        set(false);
-        return;
-      }
+      const res = await api<Profile>("auth/login", "POST", {
+        email: email.trim(),
+        password,
+      });
       setMe(res);
-      if (create && !res.emailVerified)
-        toast("Account created — check your email to verify");
+      try {
+        sessionStorage.setItem("gd.welcomeSeen", "1");
+      } catch {}
+      toast(`Welcome back, ${res.username}!`);
       modal();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Request failed");
@@ -78,6 +144,55 @@ export function Account() {
       setBusy(false);
     }
   }
+
+  async function submitRegister(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await api<Profile & { verificationRequired?: boolean }>(
+        "auth/register",
+        "POST",
+        {
+          username: username.trim(),
+          email: email.trim(),
+          password,
+          countryCode,
+          emailOptIn,
+        },
+      );
+      if (res.verificationRequired) {
+        setNotice("License created — please verify your email before signing in.");
+        setMode("signin");
+        return;
+      }
+      let finalProfile: Profile = res;
+      if (paintId !== res.activePaintId) {
+        try {
+          finalProfile = await api<Profile>("garage/equip", "PATCH", {
+            carId: 0,
+            paintId,
+          });
+        } catch {}
+      }
+      setMe(finalProfile);
+      try {
+        sessionStorage.setItem("gd.welcomeSeen", "1");
+      } catch {}
+      game.audio.reward("gate");
+      toast(`License issued, ${finalProfile.username}! 400 coins ready.`);
+      modal();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Request failed";
+      setError(msg);
+      if (/username/i.test(msg)) setStep(1);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function verify(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy || !token.trim()) return;
@@ -96,6 +211,7 @@ export function Account() {
       setBusy(false);
     }
   }
+
   async function resend() {
     if (busy) return;
     setBusy(true);
@@ -116,6 +232,7 @@ export function Account() {
       setBusy(false);
     }
   }
+
   async function leave(del = false) {
     if (
       del &&
@@ -128,10 +245,19 @@ export function Account() {
     setMe(null);
     modal();
   }
+
   const patch = (data: Partial<Profile>) =>
     api<Profile>("auth/profile", "PATCH", data).then(setMe).catch(report);
+  const userValid = /^[a-zA-Z0-9_]{3,18}$/.test(username.trim());
+  const passValid = password.length >= 8;
+  const activePaint = paints[paintId] ?? paints[1];
+
   return (
-    <Modal title={me?.username ?? (create ? "Create account" : "Sign in")}>
+    <Modal
+      title={
+        me?.username ?? (mode === "new" ? "Driver Pass" : tr("Sign in"))
+      }
+    >
       {me ? (
         <>
           <h3>{me.coins} coins</h3>
@@ -140,7 +266,11 @@ export function Account() {
           ) : (
             <div className="flex flex-col gap-2">
               <p>Email not verified yet.</p>
-              {error && <p role="alert">{error}</p>}
+              {error && (
+                <p className="pass-error" role="alert">
+                  {error}
+                </p>
+              )}
               <form className="row" onSubmit={(e) => void verify(e)}>
                 <input
                   value={token}
@@ -157,7 +287,7 @@ export function Account() {
           )}
           <Country
             code={me.countryCode}
-            onChange={(countryCode) => void patch({ countryCode })}
+            onChange={(code) => void patch({ countryCode: code })}
           />
           <label>
             <input
@@ -187,75 +317,407 @@ export function Account() {
             {tr("Delete account")}
           </button>
         </>
-      ) : (
-        <>
-          {notice && <p role="status">{notice}</p>}
-          {error && <p role="alert">{error}</p>}
+      ) : mode === "signin" ? (
+        <div className="driver-pass">
+          <div className="pass-topbar">
+            <h3 className="step-heading">Welcome back, Driver</h3>
+            <button
+              type="button"
+              className="pass-switch"
+              disabled={busy}
+              onClick={() => {
+                setMode("new");
+                setStep(1);
+                if (!username) setUsername(randomDriverName());
+                setError("");
+                setNotice("");
+              }}
+            >
+              New Driver
+            </button>
+          </div>
+          <p className="step-sub">
+            Sign in to load your garage, streaks, and verified lap records.
+          </p>
+          {notice && (
+            <p className="pass-status" role="status">
+              {notice}
+            </p>
+          )}
+          {error && (
+            <p className="pass-error" role="alert">
+              {error}
+            </p>
+          )}
           <form
             className="flex flex-col gap-3"
-            onSubmit={(e) => void send(e)}
+            onSubmit={(e) => void submitSignIn(e)}
           >
-            {create && (
-              <>
-                <label>
-                  {tr("Username")}
-                  <input
-                    name="username"
-                    required
-                    pattern="[a-zA-Z0-9_]{3,18}"
-                    minLength={3}
-                    maxLength={18}
-                  />
-                </label>
-                <p>
-                  Pick carefully — usernames can't be changed later. Use
-                  letters, numbers or underscores.
-                </p>
-              </>
-            )}
             <label>
               {tr("Email")}
-              <input type="email" required name="email" autoComplete="email" />
+              <input
+                type="email"
+                required
+                name="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
+                placeholder="you@example.com"
+              />
             </label>
             <label>
               {tr("Password")}
-              <input
-                type="password"
-                required
-                minLength={8}
-                name="password"
-                autoComplete={create ? "new-password" : "current-password"}
-              />
+              <div className="pass-field">
+                <input
+                  type={showPass ? "text" : "password"}
+                  required
+                  minLength={8}
+                  name="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  placeholder="Your password"
+                />
+                <button
+                  type="button"
+                  className="field-btn"
+                  title={showPass ? "Hide password" : "Show password"}
+                  aria-label={showPass ? "Hide password" : "Show password"}
+                  onClick={() => setShowPass(!showPass)}
+                >
+                  {showPass ? <EyeOff size={14} /> : <Eye size={14} />}
+                </button>
+              </div>
             </label>
-            {create && (
-              <>
-                <Country code="IN" />
-                <label>
-                  <input type="checkbox" name="emailOptIn" /> Email updates
-                </label>
-              </>
-            )}
-            <button className="red" disabled={busy}>
-              {busy
-                ? tr(create ? "Register" : "Sign in") + "…"
-                : tr(create ? "Register" : "Sign in")}
+            <button className="red pass-cta" disabled={busy}>
+              {busy ? tr("Sign in") + "…" : tr("Sign in")}
             </button>
           </form>
           <button
+            type="button"
+            className="pass-guest"
             disabled={busy}
-            onClick={() => {
-              set(!create);
-              setError("");
-              setNotice("");
-            }}
+            onClick={dismissGuest}
           >
-            {tr(create ? "Sign in" : "Create account")}
+            Skip &amp; Drive as Guest
           </button>
-        </>
+        </div>
+      ) : (
+        <div className="driver-pass">
+          <div className="pass-topbar">
+            <div className="pass-stepper" aria-label={`Step ${step} of 3`}>
+              {(
+                [
+                  [1, "Name"],
+                  [2, "Style"],
+                  [3, "Save"],
+                ] as const
+              ).map(([n, label]) => (
+                <button
+                  key={n}
+                  type="button"
+                  disabled={busy || (n > step && (n === 2 ? !userValid : true))}
+                  onClick={() => {
+                    if (n < step) setStep(n);
+                  }}
+                  className={
+                    "pass-step-pill" +
+                    (n === step ? " active" : n < step ? " done" : "")
+                  }
+                >
+                  {n} <span>{label}</span>
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="pass-switch"
+              disabled={busy}
+              onClick={() => {
+                setMode("signin");
+                setError("");
+                setNotice("");
+              }}
+            >
+              Sign in
+            </button>
+          </div>
+
+          {/* Live visual Driver License card */}
+          <div className="license-card">
+            <div
+              className="license-stripe"
+              style={{
+                background: `linear-gradient(90deg, ${activePaint[1]}, ${activePaint[2]})`,
+              }}
+            />
+            <div className="license-head">
+              <span>GRAVELDAY · DRIVER LICENSE</span>
+              <span className={"license-pill" + (step === 3 ? " ready" : "")}>
+                {step === 3 ? "READY" : `STEP ${step} OF 3`}
+              </span>
+            </div>
+            <div className="license-main">
+              <span className="license-name">
+                {username.trim() || "YOUR_NAME"}
+              </span>
+              <span className="license-flag">
+                {flag(countryCode)} {countryCode}
+              </span>
+            </div>
+            <div className="license-foot">
+              <span>{activePaint[0]}</span>
+              <span className="license-coins">
+                <Coins size={14} /> 400 Coins
+              </span>
+            </div>
+          </div>
+
+          {error && (
+            <p className="pass-error" role="alert">
+              {error}
+            </p>
+          )}
+
+          {step === 1 && (
+            <>
+              <div className="step-header">
+                <h3 className="step-heading">Pick your driver name</h3>
+                <p className="step-sub">
+                  Shown on your license and leaderboards. Type your own or tap a
+                  suggestion below.
+                </p>
+              </div>
+              <label>
+                Driver name
+                <div className="pass-field">
+                  <input
+                    name="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    pattern="[a-zA-Z0-9_]{3,18}"
+                    minLength={3}
+                    maxLength={18}
+                    placeholder="e.g. ApexDriver_24"
+                  />
+                  <button
+                    type="button"
+                    className="field-btn"
+                    title="Shuffle driver name"
+                    aria-label="Shuffle driver name"
+                    onClick={() => {
+                      const next = randomDriverName();
+                      setUsername(next);
+                      setSuggestions(quickSuggestions());
+                    }}
+                  >
+                    <Shuffle size={15} />
+                  </button>
+                </div>
+              </label>
+              <div className="pass-hint">
+                <span>3–18 letters, numbers, or underscores</span>
+                {username && (
+                  <span className={userValid ? "ok" : ""}>
+                    {userValid ? "Looks good ✓" : "Too short"}
+                  </span>
+                )}
+              </div>
+              <div className="chip-label">Quick picks</div>
+              <div className="chip-row" aria-label="Suggested driver names">
+                {suggestions.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className={
+                      "pick-chip" + (username === s ? " selected" : "")
+                    }
+                    onClick={() => setUsername(s)}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="red pass-cta"
+                disabled={!userValid}
+                onClick={() => {
+                  setError("");
+                  setStep(2);
+                }}
+              >
+                Continue to Paint &amp; Flag <ArrowRight size={16} />
+              </button>
+              <button
+                type="button"
+                className="pass-guest"
+                onClick={dismissGuest}
+              >
+                Skip &amp; Drive as Guest
+              </button>
+            </>
+          )}
+
+          {step === 2 && (
+            <>
+              <div className="step-header">
+                <h3 className="step-heading">Style your car &amp; country</h3>
+                <p className="step-sub">
+                  Tap a starter paint to preview it live on your car, then
+                  choose your flag.
+                </p>
+              </div>
+              <div className="paint-grid">
+                {STARTER_PAINTS.map((id) => {
+                  const [name, primary, accent] = paints[id];
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className={
+                        "paint-card" + (paintId === id ? " selected" : "")
+                      }
+                      onClick={() => pickPaint(id)}
+                    >
+                      <span
+                        className="paint-orb"
+                        style={{
+                          background: `linear-gradient(135deg, ${primary} 55%, ${accent} 100%)`,
+                        }}
+                      />
+                      <span>
+                        <strong>{name}</strong>
+                        <small>{paintId === id ? "Selected" : "Tap to preview"}</small>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="chip-label">Country flag</div>
+              <div className="chip-row" aria-label="Quick countries">
+                {QUICK_FLAGS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={
+                      "pick-chip" + (countryCode === c ? " selected" : "")
+                    }
+                    onClick={() => setCountryCode(c)}
+                  >
+                    {flag(c)} {c}
+                  </button>
+                ))}
+              </div>
+              <Country code={countryCode} onChange={setCountryCode} />
+              <div className="pass-nav">
+                <button
+                  type="button"
+                  className="pass-back"
+                  onClick={() => setStep(1)}
+                >
+                  <ArrowLeft size={15} /> Back
+                </button>
+                <button
+                  type="button"
+                  className="red pass-cta"
+                  onClick={() => {
+                    setError("");
+                    setStep(3);
+                  }}
+                >
+                  Continue to Save <ArrowRight size={16} />
+                </button>
+              </div>
+            </>
+          )}
+
+          {step === 3 && (
+            <>
+              <div className="step-header">
+                <h3 className="step-heading">Save your Driver License</h3>
+                <p className="step-sub">
+                  Add your email and a password to claim 400 starter coins and
+                  save your progress.
+                </p>
+              </div>
+              <form
+                className="flex flex-col gap-3"
+                onSubmit={(e) => void submitRegister(e)}
+              >
+                <label>
+                  {tr("Email")}
+                  <input
+                    type="email"
+                    required
+                    name="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                  />
+                </label>
+                <label>
+                  {tr("Password")}
+                  <div className="pass-field">
+                    <input
+                      type={showPass ? "text" : "password"}
+                      required
+                      minLength={8}
+                      name="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      autoComplete="new-password"
+                      placeholder="At least 8 characters"
+                    />
+                    <button
+                      type="button"
+                      className="field-btn"
+                      title={showPass ? "Hide password" : "Show password"}
+                      aria-label={showPass ? "Hide password" : "Show password"}
+                      onClick={() => setShowPass(!showPass)}
+                    >
+                      {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+                </label>
+                {password.length > 0 && (
+                  <div className="pass-hint">
+                    <span>Minimum 8 characters</span>
+                    <span className={passValid ? "ok" : ""}>
+                      {passValid ? "Ready ✓" : `${8 - password.length} more`}
+                    </span>
+                  </div>
+                )}
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={emailOptIn}
+                    onChange={(e) => setEmailOptIn(e.target.checked)}
+                  />
+                  Email updates
+                </label>
+                <div className="pass-nav">
+                  <button
+                    type="button"
+                    className="pass-back"
+                    disabled={busy}
+                    onClick={() => setStep(2)}
+                  >
+                    <ArrowLeft size={15} /> Back
+                  </button>
+                  <button className="red pass-cta" disabled={busy}>
+                    {busy ? "Issuing…" : "Claim License & Drive"}
+                  </button>
+                </div>
+              </form>
+            </>
+          )}
+        </div>
       )}
     </Modal>
   );
-}
+});
 export function Archive() {
   return (
     <Modal title="Archive">
