@@ -8,7 +8,7 @@ Open **Settings → Speed & handling** before you drive. In **Free Roam**, pause
 
 ## Simulation and measurements
 
-The solver integrates twice per 60 Hz input tick. Render frames contribute at most 50 ms each. Physics version 3 follows the initial version 2 drivetrain update and includes revised high-speed steering. The replay transport stays at version 1. The client flags legacy clips and skips older ghosts. The API rejects incompatible submissions, returns 410 for old replays and scopes leaderboards to the current physics version. Stored old scores are preserved.
+The solver integrates twice per 60 Hz input tick. Render frames contribute at most 50 ms each. Physics version 4 adds progressive third-to-sixth gear pickup and quicker high-speed steering response. Version 3 follows the initial version 2 drivetrain update and includes revised high-speed steering. The replay transport stays at version 1. The client flags legacy clips and skips older ghosts. The API rejects incompatible submissions, returns 410 for old replays and scopes leaderboards to the current physics version. Stored old scores are preserved.
 
 Edit [vehicleSpecs.ts](packages/shared/src/physics/vehicleSpecs.ts) to change chassis values, presets, assists, surface properties, gear ratios and the official spec. Use `vehicleSpec(0, { topSpeedKmh: 300 })` for a custom test. Final drive targets 6,400 rpm in sixth. Drag balances power at the selected speed, with a soft torque taper near the limit.
 

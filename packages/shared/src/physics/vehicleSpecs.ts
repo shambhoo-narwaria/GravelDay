@@ -1,6 +1,6 @@
 import { clamp, mix } from "../prng";
 
-export const PHYSICS_VERSION = 3 as const;
+export const PHYSICS_VERSION = 4 as const;
 export const modes = { "City Cruise": 120, Sport: 185, Rally: 230 } as const;
 export const assists = { Easy: 75, Balanced: 50, Pro: 15 };
 export type DriveSettings = {

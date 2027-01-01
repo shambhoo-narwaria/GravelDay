@@ -244,6 +244,10 @@ function gearbox(
     1 -
     0.006 * clamp((normalized - 0.965) / 0.035, 0, 1) ** 2 -
     0.994 * clamp((normalized - 1) / 0.04, 0, 1);
+  // Progressive mid-range torque assistance keeps tall gears responsive.
+  // Fade near the configured maximum to preserve the natural speed limit.
+  const gearPickup = 1 + clamp((s.gear - 2) / 4, 0, 1) *
+    0.42 * (1 - clamp((normalized - 0.76) / 0.24, 0, 1) ** 2);
   const engineForce =
     (spec.torqueNm *
       engineTorque(Math.max(rpm, s.rpm)) *
@@ -253,7 +257,7 @@ function gearbox(
   s.isReversing = reverse;
   s.isHandbraking = !!i.handbrake;
   s.braking = s.isBraking = !!(brake || i.handbrake || s.brakePedal > 0.08);
-  return engineForce * s.pedal * taper * (s.shiftCut > 0 ? 0 : 1);
+  return engineForce * gearPickup * s.pedal * taper * (s.shiftCut > 0 ? 0 : 1);
 }
 
 // Outward unit normal. Remove inward momentum, retain the tangent, then
@@ -316,10 +320,10 @@ function integrate(
   const time = counter
     ? 0.09
     : !i.steer
-      ? 0.11
+      ? 0.11 - 0.015 * highway
       : i.steer * s.steer < 0
         ? 0.064
-        : 0.18 + 0.035 * highway;
+        : 0.18 + 0.005 * highway;
   s.steer = i.analog ? i.steer : move(s.steer, i.steer, dt / time);
   const lock = lockAngle(km),
     correction =
