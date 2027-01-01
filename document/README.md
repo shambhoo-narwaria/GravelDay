@@ -69,5 +69,5 @@ graph LR
 ## Companion Reference Docs
 
 - **[README.md](../README.md)** — Quick start, controls, and top-level commands.
-- **[DRIVING.md](DRIVING.md)** — Physics v3 tuning presets and benchmark measurements.
+- **[DRIVING.md](DRIVING.md)** — Physics v4 tuning presets and benchmark measurements.
 - **[GRAPHICS.md](GRAPHICS.md)** — Quality tiers (Ultra/High/Low/Potato), PBR assets, and hero car model specification.

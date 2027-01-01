@@ -33,7 +33,7 @@ Key tables:
 - **`User`**: `id`, `username`, `usernameLower` (unique case-insensitive enforcement), `email` (normalized lowercase), `emailVerified`, `emailVerifiedAt`, `passwordHash` (`salt.scryptHex`), `countryCode`, `coins`, `activeCarId`, `activePaintId`, streak counters, and `supporterPack`.
 - **`Session`**: Stores `tokenHash` (SHA-256 of the raw cookie token), `userAgent`, and 30-day `expiresAt`. Never stores raw session tokens in the database.
 - **`EmailVerification`**: Stores `tokenHash` (SHA-256) and 24-hour `expiresAt` for email verification links/codes.
-- **`LapRecord`**: Stores verified lap time, `platform` (`desktop` / `mobile`), `stateHash`, version-tagged `replayBase64` (`v3.<base64>`), and `isBestForUserStage`.
+- **`LapRecord`**: Stores verified lap time, `platform` (`desktop` / `mobile`), `stateHash`, version-tagged `replayBase64` (`v4.<base64>`), and `isBestForUserStage`.
 - **`NationsScore` & `RewardPayout`**: Track weekly country points and guarantee **exactly-once** reward payouts via unique `(kind, periodKey, userId)` keys.
 
 ---
@@ -54,7 +54,7 @@ Key tables:
 ## 4. Leaderboards & Economy (`routes/laps.ts`, `routes/economy.ts`, `jobs/rewards.ts`)
 
 - **`POST /api/laps`**: Validates payload with Zod, runs `verifyReplay(r)` from `@gravelday/shared`, updates the user's personal best in a Prisma transaction, awards lap coins, advances daily streak, and increments weekly `NationsScore`.
-- **`GET /api/leaderboard/:date`**: Scoped to the current `PHYSICS_VERSION` (`replayBase64` starts with `v3.`) so physics updates never mix incompatible times.
+- **`GET /api/leaderboard/:date`**: Scoped to the current `PHYSICS_VERSION` (`replayBase64` starts with `v4.`) so physics updates never mix incompatible times.
 - **`GET /api/laps/:id/replay`**: Returns the replay for ghost racing or playback, or `410` if the replay belongs to an older physics version.
 - **`routes/economy.ts`**: Deterministic daily shop stock (seeded from IST date), garage equip, streak claims, and crate opening with automatic duplicate-to-coin conversion.
 

@@ -68,7 +68,7 @@ Each `1/120 s` sub-step executes this sequence:
 ### Replay Codec & Server Verification (`packages/shared/src/replay/`)
 When a player finishes a ranked lap:
 1. Every 60 Hz tick's input is quantized (`quantize()`) and packed into a compact binary buffer encoded as Base64 (`codec.ts`).
-2. `capture()` produces a `Replay` object containing `physicsVersion` (currently `3`), `stageDate`, `seed`, `tickCount`, `claimedTimeMs`, `finalHash`, and `inputs`.
+2. `capture()` produces a `Replay` object containing `physicsVersion` (currently `4`), `stageDate`, `seed`, `tickCount`, `claimedTimeMs`, `finalHash`, and `inputs`.
 3. When submitted to `POST /api/laps`, the server runs `verifyReplay(r)` (`verifier.ts`):
    - Rejects mismatched `physicsVersion` or invalid stage seeds.
    - Re-simulates the entire lap from scratch on the server using `race(generate(stage))` with the locked `official` spec.

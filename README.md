@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/night.webp" alt="GRAVELDAY — Red sports car on a lamp-lit Bengaluru road at night" width="100%" />
+<img src="docs/assets/landing-showcase.png" alt="GRAVELDAY — Night driving and the Church Street car cabin showcase" width="100%" />
 
 # GRAVELDAY
 
@@ -16,7 +16,7 @@
 ![Fastify](https://img.shields.io/badge/Fastify-5-1f2937?style=flat-square&logo=fastify&logoColor=white)
 ![Prisma](https://img.shields.io/badge/Prisma-SQLite-2d3748?style=flat-square&logo=prisma&logoColor=white)
 
-[Play Online](https://gravelday.duckdns.org/) &nbsp;·&nbsp; [Gallery](#gameplay-gallery) &nbsp;·&nbsp; [Modes](#driving-modes) &nbsp;·&nbsp; [Quick Start](#quick-start) &nbsp;·&nbsp; [Controls](#controls) &nbsp;·&nbsp; [Documentation](#documentation)
+[Play Online](https://gravelday.duckdns.org/) &nbsp;·&nbsp; [Gallery](#gameplay-gallery) &nbsp;·&nbsp; [Modes](#driving-modes) &nbsp;·&nbsp; [Quick Start](#quick-start) &nbsp;·&nbsp; [Controls](#controls-and-shortcuts) &nbsp;·&nbsp; [Documentation](#documentation)
 
 </div>
 
@@ -52,12 +52,102 @@
 
 ---
 
+### Explore more gameplay
+
+The galleries below feature in-game captures. Expand a section to browse, and select an image for full resolution.
+
+<details>
+<summary><strong>City driving</strong></summary>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/showcase/night-drive.webp"><img src="docs/assets/showcase/night-drive.webp" alt="Church Street at night" loading="lazy" width="100%" /></a><br />
+      <sub>Church Street at night</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/showcase/traffic-bus.webp"><img src="docs/assets/showcase/traffic-bus.webp" alt="BMTC bus in city traffic" loading="lazy" width="100%" /></a><br />
+      <sub>BMTC bus in city traffic</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/showcase/free-1366-map.webp"><img src="docs/assets/showcase/free-1366-map.webp" alt="Bengaluru route map" loading="lazy" width="100%" /></a><br />
+      <sub>Bengaluru route map</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/showcase/route-1366-drive.webp"><img src="docs/assets/showcase/route-1366-drive.webp" alt="GPS guidance on the road" loading="lazy" width="100%" /></a><br />
+      <sub>GPS guidance on the road</sub>
+    </td>
+  </tr>
+</table>
+
+</details>
+
+<details>
+<summary><strong>Cars and cameras</strong></summary>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/showcase/cabin-crew.webp"><img src="docs/assets/showcase/cabin-crew.webp" alt="Driver and passenger cabin" loading="lazy" width="100%" /></a><br />
+      <sub>Driver and passenger cabin</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/showcase/desktop-458-cockpit.webp"><img src="docs/assets/showcase/desktop-458-cockpit.webp" alt="Cockpit camera" loading="lazy" width="100%" /></a><br />
+      <sub>Cockpit camera</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/showcase/photo-844.webp"><img src="docs/assets/showcase/photo-844.webp" alt="Photo Mode controls" loading="lazy" width="100%" /></a><br />
+      <sub>Photo Mode controls</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/showcase/desktop-458-monsoon.webp"><img src="docs/assets/showcase/desktop-458-monsoon.webp" alt="Car in monsoon conditions" loading="lazy" width="100%" /></a><br />
+      <sub>Car in monsoon conditions</sub>
+    </td>
+  </tr>
+</table>
+
+</details>
+
+<details>
+<summary><strong>Rally and customization</strong></summary>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/showcase/gravelday-1280-replay.webp"><img src="docs/assets/showcase/gravelday-1280-replay.webp" alt="Rally replay controls" loading="lazy" width="100%" /></a><br />
+      <sub>Rally replay controls</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/showcase/podium.webp"><img src="docs/assets/showcase/podium.webp" alt="Rally results and personal best" loading="lazy" width="100%" /></a><br />
+      <sub>Rally results and personal best</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/assets/showcase/drive-settings-1200.webp"><img src="docs/assets/showcase/drive-settings-1200.webp" alt="Speed and handling settings" loading="lazy" width="100%" /></a><br />
+      <sub>Speed and handling settings</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/assets/showcase/gravelday-1280-home.webp"><img src="docs/assets/showcase/gravelday-1280-home.webp" alt="Daily Rally home screen" loading="lazy" width="100%" /></a><br />
+      <sub>Daily Rally home screen</sub>
+    </td>
+  </tr>
+</table>
+
+</details>
+
+---
+
 ## Driving Modes
 
 | Capability | Daily Rally | Bengaluru Free Roam |
 | --- | --- | --- |
 | **World** | 26 procedural Bengaluru-themed rally stages rotating daily at 00:00 IST | Streamed metre-scale OpenStreetMap road network across 17 central hubs |
-| **Physics & Tuning** | Locked to official `PHYSICS_VERSION = 3` rally spec for fair leaderboards | Live top speed (`80–320 km/h`), power, AWD/RWD/FWD, Auto/Manual, Easy/Balanced/Pro |
+| **Physics & Tuning** | Locked to official `PHYSICS_VERSION = 4` rally spec for fair leaderboards | Live top speed (`80–320 km/h`), power, AWD/RWD/FWD, Auto/Manual, Easy/Balanced/Pro |
 | **Competition** | Server-verified replays, ghost racing, pace-car medals, Nations Cup, 1v1/private rooms | Open cruising, A* GPS turn-by-turn routing, landmark discovery, Church Street nightlife |
 | **Weather & Moods** | `Friday Night`, `Monsoon Dusk`, `Morning Mist` (visual only; never alters ranked grip) | Same 3 live moods plus optional `Realistic Monsoon Grip` on wet asphalt |
 
@@ -90,56 +180,107 @@ Open **`http://127.0.0.1:5173/`** in your browser. Vite serves the web app and p
 
 ## Controls and Shortcuts
 
-<div align="center">
-
-```text
-  [ Q ] Shift Down    [ W ] Gas          [ E ] Shift Up       [ R ] Reset Car
-  [ A ] Steer Left    [ S ] Brake / Rev  [ D ] Steer Right    [ C ] Camera (1-9)
-  [   SPACE   ] Handbrake / Drift        [ M ] City Map       [ P ] Photo Mode     [ ESC ] Pause
-```
-
-</div>
+Choose your input below to explore the controls. Open the sections you need on GitHub.
 
 <details open>
-<summary><strong>Desktop Keyboard Shortcuts</strong></summary>
+<summary><strong>Keyboard</strong></summary>
 
-| Keys | Action | Notes |
-| --- | --- | --- |
-| <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or <kbd>↑</kbd> <kbd>←</kbd> <kbd>↓</kbd> <kbd>→</kbd> | Drive, Steer, Brake | Hold <kbd>S</kbd> / <kbd>↓</kbd> briefly at a stop to engage Reverse |
-| <kbd>Space</kbd> | Handbrake / Drift | Releases rear grip to initiate controlled drifts |
-| <kbd>Q</kbd> / <kbd>E</kbd> | Shift Down / Up | Active when Transmission is set to `Manual` |
-| <kbd>C</kbd> | Cycle Camera | Chase Close, Chase Far, Hood, Cockpit, Bumper (Replays: <kbd>1</kbd>–<kbd>9</kbd>) |
-| <kbd>M</kbd> | City Map | Open Bengaluru Free Roam route planner &amp; Fast Travel |
-| <kbd>R</kbd> | Reset | Restart Daily Rally lap or snap back to nearest street in Free Roam |
-| <kbd>P</kbd> | Photo Mode | Free orbit camera, FOV, mood, headlights, and clean PNG export |
-| <kbd>H</kbd> | Hide HUD | Toggle HUD visibility during replay playback |
-| <kbd>Esc</kbd> | Pause / Close | Pause drive or close active modal / map |
-
-</details>
-
-<details>
-<summary><strong>Mobile Touch Controls</strong></summary>
-
-| Control | Action | Notes |
-| --- | --- | --- |
-| **Split Arrows** / **Drag Slider** / **Tilt** | Steer | Choose mode, size (`75–150%`), opacity, and Left-Handed swap in Settings |
-| **Gas** / **Brake** | Accelerate / Brake / Reverse | Optional **Auto-Gas** drives until you press Brake |
-| **HB** (or Gas + Brake) | Handbrake / Drift | Dedicated `HB` button enabled by default |
-| **`-` / `+` Paddles** | Manual Gear Shift | Shown automatically when Manual transmission is enabled |
-| **Top HUD Bar** | Camera, Fullscreen, Map, Reset, Pause | Quick 1-tap speed-mode cycler sits on the Free Roam speedometer |
-
-</details>
-
-<details>
-<summary><strong>Gamepad Controls</strong></summary>
+![Keyboard controls showing WASD and shortcut keys](docs/assets/keyboard-controls.svg)
 
 | Input | Action |
 | --- | --- |
-| **Left Stick** | Analog steering (bypasses keyboard ramp for direct precision) |
-| **Right Trigger (RT)** / **Left Trigger (LT)** | Analog throttle / brake &amp; reverse |
-| **X / Square** | Handbrake |
-| **Y / Triangle** | Cycle Camera |
-| **D-Pad Up** | Reset / Restart |
+| <kbd>W</kbd> / <kbd>↑</kbd> | Accelerate |
+| <kbd>A</kbd> / <kbd>←</kbd> and <kbd>D</kbd> / <kbd>→</kbd> | Steer left and right |
+| <kbd>S</kbd> / <kbd>↓</kbd> | Brake, then hold at a stop to reverse in Auto |
+| <kbd>Space</kbd> | Handbrake |
+| <kbd>Q</kbd> / <kbd>E</kbd> | Shift down / up in Manual |
+| <kbd>C</kbd> | Cycle camera |
+| <kbd>M</kbd> | Open Free Roam map |
+| <kbd>R</kbd> | Reset or restart |
+| <kbd>P</kbd> | Photo Mode |
+| <kbd>H</kbd> | Toggle replay HUD |
+| <kbd>Esc</kbd> | Pause or close the current panel |
+
+</details>
+
+<details>
+<summary><strong>Mobile and touch</strong></summary>
+
+![Touch layout showing steering on the left and pedals on the right](docs/assets/touch-controls.svg)
+
+* Hold **Gas** to accelerate and **Brake** to slow down. Hold Brake at a stop to reverse in Auto.
+* Use **Split Arrows**, **Drag Slider** or **Tilt** in Settings. Tilt requires a secure context and device permission where applicable. Calibrate with the phone held comfortably.
+* Enable **Auto-Gas** for automatic acceleration. Use **Left-Handed** to swap sides and adjust control size and opacity.
+* Tap **HB** for the handbrake. Manual transmission shows shift paddles.
+
+</details>
+
+<details>
+<summary><strong>Gamepad</strong></summary>
+
+| Input | Action |
+| --- | --- |
+| Left stick | Analog steering |
+| RT / LT | Gas / brake and reverse |
+| X / Square | Handbrake |
+| Y / Triangle | Cycle camera |
+| D-pad up | Reset |
+
+Controller mappings depend on browser and device support.
+
+</details>
+
+### Driving tips
+
+1. Brake before tight bends and ease onto the steering.
+2. Use a short handbrake input to rotate, then straighten and feed in throttle.
+3. In Free Roam, open the map, select a start and destination, and follow the blue-green road guide.
+
+### Upgrade your car
+
+Open **Speed & Handling** in Free Roam or Practice. Expand the steps below for setup guidance.
+
+<details>
+<summary><strong>Engine and top-speed upgrades</strong></summary>
+
+1. Select **Stock**, **Sport**, **High torque** or **Extreme** for 1.0×, 1.5×, 2.0× or 2.5× engine power.
+2. Adjust **Top speed** from 80 to 320 km/h. The engine power slider fine-tunes acceleration.
+3. Choose AWD, RWD or FWD and Auto or Manual transmission.
+4. Pick a handling assist and test on a clear stretch. The panel shows peak power and torque.
+
+Daily Rally uses the official configuration for verified competition.
+
+</details>
+
+## First drive walkthrough
+
+<details open>
+<summary><strong>Daily Rally</strong></summary>
+
+1. Select **Do a Lap** from the home screen.
+2. Follow the route arrows and cross the gates in order.
+3. Finish the lap to see your time. Sign in to submit verified results.
+4. Open **Pace Cars** to chase a target time.
+
+</details>
+
+<details>
+<summary><strong>Bengaluru Free Roam</strong></summary>
+
+1. Select **Free Roam**, then choose a start and destination.
+2. Select **Start driving** and follow the blue-green road guide.
+3. Open the map to change your destination or explore another hub.
+4. Open **Speed & Handling** to adjust the engine and driving assists.
+
+</details>
+
+<details>
+<summary><strong>Local setup troubleshooting</strong></summary>
+
+* If `pnpm` is missing, install it with `npm install -g pnpm@10.34.0` and reopen your terminal.
+* If the game does not open, confirm both the web and API servers started. Open the Local URL printed by Vite.
+* On a phone, use the Network URL on the same Wi-Fi. Tilt controls may require HTTPS.
+* The development startup script stops processes listening on ports 4000 and 5173. Save other work using those ports before starting.
 
 </details>
 
@@ -171,7 +312,7 @@ Explore the full architecture and learning guides in [`document/`](document/READ
 | **[03-rendering-and-freeroam.md](document/03-rendering-and-freeroam.md)** | HDR/AgX pipeline, moods, Hero Car & cabin occupants, OSM tile streaming, traffic, Web Audio |
 | **[04-backend-auth-and-multiplayer.md](document/04-backend-auth-and-multiplayer.md)** | Fastify API, Prisma schema, scrypt sessions, email verification, economy, WebSocket rooms |
 | **[05-testing-and-deployment.md](document/05-testing-and-deployment.md)** | Vitest & Playwright test suites, PWA build pipeline, Oracle VM + Caddy deployment |
-| **[DRIVING.md](document/DRIVING.md)** | Physics v3 tuning presets, measured 0–100 / 100–0 benchmarks, verification commands |
+| **[DRIVING.md](document/DRIVING.md)** | Physics v4 tuning presets, measured 0–100 / 100–0 benchmarks, verification commands |
 | **[GRAPHICS.md](document/GRAPHICS.md)** | Quality tiers, Poly Haven PBR assets, hero car GLB specification, mobile budgets |
 
 ---
@@ -189,7 +330,7 @@ Explore the full architecture and learning guides in [`document/`](document/READ
 | `pnpm --filter @gravelday/server seed` | Check registered drivers in SQLite |
 | `pnpm --filter @gravelday/server rewards` | Settle daily and weekly leaderboard rewards |
 
-**Production:** Serve `apps/web/dist` over HTTPS (for example via Caddy) and reverse-proxy `/api` and `/ws` to Fastify (`127.0.0.1:4000`) on the same origin with `Host` and `Origin` preserved. Set `NODE_ENV=production` for secure cookies. Optional environment variables (`PORT`, `DATABASE_URL`, `APP_ORIGIN`, `RESEND_API_KEY`, `REQUIRE_EMAIL_VERIFICATION`, `STRIPE_SECRET_KEY`) are documented in [`.env.example`](.env.example).
+**Production deployment:** Serve `apps/web/dist` over HTTPS (for example via Caddy) and reverse-proxy `/api` and `/ws` to Fastify (`127.0.0.1:4000`) on the same origin with `Host` and `Origin` preserved. Set `NODE_ENV=production` for secure cookies. Optional environment variables (`PORT`, `DATABASE_URL`, `APP_ORIGIN`, `RESEND_API_KEY`, `REQUIRE_EMAIL_VERIFICATION`, `STRIPE_SECRET_KEY`) are documented in [`.env.example`](.env.example).
 
 </details>
 
