@@ -137,9 +137,12 @@ function instruments(scene: T.Group) {
       c.font = "bold 20px Arial";
       c.fillText(x === 83 ? "KM/H" : "×1000", x, 141);
     }
+    c.fillStyle = "#c8a45d";
+    c.font = "bold 12px Arial";
+    c.fillText("SAM NARWARIA EDITION", 256, 22);
     c.font = "bold 74px Arial";
     c.fillStyle = "#e9eff2";
-    c.fillText(String(speed), 256, 91);
+    c.fillText(String(speed), 256, 94);
     c.font = "bold 42px Arial";
     c.fillStyle = "#ffbf33";
     c.fillText(gear, 256, 145);

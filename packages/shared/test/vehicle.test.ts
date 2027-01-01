@@ -212,17 +212,37 @@ test("a 100ms steering tap at 300 km/h stays within a lane after one second", ()
   expect(d.car.x).toBeLessThan(1.65);
 });
 
-test.each([3, 4, 5, 6])("gear %i picks up under throttle while remaining stable", (gear) => {
-  const d = drive({transmission:"Manual", topSpeedKmh:300});
-  const c = d.car;
-  const ratio = [0,3.45,2.15,1.48,1.12,0.9,0.74][gear];
-  const speed = Math.min(d.spec.vMax * 0.72, 4800 / (d.spec.rpmPerMs * ratio));
-  c.gear = gear;
-  c.vz = -speed;
-  c.rpm = speed * d.spec.rpmPerMs * ratio;
-  for(let i=0;i<60;i++) d.step({throttle:1,steer:0.12});
-  expect(c.speedMs).toBeGreaterThan(speed + 0.5);
-  expect(c.gear).toBe(gear);
-  expect(Math.abs(c.slipAngleDeg)).toBeLessThan(8);
-  expect(Number.isFinite(c.yawRate)).toBe(true);
+test.each([3, 4, 5, 6])(
+  "gear %i picks up under throttle while remaining stable",
+  (gear) => {
+    const d = drive({ transmission: "Manual", topSpeedKmh: 300 });
+    const c = d.car;
+    const ratio = [0, 3.45, 2.15, 1.48, 1.12, 0.9, 0.74][gear];
+    const speed = Math.min(
+      d.spec.vMax * 0.72,
+      4800 / (d.spec.rpmPerMs * ratio),
+    );
+    c.gear = gear;
+    c.vz = -speed;
+    c.rpm = speed * d.spec.rpmPerMs * ratio;
+    for (let i = 0; i < 60; i++) d.step({ throttle: 1, steer: 0.12 });
+    expect(c.speedMs).toBeGreaterThan(speed + 0.5);
+    expect(c.gear).toBe(gear);
+    expect(Math.abs(c.slipAngleDeg)).toBeLessThan(8);
+    expect(Number.isFinite(c.yawRate)).toBe(true);
+  },
+);
+
+test("high torque upgrades increase power and preserve the chosen speed target", () => {
+  const stock = drive({ mode: "Custom", topSpeedKmh: 300, power: 1 });
+  const extreme = drive({ mode: "Custom", topSpeedKmh: 300, power: 2.5 });
+  expect(extreme.spec.torqueNm).toBeCloseTo(stock.spec.torqueNm * 2.5);
+  expect(extreme.spec.vMax).toBe(stock.spec.vMax);
+  for (let i = 0; i < 240; i++) {
+    stock.step(gas);
+    extreme.step(gas);
+  }
+  expect(extreme.car.speedKmh).toBeGreaterThan(stock.car.speedKmh);
+  for (let i = 0; i < 12000; i++) extreme.step(gas);
+  expect(extreme.car.speedKmh).toBeLessThan(301.5);
 });

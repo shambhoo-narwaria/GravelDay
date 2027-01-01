@@ -6,12 +6,12 @@ export function Music() {
   return (
     <div className="music">
       <button
-        title="Toggle audio"
+        title="Toggle audio · BLR FM by Sam Narwaria"
         onClick={() => settings({ muted: !s.muted })}
       >
         {s.muted ? <VolumeX /> : <Volume2 />}
         <span>
-          {s.song + 1}/6 · {songs[s.song]}
+          {s.song + 1}/6 · {songs[s.song]} · SN FM
         </span>
       </button>
       <button

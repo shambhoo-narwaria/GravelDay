@@ -137,9 +137,9 @@ function plate(personal = false) {
     c.font = "900 112px Arial";
     if (personal) {
       c.textAlign = "center";
-      c.font = "italic 900 157px Arial";
-      c.fillText("sam", 416, 133, 633);
-    } else c.fillText("KA 01 NR 2026", 107, 124, 636);
+      c.font = "italic 900 118px Arial";
+      c.fillText("SAM · SN 01", 424, 126, 626);
+    } else c.fillText("KA 01 SN 2026", 107, 124, 636);
   });
 }
 function cone() {

@@ -213,8 +213,8 @@ export async function multiplayer(app: FastifyInstance, now = Date.now) {
       add(r, {
         peer: {
           id: "cpu",
-          username: "PIPER · BOT",
-          countryCode: "FI",
+          username: "SAM NARWARIA · BOT",
+          countryCode: "IN",
           carId: 2,
           paintId: 2,
           ready: true,

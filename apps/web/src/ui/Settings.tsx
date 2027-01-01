@@ -267,7 +267,8 @@ export function Settings() {
         />
       </label>
       <small className="car-credit">
-        Ferrari 458 Italia · vicent091036 via Three.js ·{" "}
+        GRAVELDAY · Built by Shambhoo Narwaria · Ferrari 458 Italia ·
+        vicent091036 via Three.js ·{" "}
         <a href="/models/cars/CREDITS.txt" target="_blank" rel="noreferrer">
           Model credits &amp; license
         </a>

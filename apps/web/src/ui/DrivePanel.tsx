@@ -5,6 +5,7 @@ import {
   type DriveSettings,
   type CarTelemetry,
   gearLabel,
+  vehicleSpec,
 } from "@gravelday/shared";
 import { game as g, settings } from "../store";
 import { Gauge, RotateCcw, ChevronRight } from "lucide-react";
@@ -25,6 +26,7 @@ function customSpeed() {
 }
 export function DrivePanel({ practice = false }: { practice?: boolean }) {
   const d = g.drive;
+  const engine = vehicleSpec(g.car, d);
   function slider(
     field: "topSpeedKmh" | "power" | "counterSteer",
     label: string,
@@ -93,6 +95,36 @@ export function DrivePanel({ practice = false }: { practice?: boolean }) {
           </button>
         ))}
       </div>
+      <div className="engine-upgrades">
+        <strong>Engine upgrades</strong>
+        <div
+          className="drive-pills engine-presets"
+          role="group"
+          aria-label="Engine upgrade"
+        >
+          {(
+            [
+              ["Stock", 1],
+              ["Sport", 1.5],
+              ["High torque", 2],
+              ["Extreme", 2.5],
+            ] as const
+          ).map(([name, power]) => (
+            <button
+              key={name}
+              aria-pressed={d.power === power}
+              onClick={() => g.configure({ power })}
+            >
+              {name}
+              <b>{power.toFixed(1)}×</b>
+            </button>
+          ))}
+        </div>
+        <div className="drive-hint">
+          Peak power {Math.round(engine.peakPowerKw)} kW · Engine torque{" "}
+          {Math.round(engine.torqueNm)} Nm at peak power
+        </div>
+      </div>
       <div className="drive-grid">
         {slider(
           "topSpeedKmh",
@@ -104,9 +136,9 @@ export function DrivePanel({ practice = false }: { practice?: boolean }) {
         )}
         {slider(
           "power",
-          "Acceleration",
+          "Engine power",
           0.7,
-          1.5,
+          2.5,
           0.05,
           d.power.toFixed(2) + "×",
         )}

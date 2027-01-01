@@ -356,7 +356,8 @@ export function buildTrack(world: T.Scene, track: TrackData) {
       c.font = "bold 40px Arial";
       c.fillStyle = "#ffcd30";
       c.fillText(
-        "GRAVELDAY" + (track.tagline ? "   /   " + track.tagline : ""),
+        "GRAVELDAY  ·  SN TUNING" +
+          (track.tagline ? "   /   " + track.tagline : ""),
         512,
         157,
         980,

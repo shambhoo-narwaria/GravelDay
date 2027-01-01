@@ -14,7 +14,7 @@ export const nightlife = [
   ["GARUDA MALL", "Weekend Crowd", "ಗರುಡ ಮಾಲ್", 0xff7431, 0xfff8eb],
   [
     "KORAMANGALA 5TH BLOCK",
-    "Cafe & Pub Hub",
+    "Cafe Narwaria · Pub Hub",
     "ಕೋರಮಂಗಲ ೫ನೇ ಬ್ಲಾಕ್",
     0xffb347,
     0x28e8b8,

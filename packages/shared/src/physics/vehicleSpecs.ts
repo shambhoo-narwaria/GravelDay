@@ -52,7 +52,7 @@ export function driveSettings(raw: Partial<DriveSettings> = {}): DriveSettings {
       mode === "Custom"
         ? 5 * Math.round(num(raw.topSpeedKmh, 80, 320, 185) / 5)
         : modes[mode],
-    power: num(raw.power, 0.7, 1.5, 1),
+    power: num(raw.power, 0.7, 2.5, 1),
     counterSteer: num(raw.counterSteer, 0, 100, assists[handling]),
     drivetrain: choice(raw.drivetrain, ["AWD", "RWD", "FWD"] as const, "AWD"),
     transmission: choice(raw.transmission, ["Manual", "Auto"] as const, "Auto"),
