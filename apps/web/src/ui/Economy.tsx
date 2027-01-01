@@ -181,7 +181,7 @@ function Garage({ items }: { items: Item[] }) {
             Free Roam ride:{" "}
             <b>
               {sg.equippedCarId === "custom_matte_coupe"
-                ? "SN Edition Matte Coupe"
+                ? "Custom Matte Coupe"
                 : "Equipped Garage Car"}
             </b>
           </div>

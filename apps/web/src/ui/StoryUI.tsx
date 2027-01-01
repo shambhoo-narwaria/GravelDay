@@ -61,36 +61,6 @@ function useStorySave() {
   useEffect(() => save.subscribe(() => setVersion((v) => v + 1)), []);
 }
 
-function CloudStatus({ fromRun = false }: { fromRun?: boolean }) {
-  useStorySave();
-  const me = ui((s) => s.me);
-  if (!me) {
-    return (
-      <button
-        type="button"
-        className="cloud-pill guest"
-        onClick={() => {
-          if (fromRun) g.home();
-          modal("Account");
-        }}
-      >
-        Local save only · Sign in to cloud save
-      </button>
-    );
-  }
-  const state = save.cloudState;
-  const label =
-    state === "syncing"
-      ? "Syncing cloud save…"
-      : state === "offline"
-        ? "Saved locally · Will sync online"
-        : `Cloud synced · ${me.username}`;
-  return (
-    <span className={"cloud-pill " + state} role="status">
-      {label}
-    </span>
-  );
-}
 const SPEAKER_COLORS: Record<string, string> = {
   KABIR: "#ffc369",
   MEERA: "#78f9ee",
@@ -201,7 +171,7 @@ function Garage({
           SHARED GARAGE · ₹{garage.cash}
           {me ? ` · ${me.coins} GARAGE COINS` : ""}
         </small>
-        <h2>{m10Done ? "SN Edition" : "Starter"} Matte Coupe</h2>
+        <h2>{m10Done ? "Custom" : "Starter"} Matte Coupe</h2>
         {(Object.keys(upgradeCosts) as Part[]).map((k) => {
           const level = garage.upgrades[k],
             price = upgradeCosts[k][level];
@@ -281,7 +251,7 @@ function Garage({
                 Free Roam Ride:{" "}
                 <b>
                   {useMatte
-                    ? "SN Edition Matte Coupe"
+                    ? "Custom Matte Coupe"
                     : `${cars[g.car]} · ${paints[g.paint][0]}`}
                 </b>
               </span>
@@ -293,7 +263,7 @@ function Garage({
                   )
                 }
               >
-                {useMatte ? "Use Main Garage Car" : "Use SN Edition Coupe"}
+                {useMatte ? "Use Main Garage Car" : "Use Custom Matte Coupe"}
               </button>
             </div>
           )}
@@ -311,24 +281,7 @@ export function StoryTimeline({ atlas }: { atlas: Atlas }) {
   const [m, select] = useState<Mission | undefined>(() =>
       missions.find((m) => m.id === modes.selected),
     ),
-    [garage, open] = useState(false),
-    [briefCollapsed, setBriefCollapsed] = useState(false);
-
-  useEffect(() => {
-    setBriefCollapsed(false);
-  }, [m?.id]);
-
-  useEffect(() => {
-    if (!m || garage) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Enter" && !e.repeat) {
-        e.preventDefault();
-        drive(atlas, m);
-      }
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, [atlas, m, garage]);
+    [garage, open] = useState(false);
 
   if (garage) return <Garage back={() => open(false)} />;
   const s = save.data.story;
@@ -361,33 +314,14 @@ export function StoryTimeline({ atlas }: { atlas: Atlas }) {
         </div>
         {m ? (
           <>
-            <div className="brief-top">
-              <div>
-                <h2>
-                  {m.code} / {m.title}
-                </h2>
-                <small>
-                  {m.clockLabel} · {m.weatherLabel} ·{" "}
-                  {m.zoneLabel.replace("->", "→")}
-                </small>
-              </div>
-              <div className="brief-quick">
-                <button
-                  type="button"
-                  onClick={() => setBriefCollapsed((v) => !v)}
-                >
-                  {briefCollapsed ? "Show Briefing" : "Skip Text"}
-                </button>
-                <button
-                  type="button"
-                  className="launch"
-                  onClick={() => drive(atlas, m)}
-                >
-                  Skip &amp; Drive →
-                </button>
-              </div>
-            </div>
-            {!briefCollapsed && <Dialogue lines={m.preDrive} />}
+            <h2>
+              {m.code} / {m.title}
+            </h2>
+            <small>
+              {m.clockLabel} · {m.weatherLabel} ·{" "}
+              {m.zoneLabel.replace("->", "→")}
+            </small>
+            <Dialogue lines={m.preDrive} />
             <div className="night-task">
               {time(m.timeLimitSec)} · {m.objectiveSummary}
             </div>
@@ -401,14 +335,11 @@ export function StoryTimeline({ atlas }: { atlas: Atlas }) {
         ) : (
           <>
             <h2>One Crazy Night</h2>
-            <div className="night-meta">
-              <p>
-                Kabir / Mechanic & test driver　·　
-                {s.completedMissions.length}/10 complete{" "}
-                {s.storyCompleted && " · Sunrise unlocked"}
-              </p>
-              <CloudStatus />
-            </div>
+            <p>
+              Kabir / Mechanic & test driver　·　
+              {s.completedMissions.length}/10 complete{" "}
+              {s.storyCompleted && " · Sunrise unlocked"}
+            </p>
             {!atlas.streets && (
               <p>Road network unavailable. Reopen Story Mode to retry.</p>
             )}
@@ -441,7 +372,6 @@ export function StoryTimeline({ atlas }: { atlas: Atlas }) {
   );
 }
 export function StoryHUD({ run: r }: { run: StoryRun }) {
-  const meter = r.countdown <= 0 ? r.hudMeter : undefined;
   return (
     <div className="night-hud">
       {r.countdown > 0 ? (
@@ -451,51 +381,6 @@ export function StoryHUD({ run: r }: { run: StoryRun }) {
           <div className={"night-pill" + (r.grace ? " warning" : "")}>
             <b>{time(Math.ceil(r.left))}</b>　{r.objective}
           </div>
-          {meter && (
-            <div className={"night-meter " + meter.tone}>
-              {meter.bearingDeg !== undefined && (
-                <span
-                  className="target-arrow"
-                  aria-hidden
-                  style={{
-                    transform: `rotate(${Math.round(meter.bearingDeg)}deg)`,
-                  }}
-                >
-                  ▲
-                </span>
-              )}
-              <div className="meter-body">
-                <div className="meter-row">
-                  <span>{meter.label}</span>
-                  <em>{meter.detail}</em>
-                </div>
-                {meter.bar && (
-                  <div className="meter-track">
-                    {meter.bar.kind === "zone" ? (
-                      <>
-                        <span
-                          className="meter-zone"
-                          style={{
-                            left: `${(meter.bar.min ?? 0) * 100}%`,
-                            width: `${((meter.bar.max ?? 1) - (meter.bar.min ?? 0)) * 100}%`,
-                          }}
-                        />
-                        <i
-                          className="meter-pin"
-                          style={{ left: `${meter.bar.value * 100}%` }}
-                        />
-                      </>
-                    ) : (
-                      <span
-                        className="meter-fill"
-                        style={{ width: `${meter.bar.value * 100}%` }}
-                      />
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
           {r.radio && (
             <aside
               role="status"
@@ -567,8 +452,8 @@ export function StoryOverlay({ run: r }: { run: StoryRun }) {
             )}
             {final && (
               <p>
-                ONE CRAZY NIGHT · SN EDITION · SN Edition Matte Coupe, Namma
-                Turbo, Mysuru Gold &amp; Golden Mist sunrise unlocked
+                ONE CRAZY NIGHT / GRAVELDAY · Custom Matte Coupe and Golden Mist
+                sunrise unlocked
               </p>
             )}
           </>
@@ -581,11 +466,6 @@ export function StoryOverlay({ run: r }: { run: StoryRun }) {
         )}
         {save.unsaved && (
           <p>Storage unavailable. Progress will last for this session only.</p>
-        )}
-        {r.done && (
-          <div className="night-meta">
-            <CloudStatus fromRun />
-          </div>
         )}
         <div className="night-end">
           {final ? (

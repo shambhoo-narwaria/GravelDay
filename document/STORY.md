@@ -2,7 +2,7 @@
 
 ## Playing
 
-Choose **Story Mode** on the GRAVELDAY home screen. Open M01, read the briefing (or hit **Skip & Drive →** / `Enter` to jump straight in) and press Drive. Cross the amber gates at 100 km/h or faster. For a clean pass, go over 47 km/h, come within about 1.1 m of the side of another vehicle and clear its rear without touching it. Follow the turquoise line to the pink finish; missions with live targets or range/upload zones (like M05 tailing and M10's 50 m upload ring) also display a compact directional target arrow and live zone bar under the objective pill.
+Choose **Story Mode** on the GRAVELDAY home screen. Open M01, read the briefing and press Drive. Cross the amber gates at 100 km/h or faster. For a clean pass, go over 47 km/h, come within about 1.1 m of the side of another vehicle and clear its rear without touching it. Follow the turquoise line to the pink finish.
 
 The upper-right row has Restart, Camera, Pause and More. More contains the horn, lights, Voice Radio toggle and fullscreen. Incoming story transmissions play a character-specific walkie-talkie chirp + static squelch and optional Web Speech Voice Radio (with automatic music/engine ducking while speaking; toggleable in Settings, the Story timeline, or the in-drive More menu). The route radar shows the target and the verification area in the finale. Pause to retry, return to the timeline, exit to Free Roam or go home. On a keyboard use R, C and Escape.
 

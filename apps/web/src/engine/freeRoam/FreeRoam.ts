@@ -52,15 +52,12 @@ export class FreeRoam {
       | Set<T.MeshPhysicalMaterial>
       | undefined;
     if (!this.original || !materials) return;
-    const snEdition =
-      save.data.story.storyCompleted &&
-      (!this.story || save.data.garage.equippedCarId === "custom_matte_coupe");
     for (const m of materials)
       if (m.userData.bodyPaint && !this.finishPaint.has(m)) {
         this.finishPaint.set(m, [m.color.clone(), m.roughness, m.clearcoat]);
-        m.color.setHex(snEdition ? 0x182538 : 0x292a30);
-        m.clearcoat = snEdition ? 0.28 : 0.14;
-        m.roughness = snEdition ? 0.48 : 0.65;
+        m.color.setHex(save.data.story.storyCompleted ? 0x243448 : 0x292a30);
+        m.clearcoat = 0.14;
+        m.roughness = 0.65;
       }
   }
   private hidden = new T.Group();

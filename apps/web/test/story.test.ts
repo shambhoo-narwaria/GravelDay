@@ -1,4 +1,4 @@
-import { StoryRun, relativeBearingDeg } from "../src/engine/story/StoryRun";
+import { StoryRun } from "../src/engine/story/StoryRun";
 import {
   StoryRadio,
   SPEAKER_PROFILES,
@@ -359,59 +359,6 @@ test("story radio selects character voices, respects toggles/mute, and cancels o
       Object.defineProperty(globalThis, "SpeechSynthesisUtterance", origUtt);
     else delete (globalThis as Record<string, unknown>).SpeechSynthesisUtterance;
   }
-});
-
-test("relative bearing and mission HUD meters guide M05 tailing and M10 upload ring", () => {
-  // Yaw 0 faces north (-Z), east is +X (+90 deg), west is -X (-90 deg), south is +Z (180 deg)
-  expect(relativeBearingDeg(0, 0, 0, 0, -50)).toBeCloseTo(0);
-  expect(relativeBearingDeg(0, 0, 0, 50, 0)).toBeCloseTo(90);
-  expect(relativeBearingDeg(0, 0, 0, -50, 0)).toBeCloseTo(-90);
-  expect(Math.abs(relativeBearingDeg(0, 0, 0, 0, 50))).toBeCloseTo(180);
-
-  const mockCity = (id: number) => {
-    const m = missions[id - 1];
-    const route = resolveMission(m, streets, map);
-    const flow = new TrafficFlow(streets);
-    const car = spawn({ x: 0, z: 0, y: 0, h: 0, bank: 0, width: 10, curve: 0 });
-    const city = {
-      route,
-      progress: 0,
-      traffic: { flow },
-      root: new Group(),
-      car,
-      game: {
-        audio: { beep() {}, reward() {}, update() {} },
-        input: { clear() {} },
-        update() {},
-      },
-    } as unknown as FreeRoam;
-    return new StoryRun(m, city, () => {});
-  };
-
-  // M05 Shadow Tail: inside 30-110m pocket is "ok", too close / too far is "danger"
-  const m05 = mockCity(5);
-  m05.distance = 65;
-  expect(m05.hudMeter?.tone).toBe("ok");
-  expect(m05.hudMeter?.bar?.kind).toBe("zone");
-  expect(m05.hudMeter?.bearingDeg).toBeTypeOf("number");
-  m05.distance = 18;
-  expect(m05.hudMeter?.tone).toBe("danger");
-  expect(m05.hudMeter?.label).toContain("BACK OFF");
-  m05.distance = 135;
-  expect(m05.hudMeter?.tone).toBe("danger");
-  expect(m05.hudMeter?.label).toContain("CLOSE IN");
-
-  // M10 Finale Intercept: outside 50m is "warn", inside 50m is "ok", 100% prompts finish
-  const m10 = mockCity(10);
-  m10.distance = 82;
-  m10.sync = 40;
-  expect(m10.hudMeter?.tone).toBe("warn");
-  expect(m10.hudMeter?.label).toContain("50m");
-  m10.distance = 32;
-  expect(m10.hudMeter?.tone).toBe("ok");
-  expect(m10.hudMeter?.label).toContain("UPLOADING");
-  m10.sync = 100;
-  expect(m10.hudMeter?.label).toContain("100%");
 });
 
 // Replay a centreline trajectory against the live AI, triggers and pass detector.
