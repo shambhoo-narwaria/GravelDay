@@ -152,5 +152,29 @@ for (const id of ["win", "mac"])
   });
 if (/Mac|Linux/.test(navigator.platform) && !navigator.maxTouchPoints)
   $("mac").click();
+// Interactive keycap explorer (click or press real keys)
+const keyButtons = [...document.querySelectorAll("#kbd-layout .key")];
+const keyTitle = document.getElementById("key-title");
+const keyDesc = document.getElementById("key-desc");
+function selectKey(btn) {
+  if (!btn) return;
+  keyButtons.forEach((b) => b.classList.toggle("active", b === btn));
+  if (keyTitle) keyTitle.textContent = btn.getAttribute("data-title") || "";
+  if (keyDesc) keyDesc.textContent = btn.getAttribute("data-desc") || "";
+}
+keyButtons.forEach((btn) =>
+  btn.addEventListener("click", () => selectKey(btn)),
+);
+const keyAlias = {
+  ArrowUp: "KeyW",
+  ArrowDown: "KeyS",
+  ArrowLeft: "KeyA",
+  ArrowRight: "KeyD",
+};
+addEventListener("keydown", (e) => {
+  const code = keyAlias[e.code] || e.code;
+  const match = keyButtons.find((b) => b.getAttribute("data-key") === code);
+  if (match) selectKey(match);
+});
 $("again").onclick = checkServer;
 checkServer();

@@ -101,6 +101,7 @@
           ><i></i>GRAVELDAY</a
         >
         <a class="desktop" href="#modes">Modes</a
+        ><a class="desktop" href="#controls">Controls</a
         ><a class="desktop" href="#gallery">Gallery</a
         ><a class="desktop" href="#local">Local setup</a>
         <div class="server">
@@ -418,6 +419,57 @@ pnpm dev</code
               <dd>Auto / Manual</dd>
             </div>
           </dl>
+        </section>
+        <section id="controls">
+          <div class="row">
+            <h2 class="display"><i></i>Controls &amp; Shortcuts</h2>
+            <div role="tablist" aria-label="Control scheme">
+              <button role="tab" id="tab-kb" aria-controls="panel-kb" aria-selected="true">
+                Keyboard
+              </button><button role="tab" id="tab-touch" aria-controls="panel-touch" aria-selected="false" tabindex="-1">
+                Mobile Touch
+              </button><button role="tab" id="tab-pad" aria-controls="panel-pad" aria-selected="false" tabindex="-1">
+                Gamepad
+              </button>
+            </div>
+          </div>
+          <div role="tabpanel" id="panel-kb" aria-labelledby="tab-kb">
+            <p class="ctrl-hint">Click any key below — or press it on your keyboard — to inspect what it does.</p>
+            <div class="kbd-layout" id="kbd-layout">
+              <button type="button" class="key" data-key="KeyQ" data-title="Q — Shift Down" data-desc="Drops one gear in Manual transmission mode (down through Neutral to Reverse at rest).">Q</button>
+              <button type="button" class="key active" data-key="KeyW" data-title="W / Up Arrow — Throttle" data-desc="Accelerates smoothly through the 6-speed gearbox. Release to coast with realistic engine braking.">W</button>
+              <button type="button" class="key" data-key="KeyE" data-title="E — Shift Up" data-desc="Shifts up one gear in Manual mode with a 90 ms torque cut and high-RPM exhaust pop.">E</button>
+              <button type="button" class="key" data-key="KeyR" data-title="R — Reset" data-desc="Restarts your Daily Rally lap or snaps your car back onto the nearest Bengaluru street in Free Roam.">R</button>
+              <button type="button" class="key" data-key="KeyC" data-title="C — Camera" data-desc="Cycles Chase Close, Chase Far, Hood, Cockpit (live gauges + passenger), and Bumper views.">C</button>
+              <button type="button" class="key" data-key="KeyA" data-title="A / Left Arrow — Steer Left" data-desc="Progressive speed-sensitive steering left (38° lock in city lanes, 6.5° at highway speeds).">A</button>
+              <button type="button" class="key" data-key="KeyS" data-title="S / Down Arrow — Brake & Reverse" data-desc="Applies ABS brakes to a full stop. Hold briefly at 0 km/h in Auto mode to engage Reverse.">S</button>
+              <button type="button" class="key" data-key="KeyD" data-title="D / Right Arrow — Steer Right" data-desc="Progressive speed-sensitive steering right with fast return-to-center and counter-steer assist.">D</button>
+              <button type="button" class="key" data-key="KeyM" data-title="M — City Map" data-desc="Opens the Bengaluru Free Roam map to pick any of 17 hubs, set a GPS pin, or Fast Travel.">M</button>
+              <button type="button" class="key" data-key="KeyP" data-title="P — Photo Mode" data-desc="Freezes the scene with orbit camera, FOV, mood, and headlight controls to export a clean PNG.">P</button>
+              <button type="button" class="key wide" data-key="Space" data-title="Space — Handbrake / Drift" data-desc="Locks rear wheels and drops rear lateral grip to kick the tail out cleanly around hairpins.">SPACE</button>
+              <button type="button" class="key" data-key="Escape" data-title="Esc — Pause / Close" data-desc="Pauses your solo run, opens Drive Settings in Free Roam, or closes the active overlay.">ESC</button>
+            </div>
+            <div class="key-readout" aria-live="polite">
+              <strong id="key-title">W / Up Arrow — Throttle</strong>
+              <span id="key-desc">Accelerates smoothly through the 6-speed gearbox. Release to coast with realistic engine braking.</span>
+            </div>
+          </div>
+          <div role="tabpanel" id="panel-touch" aria-labelledby="tab-touch" hidden>
+            <dl>
+              <div><dt>Steering</dt><dd>Split / Drag / Tilt</dd></div>
+              <div><dt>Pedals</dt><dd>Gas · Brake · HB</dd></div>
+              <div><dt>Manual Shift</dt><dd>− / + Paddles</dd></div>
+              <div><dt>HUD Tools</dt><dd>Fullscreen · Map · Cam</dd></div>
+            </dl>
+          </div>
+          <div role="tabpanel" id="panel-pad" aria-labelledby="tab-pad" hidden>
+            <dl>
+              <div><dt>Left Stick</dt><dd>Analog Steer</dd></div>
+              <div><dt>RT / LT</dt><dd>Gas &amp; Brake</dd></div>
+              <div><dt>X / Square</dt><dd>Handbrake</dd></div>
+              <div><dt>Y / D-Pad Up</dt><dd>Camera &amp; Reset</dd></div>
+            </dl>
+          </div>
         </section>
         <section id="gallery">
           <h2 class="display"><i></i>In the game</h2>
