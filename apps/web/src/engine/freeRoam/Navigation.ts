@@ -62,14 +62,15 @@ const cell = 400;
 const key = (x: number, z: number) => x + z * 65536;
 export class Streets {
   private bins = new Map<number, number[]>();
-  private links: number[][];
+  private links: Uint32Array;
+  private offsets: Uint32Array;
   private closed: Uint8Array;
   private cost: Float64Array;
   private previous: Int32Array;
   private via: Int32Array;
   constructor(readonly data: Network) {
     const n = data.coords.length / 2;
-    this.links = Array.from({ length: n }, () => []);
+    const offsets = (this.offsets = new Uint32Array(n + 1));
     this.cost = new Float64Array(n);
     this.previous = new Int32Array(n);
     this.via = new Int32Array(n);
@@ -90,8 +91,8 @@ export class Streets {
         z0 = Math.min(z0, z);
         z1 = Math.max(z1, z);
         if (j === 3 || this.closed[v] || this.closed[u]) continue;
-        if (w[2] >= 0) this.links[u].push(v, id);
-        if (w[2] <= 0) this.links[v].push(u, id);
+        if (w[2] >= 0) offsets[u + 1] += 2;
+        if (w[2] <= 0) offsets[v + 1] += 2;
       }
       for (let x = x0; x <= x1; x++)
         for (let z = z0; z <= z1; z++) {
@@ -100,10 +101,29 @@ export class Streets {
           this.bins.get(k)!.push(id);
         }
     });
+    // Compact adjacency list. Avoid one JS array and backing store per node.
+    for (let i = 1; i <= n; i++) offsets[i] += offsets[i - 1];
+    const cursor = offsets.slice(0, n);
+    const links = (this.links = new Uint32Array(offsets[n]));
+    data.ways.forEach((w, id) => {
+      for (let j = 4; j < w.length; j++) {
+        const u = w[j - 1],
+          v = w[j];
+        if (this.closed[u] || this.closed[v]) continue;
+        if (w[2] >= 0) {
+          links[cursor[u]++] = v;
+          links[cursor[u]++] = id;
+        }
+        if (w[2] <= 0) {
+          links[cursor[v]++] = u;
+          links[cursor[v]++] = id;
+        }
+      }
+    });
   }
   // Directed pairs of neighbour node and way. Shared by route planning and local traffic.
-  exits(i: number): readonly number[] {
-    return this.links[i];
+  exits(i: number) {
+    return this.links.subarray(this.offsets[i], this.offsets[i + 1]);
   }
   x(i: number) {
     return this.data.coords[2 * i] / 10;
@@ -230,8 +250,8 @@ export class Streets {
         const { id, score, cost: paid } = queue.take();
         if (score >= best) break;
         if (paid > cost[id]) continue;
-        const links = this.links[id];
-        for (let j = 0; j < links.length; j += 2) {
+        const links = this.links;
+        for (let j = this.offsets[id]; j < this.offsets[id + 1]; j += 2) {
           const v = links[j],
             w = links[j + 1];
           const len = Math.hypot(
@@ -265,6 +285,22 @@ function directions(path: Step[]) {
   const turns: Turn[] = [];
   for (let i = 1; i < path.length - 1; i++) {
     const p = path[i];
+    // The motorway diverge is shallow. Announce the ramp even when the
+    // normal angular threshold would skip it and show Cargo Road 6 km away.
+    if (
+      p.street === "Airport Trumpet Flyover" &&
+      /^(Bellary|Ballari) Road/.test(path[i - 1].street) &&
+      p.yaw > 0 &&
+      p.yaw < 1.5
+    ) {
+      turns.push({
+        meters: p.meters,
+        action: "Keep left",
+        street: "Trumpet · KIA",
+        angle: -0.45,
+      });
+      continue;
+    }
     let before = i - 1,
       after = i + 1;
     while (before > 0 && p.meters - path[before].meters < 12) before--;

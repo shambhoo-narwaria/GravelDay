@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import { account, fail } from "./auth";
 import { economy } from "./routes/economy";
 import { laps } from "./routes/laps";
+import { story } from "./routes/story";
 import { multiplayer } from "./ws";
 export async function build(now = Date.now) {
   const app = Fastify({ bodyLimit: 350000 });
@@ -51,6 +52,7 @@ export async function build(now = Date.now) {
   account(app);
   laps(app);
   economy(app);
+  story(app);
   await multiplayer(app, now);
   return app;
 }

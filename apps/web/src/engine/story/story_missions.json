@@ -1,0 +1,1105 @@
+{
+  "missions": [
+    {
+      "id": 1,
+      "code": "M01",
+      "act": 1,
+      "actTitle": "ACT I: THE TEST RUN",
+      "title": "Redline Shakedown",
+      "clockLabel": "6:00 PM",
+      "zoneLabel": "Yelahanka New Town -> Bypass",
+      "atmospherePreset": "golden_sunset_clear",
+      "weatherLabel": "golden sunset clear",
+      "trafficProfile": {
+        "density": 0.45,
+        "bikeRatio": 0.35,
+        "carRatio": 0.5,
+        "busRatio": 0.15,
+        "speedScale": 1
+      },
+      "targetDurationSec": 120,
+      "timeLimitSec": 150,
+      "objectiveType": "shakedown",
+      "objectiveSummary": "3 speed gates (min 100 km/h) + 3 near-misses.",
+      "objectiveConfig": {
+        "speedGates": 3,
+        "minGateSpeedKmh": 100,
+        "targetNearMisses": 3
+      },
+      "route": {
+        "referenceStart": {
+          "lat": 13.099,
+          "lng": 77.581
+        },
+        "referenceWaypoints": [
+          {
+            "lat": 13.1045,
+            "lng": 77.594
+          },
+          {
+            "lat": 13.112,
+            "lng": 77.6015
+          }
+        ],
+        "referenceEnd": {
+          "lat": 13.1005,
+          "lng": 77.608
+        }
+      },
+      "rewards": {
+        "baseCash": 400,
+        "unlocks": []
+      },
+      "starRules": {
+        "oneStar": "1★ Complete",
+        "twoStar": "2★ >= 25s left",
+        "threeStar": "3★ >= 45s left & damage < 15%"
+      },
+      "preDrive": [
+        {
+          "speaker": "ROHAN",
+          "text": "Twin-turbo is live, Sam Narwaria's SN suspension spec is locked in, and the client paid triple in cash. Don't baby it."
+        },
+        {
+          "speaker": "ROHAN",
+          "text": "Take it down the Yelahanka bypass. Let's see what she pulls in fourth."
+        },
+        {
+          "speaker": "KABIR",
+          "text": "Keep the telemetry open. Rolling out."
+        }
+      ],
+      "midDriveTriggers": [
+        {
+          "id": "01_0",
+          "type": "checkpoint",
+          "value": 1,
+          "speaker": "ROHAN",
+          "text": "Clean pull! Tires are warm—clip past that traffic, let me check the lateral slip.",
+          "once": true
+        },
+        {
+          "id": "01_1",
+          "type": "near_miss_count",
+          "value": 1,
+          "speaker": "ROHAN",
+          "text": "Whoa, easy, macha! One scratch and we're selling the hydraulic lift.",
+          "once": true
+        },
+        {
+          "id": "01_2",
+          "type": "progress",
+          "value": 0.8,
+          "speaker": "ROHAN",
+          "text": "Wait... weird. There's a secondary drive piggybacking on the ECU. It just pinged a satellite.",
+          "once": true
+        }
+      ],
+      "postDrive": [
+        {
+          "speaker": "VIKRAM",
+          "text": "Kabir. Change of plans. Bring the coupe to Manyata Tech Park now. Do not open the hood."
+        }
+      ],
+      "postMissionHook": "Kabir. Change of plans. Bring the coupe to Manyata Tech Park now. Do not open the hood."
+    },
+    {
+      "id": 2,
+      "code": "M02",
+      "act": 1,
+      "actTitle": "ACT I: THE TEST RUN",
+      "title": "No Scratches",
+      "clockLabel": "7:15 PM",
+      "zoneLabel": "Yelahanka -> Manyata Tech Park (ORR)",
+      "atmospherePreset": "dusk_clear",
+      "weatherLabel": "dusk clear",
+      "trafficProfile": {
+        "density": 0.7,
+        "bikeRatio": 0.4,
+        "carRatio": 0.45,
+        "busRatio": 0.15,
+        "speedScale": 1
+      },
+      "targetDurationSec": 150,
+      "timeLimitSec": 180,
+      "objectiveType": "fragile_rush",
+      "objectiveSummary": "Keep damage < 20% in peak traffic.",
+      "objectiveConfig": {
+        "maxDamagePercent": 20
+      },
+      "route": {
+        "referenceStart": {
+          "lat": 13.1005,
+          "lng": 77.608
+        },
+        "referenceWaypoints": [
+          {
+            "lat": 13.076,
+            "lng": 77.614
+          },
+          {
+            "lat": 13.058,
+            "lng": 77.621
+          }
+        ],
+        "referenceEnd": {
+          "lat": 13.0458,
+          "lng": 77.6203
+        }
+      },
+      "rewards": {
+        "baseCash": 550,
+        "unlocks": []
+      },
+      "starRules": {
+        "oneStar": "1★ Complete (<20% dmg)",
+        "twoStar": "2★ damage < 10%",
+        "threeStar": "3★ damage < 3% & >= 20s left"
+      },
+      "preDrive": [
+        {
+          "speaker": "VIKRAM",
+          "text": "Gate 4, Manyata. Three minutes. Every dent comes straight out of your fee."
+        },
+        {
+          "speaker": "ROHAN",
+          "text": "Something's off. He didn't say please, and I ran the plate—it doesn't exist. Just drop it and get out."
+        }
+      ],
+      "midDriveTriggers": [
+        {
+          "id": "02_0",
+          "type": "progress",
+          "value": 0.25,
+          "speaker": "ROHAN",
+          "text": "Peak-hour crowd—bikes everywhere. Smooth brakes, don't force a gap.",
+          "once": true
+        },
+        {
+          "id": "02_1",
+          "type": "progress",
+          "value": 0.65,
+          "speaker": "UNKNOWN",
+          "text": "Driver. Are you at the wheel of the matte coupe?",
+          "once": true
+        },
+        {
+          "id": "02_2",
+          "type": "progress",
+          "value": 0.9,
+          "speaker": "UNKNOWN",
+          "text": "Don't stop at the gate! Two armed SUVs are idling behind the pillar. Floor it!",
+          "once": true
+        }
+      ],
+      "postDrive": [
+        {
+          "speaker": "KABIR",
+          "text": "Rohan, kill the garage lights. Now."
+        }
+      ],
+      "postMissionHook": "Rohan, kill the garage lights. Now."
+    },
+    {
+      "id": 3,
+      "code": "M03",
+      "act": 1,
+      "actTitle": "ACT I: THE TEST RUN",
+      "title": "Flyover Breakout",
+      "clockLabel": "8:30 PM",
+      "zoneLabel": "Manyata -> Hebbal Flyover",
+      "atmospherePreset": "night_clear",
+      "weatherLabel": "night clear",
+      "trafficProfile": {
+        "density": 0.65,
+        "bikeRatio": 0.3,
+        "carRatio": 0.45,
+        "busRatio": 0.25,
+        "speedScale": 1
+      },
+      "targetDurationSec": 170,
+      "timeLimitSec": 200,
+      "objectiveType": "escape_pursuit",
+      "objectiveSummary": "Outrun 2 pursuing black SUVs across Hebbal to the safe zone (or pull 180m ahead for 5s).",
+      "objectiveConfig": {
+        "escapeDistanceMeters": 180,
+        "escapeHoldSeconds": 5
+      },
+      "route": {
+        "referenceStart": {
+          "lat": 13.0458,
+          "lng": 77.6203
+        },
+        "referenceWaypoints": [
+          {
+            "lat": 13.0439,
+            "lng": 77.6095
+          },
+          {
+            "lat": 13.0358,
+            "lng": 77.597
+          }
+        ],
+        "referenceEnd": {
+          "lat": 13.041,
+          "lng": 77.589
+        }
+      },
+      "rewards": {
+        "baseCash": 700,
+        "unlocks": []
+      },
+      "starRules": {
+        "oneStar": "1★ Complete",
+        "twoStar": "2★ damage < 35%",
+        "threeStar": "3★ damage < 15% & >= 30s left"
+      },
+      "preDrive": [
+        {
+          "speaker": "MEERA",
+          "text": "Name's Meera. That car isn't a rich boy's toy—it's carrying my stolen flight-guidance core inside the gearbox tunnel."
+        },
+        {
+          "speaker": "MEERA",
+          "text": "You weren't getting paid tonight. You were getting erased. Hit Hebbal Flyover and lose them in the lanes!"
+        }
+      ],
+      "midDriveTriggers": [
+        {
+          "id": "03_0",
+          "type": "progress",
+          "value": 0.2,
+          "speaker": "VIKRAM",
+          "text": "You're a mechanic, Kabir. Don't die for a woman you just met. Pull over.",
+          "once": true
+        },
+        {
+          "id": "03_1",
+          "type": "progress",
+          "value": 0.55,
+          "speaker": "MEERA",
+          "text": "Use the buses as cover—those heavy SUVs can't squeeze where you can!",
+          "once": true
+        },
+        {
+          "id": "03_2",
+          "type": "progress",
+          "value": 0.85,
+          "speaker": "ROHAN",
+          "text": "They're trapped behind the lane split! Drop off the ramp and kill your lights!",
+          "once": true
+        }
+      ],
+      "postDrive": [
+        {
+          "speaker": "VIKRAM",
+          "text": "Impressive driving. Let's see if your partner back in Yelahanka runs just as fast."
+        }
+      ],
+      "postMissionHook": "Impressive driving. Let's see if your partner back in Yelahanka runs just as fast."
+    },
+    {
+      "id": 4,
+      "code": "M04",
+      "act": 2,
+      "actTitle": "ACT II: THE FALLOUT",
+      "title": "Ghost Protocol",
+      "clockLabel": "9:45 PM",
+      "zoneLabel": "Hebbal -> Sahakara Nagar",
+      "atmospherePreset": "night_drizzle",
+      "weatherLabel": "night drizzle",
+      "trafficProfile": {
+        "density": 0.55,
+        "bikeRatio": 0.3,
+        "carRatio": 0.55,
+        "busRatio": 0.15,
+        "speedScale": 1
+      },
+      "targetDurationSec": 125,
+      "timeLimitSec": 155,
+      "objectiveType": "timer_rush",
+      "objectiveSummary": "Reach Sahakara Nagar underpass before Vikram's crew.",
+      "objectiveConfig": {},
+      "route": {
+        "referenceStart": {
+          "lat": 13.041,
+          "lng": 77.589
+        },
+        "referenceWaypoints": [
+          {
+            "lat": 13.051,
+            "lng": 77.5865
+          },
+          {
+            "lat": 13.0585,
+            "lng": 77.588
+          }
+        ],
+        "referenceEnd": {
+          "lat": 13.0623,
+          "lng": 77.5871
+        }
+      },
+      "rewards": {
+        "baseCash": 800,
+        "unlocks": []
+      },
+      "starRules": {
+        "oneStar": "1★ Complete",
+        "twoStar": "2★ >= 18s left",
+        "threeStar": "3★ >= 32s left & damage < 20%"
+      },
+      "preDrive": [
+        {
+          "speaker": "KABIR",
+          "text": "Rohan! Pick up!"
+        },
+        {
+          "speaker": "ROHAN",
+          "text": "I'm out the back! Grabbed my laptop and the spare scanner. Two sedans just pulled up to the shutter!"
+        },
+        {
+          "speaker": "ROHAN",
+          "text": "Meet me by the Sahakara Nagar underpass—they're sweeping the block!"
+        }
+      ],
+      "midDriveTriggers": [
+        {
+          "id": "04_0",
+          "type": "progress",
+          "value": 0.3,
+          "speaker": "MEERA",
+          "text": "Roads are slicking up. First rain in weeks brings oil to the surface—watch your braking.",
+          "once": true
+        },
+        {
+          "id": "04_1",
+          "type": "progress",
+          "value": 0.65,
+          "speaker": "ROHAN",
+          "text": "I see headlights on the cross-road! Hurry up, guru!",
+          "once": true
+        },
+        {
+          "id": "04_2",
+          "type": "progress",
+          "value": 0.9,
+          "speaker": "KABIR",
+          "text": "Stay in the shadows. Thirty seconds out.",
+          "once": true
+        }
+      ],
+      "postDrive": [
+        {
+          "speaker": "ROHAN",
+          "text": "I'm safe on the backup bike. Our shop is toast—but if we decrypt that core and dump it to the media, Vikram's finished."
+        },
+        {
+          "speaker": "MEERA",
+          "text": "One problem. The decryption key is in the pocket of his courier. And he leaves at midnight."
+        }
+      ],
+      "postMissionHook": "One problem. The decryption key is in the pocket of his courier. And he leaves at midnight."
+    },
+    {
+      "id": 5,
+      "code": "M05",
+      "act": 2,
+      "actTitle": "ACT II: THE FALLOUT",
+      "title": "Wet Asphalt Shadow",
+      "clockLabel": "11:00 PM",
+      "zoneLabel": "Jakkur -> Bellary Rd Service Lanes",
+      "atmospherePreset": "night_light_rain",
+      "weatherLabel": "night light rain",
+      "trafficProfile": {
+        "density": 0.5,
+        "bikeRatio": 0.25,
+        "carRatio": 0.6,
+        "busRatio": 0.15,
+        "speedScale": 1
+      },
+      "targetDurationSec": 180,
+      "timeLimitSec": 210,
+      "objectiveType": "shadow_tail",
+      "objectiveSummary": "Tail the silver sedan between 30m and 110m (6s grace timer outside range).",
+      "objectiveConfig": {
+        "minDistMeters": 30,
+        "maxDistMeters": 110,
+        "grace": 6
+      },
+      "route": {
+        "referenceStart": {
+          "lat": 13.0785,
+          "lng": 77.6066
+        },
+        "referenceWaypoints": [
+          {
+            "lat": 13.084,
+            "lng": 77.596
+          },
+          {
+            "lat": 13.092,
+            "lng": 77.5955
+          }
+        ],
+        "referenceEnd": {
+          "lat": 13.0985,
+          "lng": 77.5975
+        }
+      },
+      "rewards": {
+        "baseCash": 900,
+        "unlocks": []
+      },
+      "starRules": {
+        "oneStar": "1★ Complete",
+        "twoStar": "2★ Out-of-range warnings <= 1",
+        "threeStar": "3★ Zero out-of-range warnings & never bump target"
+      },
+      "preDrive": [
+        {
+          "speaker": "MEERA",
+          "text": "There he is—silver sedan, tinted glass. He's carrying the master key-drive to Vikram's safe house."
+        },
+        {
+          "speaker": "ROHAN",
+          "text": "Stay in his blind spot. Too close and he bolts; too far and we lose the signal in the rain."
+        }
+      ],
+      "midDriveTriggers": [
+        {
+          "id": "05_0",
+          "type": "progress",
+          "value": 0.25,
+          "speaker": "MEERA",
+          "text": "He's checking his mirrors. Let that white hatch sit between you two.",
+          "once": true
+        },
+        {
+          "id": "05_1",
+          "type": "progress",
+          "value": 0.6,
+          "speaker": "ROHAN",
+          "text": "Brake lights! He's cutting onto the service lane—hold it steady!",
+          "once": true
+        },
+        {
+          "id": "05_2",
+          "type": "progress",
+          "value": 0.85,
+          "speaker": "MEERA",
+          "text": "Got a ping on his drive. Get ready to pull alongside on my mark.",
+          "once": true
+        }
+      ],
+      "postDrive": [
+        {
+          "speaker": "ROHAN",
+          "text": "Signal locked! Now we don't rob him—we clone it right off his dash while he's driving."
+        }
+      ],
+      "postMissionHook": "Signal locked! Now we don't rob him—we clone it right off his dash while he's driving."
+    },
+    {
+      "id": 6,
+      "code": "M06",
+      "act": 2,
+      "actTitle": "ACT II: THE FALLOUT",
+      "title": "Rolling Clone",
+      "clockLabel": "12:15 AM",
+      "zoneLabel": "Nagavara -> Hennur Ring Road",
+      "atmospherePreset": "midnight_steady_rain",
+      "weatherLabel": "midnight steady rain",
+      "trafficProfile": {
+        "density": 0.45,
+        "bikeRatio": 0.2,
+        "carRatio": 0.55,
+        "busRatio": 0.25,
+        "speedScale": 1
+      },
+      "targetDurationSec": 180,
+      "timeLimitSec": 210,
+      "objectiveType": "rolling_sync",
+      "objectiveSummary": "Maintain >= 80 km/h to fill sync to 100%; heavy crash drops sync by 15%; fail at >= 35% damage or timeout.",
+      "objectiveConfig": {
+        "minSpeedKmh": 80,
+        "maxDamagePercent": 35,
+        "syncSeconds": 135
+      },
+      "route": {
+        "referenceStart": {
+          "lat": 13.0439,
+          "lng": 77.6095
+        },
+        "referenceWaypoints": [
+          {
+            "lat": 13.0445,
+            "lng": 77.628
+          },
+          {
+            "lat": 13.0448,
+            "lng": 77.641
+          }
+        ],
+        "referenceEnd": {
+          "lat": 13.0445,
+          "lng": 77.648
+        }
+      },
+      "rewards": {
+        "baseCash": 1100,
+        "unlocks": [
+          "stage2_ecu_overdrive"
+        ]
+      },
+      "starRules": {
+        "oneStar": "1★ Complete",
+        "twoStar": "2★ damage < 20%",
+        "threeStar": "3★ Zero heavy crashes & >= 25s left"
+      },
+      "preDrive": [
+        {
+          "speaker": "MEERA",
+          "text": "Transfer started. Keep speed above 80 and stay near the Ring Road relay towers so the upload doesn't drop."
+        },
+        {
+          "speaker": "ROHAN",
+          "text": "One hard collision scrambles the scanner and we lose our only shot. Smooth hands, Kabir."
+        }
+      ],
+      "midDriveTriggers": [
+        {
+          "id": "06_0",
+          "type": "sync_percent",
+          "value": 35,
+          "speaker": "MEERA",
+          "text": "Thirty-five percent! Watch those late-night cargo buses—they won't see you in the spray.",
+          "once": true
+        },
+        {
+          "id": "06_1",
+          "type": "sync_percent",
+          "value": 70,
+          "speaker": "VIKRAM",
+          "text": "Still alive? And cloning my key? You've got nerve. Let's raise the stakes.",
+          "once": true
+        },
+        {
+          "id": "06_2",
+          "type": "sync_percent",
+          "value": 95,
+          "speaker": "ROHAN",
+          "text": "Almost there—hold the line, hold the line!",
+          "once": true
+        }
+      ],
+      "postDrive": [
+        {
+          "speaker": "MEERA",
+          "text": "We're in! Oh god... Vikram isn't leaving at noon. His private charter clears Kempegowda Airport at 6:00 AM sharp."
+        },
+        {
+          "speaker": "ROHAN",
+          "text": "Also bad news—he just blasted your plate to every street interceptor in North Bengaluru."
+        }
+      ],
+      "postMissionHook": "Also bad news—he just blasted your plate to every street interceptor in North Bengaluru."
+    },
+    {
+      "id": 7,
+      "code": "M07",
+      "act": 3,
+      "actTitle": "ACT III: BEFORE SUNRISE",
+      "title": "Monsoon Run",
+      "clockLabel": "1:45 AM",
+      "zoneLabel": "Kogilu Cross -> Air Force Stretch",
+      "atmospherePreset": "late_night_heavy_storm",
+      "weatherLabel": "late night heavy storm",
+      "trafficProfile": {
+        "density": 0.55,
+        "bikeRatio": 0.2,
+        "carRatio": 0.5,
+        "busRatio": 0.3,
+        "speedScale": 1
+      },
+      "targetDurationSec": 165,
+      "timeLimitSec": 195,
+      "objectiveType": "near_miss_blitz",
+      "objectiveSummary": "Reach finish before timer AND score 10 near-misses.",
+      "objectiveConfig": {
+        "targetNearMisses": 10
+      },
+      "route": {
+        "referenceStart": {
+          "lat": 13.1065,
+          "lng": 77.6045
+        },
+        "referenceWaypoints": [
+          {
+            "lat": 13.124,
+            "lng": 77.611
+          },
+          {
+            "lat": 13.14,
+            "lng": 77.6175
+          }
+        ],
+        "referenceEnd": {
+          "lat": 13.152,
+          "lng": 77.622
+        }
+      },
+      "rewards": {
+        "baseCash": 1250,
+        "unlocks": []
+      },
+      "starRules": {
+        "oneStar": "1★ Complete (10 near-misses)",
+        "twoStar": "2★ 14+ near-misses",
+        "threeStar": "3★ 18+ near-misses & damage < 25%"
+      },
+      "preDrive": [
+        {
+          "speaker": "ROHAN",
+          "text": "Storm just broke. To upload the evidence globally, we need the clean fiber-uplink tower right past the airport approach."
+        },
+        {
+          "speaker": "MEERA",
+          "text": "Vikram's crew is shutting down the main feeder roads. Thread the traffic and punch through before they lock Kogilu!"
+        }
+      ],
+      "midDriveTriggers": [
+        {
+          "id": "07_0",
+          "type": "progress",
+          "value": 0.2,
+          "speaker": "ROHAN",
+          "text": "Puddles are deep—if the rear steps out, lift off the throttle, don't stomp the brake!",
+          "once": true
+        },
+        {
+          "id": "m7_speed",
+          "type": "progress",
+          "value": 0.55,
+          "speaker": "MEERA",
+          "text": "How are you driving this fast in zero visibility?!",
+          "once": true
+        },
+        {
+          "id": "07_2",
+          "type": "after_trigger",
+          "value": "m7_speed",
+          "speaker": "KABIR",
+          "text": "I built these brakes.",
+          "once": true
+        },
+        {
+          "id": "07_3",
+          "type": "progress",
+          "value": 0.85,
+          "speaker": "ROHAN",
+          "text": "Barrier's down on the left—thread the right lane past the bus!",
+          "once": true
+        }
+      ],
+      "postDrive": [
+        {
+          "speaker": "ROHAN",
+          "text": "We're through! Wait—radar just lit up. Three bogeys behind you. And the lead car is fast."
+        }
+      ],
+      "postMissionHook": "We're through! Wait—radar just lit up. Three bogeys behind you. And the lead car is fast."
+    },
+    {
+      "id": 8,
+      "code": "M08",
+      "act": 3,
+      "actTitle": "ACT III: BEFORE SUNRISE",
+      "title": "Viper's Bite",
+      "clockLabel": "3:00 AM",
+      "zoneLabel": "Chikkajala Highway (NH 44)",
+      "atmospherePreset": "pre_dawn_heavy_storm",
+      "weatherLabel": "pre dawn heavy storm",
+      "trafficProfile": {
+        "density": 0.4,
+        "bikeRatio": 0.15,
+        "carRatio": 0.55,
+        "busRatio": 0.3,
+        "speedScale": 1
+      },
+      "targetDurationSec": 170,
+      "timeLimitSec": 200,
+      "objectiveType": "interceptor_takedown",
+      "objectiveSummary": "Disable 2 escort interceptors (or survive to the finish line after surviving both).",
+      "objectiveConfig": {
+        "interceptors": 2
+      },
+      "route": {
+        "referenceStart": {
+          "lat": 13.152,
+          "lng": 77.622
+        },
+        "referenceWaypoints": [
+          {
+            "lat": 13.168,
+            "lng": 77.628
+          },
+          {
+            "lat": 13.1806,
+            "lng": 77.632
+          }
+        ],
+        "referenceEnd": {
+          "lat": 13.196,
+          "lng": 77.6355
+        }
+      },
+      "rewards": {
+        "baseCash": 1400,
+        "unlocks": []
+      },
+      "starRules": {
+        "oneStar": "1★ Complete (survive/finish)",
+        "twoStar": "2★ 1 takedown",
+        "threeStar": "3★ Both interceptors taken down & damage < 40%"
+      },
+      "preDrive": [
+        {
+          "speaker": "KIRAN",
+          "text": "So you're the Yelahanka wrench-turner. I'm Kiran. I run these roads when the city sleeps."
+        },
+        {
+          "speaker": "KIRAN",
+          "text": "My guys are going to box you in. Let's see what that fancy tune handles sideways."
+        }
+      ],
+      "midDriveTriggers": [
+        {
+          "id": "08_0",
+          "type": "first_impact",
+          "value": 0,
+          "speaker": "ROHAN",
+          "text": "They're trying to pit you! Tap their rear quarter first—use their own weight against them!",
+          "once": true
+        },
+        {
+          "id": "08_1",
+          "type": "progress",
+          "value": 0.5,
+          "speaker": "MEERA",
+          "text": "One escort down! Keep pushing north toward Chikkajala!",
+          "once": true
+        },
+        {
+          "id": "08_2",
+          "type": "progress",
+          "value": 0.85,
+          "speaker": "KIRAN",
+          "text": "Not bad. Tell you what—I'll call off the dogs. You and me, clean air, next toll plaza.",
+          "once": true
+        }
+      ],
+      "postDrive": [
+        {
+          "speaker": "KABIR",
+          "text": "See you at Sadahalli."
+        },
+        {
+          "speaker": "ROHAN",
+          "text": "Clock says 4:00 AM, Kabir. Two hours to takeoff. Beat him, or Vikram walks."
+        }
+      ],
+      "postMissionHook": "Clock says 4:00 AM, Kabir. Two hours to takeoff. Beat him, or Vikram walks."
+    },
+    {
+      "id": 9,
+      "code": "M09",
+      "act": 3,
+      "actTitle": "ACT III: BEFORE SUNRISE",
+      "title": "King of the Toll",
+      "clockLabel": "4:15 AM",
+      "zoneLabel": "Sadahalli Toll -> Trumpet Interchange",
+      "atmospherePreset": "dawn_clearing_wet",
+      "weatherLabel": "dawn clearing wet",
+      "trafficProfile": {
+        "density": 0.4,
+        "bikeRatio": 0.15,
+        "carRatio": 0.65,
+        "busRatio": 0.2,
+        "speedScale": 1
+      },
+      "targetDurationSec": 180,
+      "timeLimitSec": 210,
+      "objectiveType": "rival_duel",
+      "objectiveSummary": "1v1 race against Kiran to the Trumpet Interchange.",
+      "objectiveConfig": {},
+      "route": {
+        "referenceStart": {
+          "lat": 13.196,
+          "lng": 77.6355
+        },
+        "referenceWaypoints": [
+          {
+            "lat": 13.2145,
+            "lng": 77.638
+          },
+          {
+            "lat": 13.22,
+            "lng": 77.647
+          }
+        ],
+        "referenceEnd": {
+          "lat": 13.2185,
+          "lng": 77.6565
+        }
+      },
+      "rewards": {
+        "baseCash": 1600,
+        "unlocks": []
+      },
+      "starRules": {
+        "oneStar": "1★ Beat Kiran",
+        "twoStar": "2★ Win by >= 3s",
+        "threeStar": "3★ Win by >= 6s & damage < 25%"
+      },
+      "preDrive": [
+        {
+          "speaker": "KIRAN",
+          "text": "Whoever hits the Trumpet first decides if the VIP gate stays open. No escorts. No excuses."
+        },
+        {
+          "speaker": "ROHAN",
+          "text": "Rain's clearing, asphalt's still a mirror. Draft right behind his bumper and slingshot out on the straight!"
+        }
+      ],
+      "midDriveTriggers": [
+        {
+          "id": "09_0",
+          "type": "progress",
+          "value": 0.25,
+          "speaker": "KIRAN",
+          "text": "You're hugging my tail—go ahead, show me what you've got!",
+          "once": true
+        },
+        {
+          "id": "09_1",
+          "type": "progress",
+          "value": 0.6,
+          "speaker": "ROHAN",
+          "text": "Slipstream's peaking! Pull left and drop a gear!",
+          "once": true
+        },
+        {
+          "id": "09_2",
+          "type": "progress",
+          "value": 0.85,
+          "speaker": "MEERA",
+          "text": "The interchange is right ahead—don't let him block the exit!",
+          "once": true
+        }
+      ],
+      "postDrive": [
+        {
+          "speaker": "KIRAN",
+          "text": "Damn. You really do own the night. The gate's yours."
+        },
+        {
+          "speaker": "MEERA",
+          "text": "Gate is open—and I've got eyes on Vikram's armored sedan! He's five kilometers ahead on the final airport run!"
+        }
+      ],
+      "postMissionHook": "Gate is open—and I've got eyes on Vikram's armored sedan! He's five kilometers ahead on the final airport run!"
+    },
+    {
+      "id": 10,
+      "code": "M10",
+      "act": 3,
+      "actTitle": "ACT III: BEFORE SUNRISE",
+      "title": "The 6:00 AM Flight",
+      "clockLabel": "5:15 AM",
+      "zoneLabel": "Trumpet Interchange -> KIA Cargo Road",
+      "atmospherePreset": "sunrise_golden_mist",
+      "weatherLabel": "sunrise golden mist",
+      "trafficProfile": {
+        "density": 0.45,
+        "bikeRatio": 0.2,
+        "carRatio": 0.6,
+        "busRatio": 0.2,
+        "speedScale": 1
+      },
+      "targetDurationSec": 190,
+      "timeLimitSec": 220,
+      "objectiveType": "finale_intercept",
+      "objectiveSummary": "Catch Vikram's armored sedan and stay within 50m until verification hits 100% (~18s inside the ring). Then follow KIAL Entry Road to the Cargo Road finish.",
+      "objectiveConfig": {
+        "proximityMeters": 50,
+        "syncSeconds": 18
+      },
+      "route": {
+        "referenceStart": {
+          "lat": 13.2185,
+          "lng": 77.6565
+        },
+        "referenceWaypoints": [
+          {
+            "lat": 13.21,
+            "lng": 77.674
+          },
+          {
+            "lat": 13.203,
+            "lng": 77.69
+          }
+        ],
+        "referenceEnd": {
+          "lat": 13.1986,
+          "lng": 77.7066
+        }
+      },
+      "rewards": {
+        "baseCash": 3000,
+        "unlocks": [
+          "sunrise_golden_mist_preset",
+          "story_complete_badge"
+        ]
+      },
+      "starRules": {
+        "oneStar": "1★ Complete",
+        "twoStar": "2★ >= 20s left",
+        "threeStar": "3★ >= 40s left & damage < 25%"
+      },
+      "preDrive": [
+        {
+          "speaker": "MEERA",
+          "text": "Upload is at 99%—I just need you within 50 meters of Vikram's car to force his black-box to verify and send."
+        },
+        {
+          "speaker": "ROHAN",
+          "text": "Sun's coming up over the runway. Everything you tuned with that SN spec—put it on the asphalt."
+        },
+        {
+          "speaker": "VIKRAM",
+          "text": "Stay back! You have no idea who backs me!"
+        }
+      ],
+      "midDriveTriggers": [
+        {
+          "id": "10_0",
+          "type": "progress",
+          "value": 0.25,
+          "speaker": "ROHAN",
+          "text": "Morning traffic's waking up! Chain those slipstreams—close the gap!",
+          "once": true
+        },
+        {
+          "id": "10_1",
+          "type": "progress",
+          "value": 0.6,
+          "speaker": "VIKRAM",
+          "text": "Security, scramble the apron! Shoot the tires!",
+          "once": true
+        },
+        {
+          "id": "10_2",
+          "type": "proximity_enter",
+          "value": 0,
+          "speaker": "MEERA",
+          "text": "Fifty meters! Stay on his door—verifying payload now!",
+          "once": true
+        },
+        {
+          "id": "10_3",
+          "type": "sync_percent",
+          "value": 95,
+          "speaker": "ROHAN",
+          "text": "100%! Sent to every server in the country!",
+          "once": true
+        }
+      ],
+      "postDrive": [
+        {
+          "speaker": "MEERA",
+          "text": "It's done. It's really done. Listen—those sirens are heading straight for the VIP gate."
+        },
+        {
+          "speaker": "VIKRAM",
+          "text": "This isn't over—"
+        },
+        {
+          "speaker": "ROHAN",
+          "text": "And the federal whistleblower reward just hit the account. We're not fixing the old garage, macha... we're building the biggest SN tuning bay in Bengaluru—first round's on me at Cafe Narwaria."
+        },
+        {
+          "speaker": "ROHAN",
+          "text": "Heading back to sleep?"
+        },
+        {
+          "speaker": "KABIR",
+          "text": "Nah. Road's finally clear. I'm taking the long way home."
+        }
+      ],
+      "postMissionHook": "Nah. Road's finally clear. I'm taking the long way home."
+    }
+  ],
+  "banks": {
+    "retry_timeout": [
+      {
+        "speaker": "ROHAN",
+        "text": "Reset the clock—carry more speed through the wide bends."
+      },
+      {
+        "speaker": "MEERA",
+        "text": "We were seconds off. Push harder on the straightaways."
+      }
+    ],
+    "retry_damage": [
+      {
+        "speaker": "ROHAN",
+        "text": "Easy on the bodywork, macha. Feather the brakes before slicing the gap."
+      },
+      {
+        "speaker": "ROHAN",
+        "text": "Too many hard hits—those buses don't move for anyone."
+      }
+    ],
+    "retry_busted": [
+      {
+        "speaker": "ROHAN",
+        "text": "They boxed you in. Never let your speed drop to zero!"
+      }
+    ],
+    "retry_lost_tail": [
+      {
+        "speaker": "MEERA",
+        "text": "Signal dropped. Stay right inside that 30 to 110 meter pocket."
+      }
+    ],
+    "retry_lost_duel": [
+      {
+        "speaker": "KIRAN",
+        "text": "You'll have to drive cleaner than that to take the Trumpet."
+      }
+    ],
+    "near_miss_streak": [
+      {
+        "speaker": "ROHAN",
+        "text": "Pure surgical driving! Keep that streak alive!"
+      },
+      {
+        "speaker": "MEERA",
+        "text": "My heart just stopped—keep going!"
+      }
+    ],
+    "heavy_crash": [
+      {
+        "speaker": "ROHAN",
+        "text": "Shake it off! Keep the wheels straight and stay on the gas!"
+      }
+    ],
+    "slipstream_start": [
+      {
+        "speaker": "ROHAN",
+        "text": "Locked into the draft—pull out when you're ready to sling!"
+      }
+    ]
+  }
+}

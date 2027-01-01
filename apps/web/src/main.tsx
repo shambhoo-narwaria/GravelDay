@@ -19,3 +19,4 @@ import "./ui/challenge.css";
 import "./ui/mobile.css";
 import "@fontsource-variable/inter/index.css";
 import "./ui/navigation.css";
+import "./ui/drivingActions.css";

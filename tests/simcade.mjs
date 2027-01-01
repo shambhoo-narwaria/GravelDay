@@ -26,7 +26,9 @@ try {
   await click("Start driving");
   await p.locator(".gps-arrow").waitFor();
   await p.waitForFunction(() => game.roam?.streamer.ready);
+  if (mobile) await click("More");
   await click("Cycle speed mode");
+  if (mobile) await click("More");
   await p.waitForFunction(() => game.roam.physics.spec.topSpeedKmh === 230);
   await p.getByTitle("Pause").click();
   await click("Drive settings");
@@ -120,9 +122,11 @@ try {
     ),
   );
   await save("daily-" + sizes.at(-1)[0]);
+  if (mobile) await click("More");
   await p.getByTitle("Tuning").click();
   await click("Drive");
   await p.waitForFunction(() => game.sim.car.topSpeedKmh === 300);
+  if (mobile) await click("More");
   await p.getByTitle("Tuning").click();
   await click("Exit tuning");
   await p.waitForFunction(() => game.sim.tick > 2);

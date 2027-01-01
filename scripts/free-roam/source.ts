@@ -20,6 +20,7 @@ export type Feature = {
   members?: { role: string; geometry?: Vertex[] }[];
 };
 export const regions = {
+  airport: [12.965, 77.545, 13.216, 77.723],
   north: [12.965, 77.545, 13.115, 77.655],
   quick: [13.03, 77.575, 13.085, 77.61],
 };
@@ -27,7 +28,7 @@ export const arg = (flag: string) => {
   const i = process.argv.indexOf("--" + flag);
   return i < 0 ? undefined : process.argv[i + 1];
 };
-export const region = arg("region") ?? "north";
+export const region = arg("region") ?? "airport";
 export const bbox =
   arg("bbox")?.split(",").map(Number) ??
   regions[region as keyof typeof regions];
@@ -38,7 +39,9 @@ if (
   bbox[2] <= bbox[0] ||
   bbox[3] <= bbox[1]
 )
-  throw Error("Expected --region north|quick or --bbox south,west,north,east");
+  throw Error(
+    "Expected --region airport|north|quick or --bbox south,west,north,east",
+  );
 const filters = [
   'way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|service|motorway_link|trunk_link|primary_link)$"]["access"!="private"]',
   'wr["building"]["building"!="no"]',
@@ -71,11 +74,14 @@ function pieces(area = bbox) {
     }
   return boxes;
 }
-export async function download(queries?: { key: string; query: string }[]) {
+export async function download(
+  queries?: { key: string; query: string }[],
+  area = bbox,
+) {
   mkdirSync(cache, { recursive: true });
   const boxes =
       queries ??
-      pieces().map((box) => ({
+      pieces(area).map((box) => ({
         key: "v1-" + box,
         query:
           "[out:json][timeout:120][bbox:" +
@@ -174,14 +180,66 @@ export async function* features() {
     bbox[2] <= north[2] &&
     bbox[3] <= north[3];
   const all = pieces(north).map((box) => cache + "v1-" + box + ".json");
-  const files =
-    covers && all.every((p) => existsSync(p)) ? all : await download();
+  const extend = region === "airport" && !arg("bbox");
+  const files = extend
+    ? await download(undefined, north)
+    : covers && all.every((p) => existsSync(p))
+      ? all
+      : await download();
   const relations = new Set<number>();
   for (const file of files) {
     const list = JSON.parse(readFileSync(file, "utf8")) as Feature[];
     for (const f of list) {
       if (f.type === "relation" && !f.members) relations.add(f.id);
       else yield f;
+    }
+  }
+  if (extend) {
+    const extra = await download([
+      {
+        key: "airport-v1",
+        query:
+          '[out:json][timeout:90];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary)(_link)?$"](13.11,77.58,13.235,77.735);way["highway"~"^(service|unclassified|residential)$"]["access"!="private"](13.185,77.635,13.224,77.722);node["barrier"="toll_booth"](13.11,77.58,13.235,77.735);nwr["aeroway"~"terminal|runway"](13.15,77.63,13.25,77.75);node["place"]["name"](13.11,77.58,13.235,77.735););out tags geom;',
+      },
+      {
+        key: "airport-context",
+        query:
+          '[out:json][timeout:90];(way["building"](13.114,77.6,13.221,77.72);way["natural"="water"](13.114,77.59,13.23,77.728);way["landuse"~"grass|forest"](13.114,77.59,13.23,77.728);way["highway"~"^(service|unclassified|residential)$"]["access"!="private"](13.113,77.6,13.222,77.635);way["highway"~"^(service|unclassified|residential)$"]["access"!="private"](13.165,77.635,13.19,77.72);way["railway"~"subway|light_rail|rail"]["bridge"="yes"](13.114,77.59,13.23,77.728););out tags geom;',
+      },
+    ]);
+    for (const file of extra) {
+      const list = JSON.parse(readFileSync(file, "utf8")) as Feature[];
+      for (const f of list) {
+        const tags = f.tags;
+        if (
+          !tags ||
+          tags.access === "no" ||
+          tags.access === "private" ||
+          tags.motor_vehicle === "no"
+        )
+          continue;
+        // Keep the highway and terminal approaches. Discard remote side streets
+        // before building the graph and the mobile tile set.
+        const near = (p: Vertex) => {
+          if (p.lat < 13.115 || p.lat > 13.216) return false;
+          const axis =
+            p.lat < 13.15
+              ? 77.605 + (p.lat - 13.115) * 0.42
+              : 77.62 + (p.lat - 13.15) * 0.7;
+          return (
+            Math.abs(p.lon - axis) < 0.012 ||
+            (p.lat > 13.189 &&
+              p.lat < 13.208 &&
+              p.lon > 77.646 &&
+              p.lon < 77.723)
+          );
+        };
+        if (
+          f.geometry?.some(near) ||
+          (f.lat && f.lon && near({ lat: f.lat, lon: f.lon }))
+        )
+          yield f;
+      }
     }
   }
   // 'out tags geom' omits member geometries for relations on some servers.

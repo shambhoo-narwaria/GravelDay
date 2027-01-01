@@ -1,3 +1,4 @@
+import {bakeElevations,clippedHeights} from "./elevation";
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { bakeNetwork } from "./network";
 import { resolve } from "node:path";
@@ -52,6 +53,7 @@ const [s, w, n, e] = bbox,
   ne = project(n, e);
 const boundsM = { minX: sw.x, minZ: ne.z, maxX: ne.x, maxZ: sw.z };
 const output = resolve(arg("output") ?? "apps/web/public/maps/bengaluru");
+const bridges=new Set<Road>();
 const roads: Road[] = [],
   water: Line[] = [],
   parks: Line[] = [],
@@ -178,7 +180,7 @@ function collect(f: Feature, p: Line) {
   }
   if (p.length < 4) return;
   if (isRoad) {
-    for (const path of clipLine(p, boundsM))
+    for (const path of clipLine(p, boundsM)){
       roads.push({
         p: path,
         highway,
@@ -191,6 +193,8 @@ function collect(f: Feature, p: Line) {
               : 0,
         widthM: widths[highway],
       });
+      if(t.bridge && t.bridge!=="no" && Number(t.layer??1)>0 && !t.tunnel && /^(motorway|trunk|primary|secondary|tertiary)/.test(highway))bridges.add(roads.at(-1)!);
+    }
     return;
   }
   if (
@@ -342,6 +346,7 @@ for (const a of anchors) {
     model,
   });
 }
+bakeElevations(roads,bridges);
 const tiles = new Map<string, CityTile>();
 function tile(key: string) {
   if (!tiles.has(key))
@@ -376,7 +381,7 @@ function partition(
   });
 }
 for (const r of roads)
-  partition(r.p, false, (t, p) => t.roads.push({ ...r, p }));
+  partition(r.p, false, (t, p) => t.roads.push({ ...r, p,heights:clippedHeights(r,p) }));
 for (const line of metro) partition(line, false, (t, p) => t.metro.push(p));
 for (const ring of water) partition(ring, true, (t, p) => t.water.push(p));
 for (const ring of parks) partition(ring, true, (t, p) => t.parks.push(p));

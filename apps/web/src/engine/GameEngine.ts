@@ -66,23 +66,18 @@ export class GameEngine {
   scenery!: ReturnType<typeof buildTrack>;
   settings = loadSettings();
   drive = readDrive();
-  private pulses = new DrivePulses();
+  readonly pulses = new DrivePulses();
 
   get manual() {
     return (
       (this.mode === "free" || (this.mode === "race" && this.tuning)) &&
-      this.drive.transmission === "Manual"
+      !this.roam?.story && this.drive.transmission === "Manual"
     );
   }
   controls(): Input {
     const input = this.input.read(this.settings);
     if (!this.manual) delete input.shift;
-    if (
-      !this.settings.smooth ||
-      this.settings.steering === "drag" ||
-      this.settings.steering === "tilt"
-    )
-      input.analog = true;
+    if (!this.settings.smooth) input.analog = true;
     return input;
   }
   configure(raw: Partial<DriveSettings>) {
@@ -90,7 +85,7 @@ export class GameEngine {
     try {
       localStorage.setItem("gd.drive.v2", JSON.stringify(this.drive));
     } catch {}
-    if (this.roam) this.roam.physics.spec = vehicleSpec(this.car, this.drive);
+    if (this.roam) this.roam.physics.configure(this.car, this.drive);
     if (this.tuning && this.mode === "race") {
       const t = this.sim.tuning;
       t.drive = this.drive;
@@ -109,7 +104,7 @@ export class GameEngine {
   }
   mood = new MoodTransition(this.settings.mood);
   get headlights() {
-    return beamStrength(this.settings.headlights, this.mood.state);
+    return beamStrength(this.settings.headlights, this.roam?.sky??this.mood.state);
   }
   audio = new AudioEngine(this.settings);
   input = new InputManager((key) => this.action(key));
@@ -121,6 +116,9 @@ export class GameEngine {
   paint = 1;
   countdown = 0;
   paused = false;
+  liveFps = 0;
+  private fpsFrames = 0;
+  private fpsSince = 0;
   photo?: PhotoSession;
   tuning = false;
   driveOpen = false;
@@ -245,7 +243,7 @@ export class GameEngine {
     this.onStart();
     this.update();
   }
-  private exitRoam() {
+  exitRoam() {
     if (!this.roam) return;
     this.roam.dispose();
     this.roam = undefined;
@@ -292,7 +290,7 @@ export class GameEngine {
       return;
     }
     if (
-      key === "KeyP" &&
+      key === "KeyP" && !this.roam?.story &&
       ["free", "race", "replay"].includes(this.mode) &&
       !this.roam?.mapOpen &&
       !this.roam?.loading
@@ -378,10 +376,7 @@ export class GameEngine {
       if (!input) this.paused = true;
       return;
     }
-    if (!this.replay) {
-      if (input.handbrake && !this.frames.at(-1)?.handbrake) this.vibrate(14);
-      this.frames.push(input);
-    }
+    if (!this.replay) this.frames.push(input);
     this.previous = vehicleSnapshot(s.car);
     s.step(input);
     this.feedback(s.car);
@@ -436,12 +431,23 @@ export class GameEngine {
     if (now - this.last < frameBudget) return;
     const dt = frameDt((now - this.last) / 1000);
     this.last = now;
+    if (this.settings.showFps) {
+      this.fpsFrames++;
+      if (!this.fpsSince) this.fpsSince = now;
+      else if (now - this.fpsSince >= 500) {
+        this.liveFps = Math.round(
+          (this.fpsFrames * 1000) / (now - this.fpsSince),
+        );
+        this.fpsFrames = 0;
+        this.fpsSince = now;
+      }
+    }
     if (this.photo) {
       const shot = this.photo,
         r = this.roam,
         q = this.settings.graphics,
         c = r?.car ?? this.sim.car;
-      const s = this.mood.sample(this.settings.mood, now);
+      const s = r?.sky??this.mood.sample(this.settings.mood, now);
       this.model.sync(c, 0, this.settings.reducedMotion, true, !!r);
       const pos = this.model.root.position;
       if (r) pos.y = 0.05;

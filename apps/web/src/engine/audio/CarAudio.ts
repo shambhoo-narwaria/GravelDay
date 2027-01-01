@@ -20,6 +20,28 @@ export class CarAudio {
   private voices: OscillatorNode[] = [];
   private sources: AudioScheduledSourceNode[] = [];
   private lastHit = -1;
+  private lastMetal=-1;
+
+  collision(power:number,slide:number,kind:string,side:number,glass:boolean){
+    const now=this.ctx.currentTime;
+    if(now-this.lastMetal<0.11)return;
+    this.lastMetal=now;
+    const weight=kind==="bus"?0.7:kind==="bike"?1.45:1;
+    if(slide>3)this.burst(2300*weight,Math.min(.36,slide*.012),.235,true,side);
+    if(power<.06)return;
+    this.thump(104*weight,.22*power,.24);
+    this.burst(980*weight,.44*power,.12,false,side);
+    if(power>.27)this.burst(2150*weight,.36*power,.34,true,side);
+    if(glass){
+      this.burst(8600,.54*power,.18,true,side);
+      this.burst(5900,.32*power,.46,true,-side*.4);
+    }
+  }
+  pass(strength:number,side:number,bus:boolean){
+    this.burst(bus?680:1600,.17+strength*.31,bus?.49:.32,true,side);
+  }
+  bump(speed:number){this.thump(122,Math.min(.11,speed*.005),.12);}
+
   private lastPop = -1;
   private lastLift = -1;
   constructor(
@@ -108,7 +130,7 @@ export class CarAudio {
     rumble.start();
     this.sources.push(rumble);
   }
-  private burst(hz: number, volume: number, length: number, air = false) {
+  private burst(hz: number, volume: number, length: number, air = false, side=0) {
     const c = this.ctx,
       now = c.currentTime;
     const f = c.createBiquadFilter(),
@@ -122,7 +144,12 @@ export class CarAudio {
     g.gain.linearRampToValueAtTime(volume, now + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, now + length);
     n.buffer = this.noise;
-    n.connect(f).connect(g).connect(this.output);
+    n.connect(f).connect(g);
+    if(side && c.createStereoPanner){
+      const pan=c.createStereoPanner();
+      pan.pan.value=Math.max(-1,Math.min(1,side*.72));
+      g.connect(pan).connect(this.output);
+    }else g.connect(this.output);
     n.start(now);
     n.stop(now + length);
   }
@@ -175,6 +202,7 @@ export class CarAudio {
     }
     if (s.offThrottleLift && t - this.lastLift > 0.42) this.lastLift = t;
   }
+  draft=0;
   update(s?: CarTelemetry, stone = false, cockpit = false) {
     const t = this.ctx.currentTime;
     const fade = (g: GainNode, value: number) =>
@@ -221,7 +249,7 @@ export class CarAudio {
     fade(this.intake, (0.025 + 0.2 * rev) * load * (cockpit ? 0.64 : 1));
     const wet = s.surface === "asphalt_wet",
       loose = s.surface === "gravel" || s.surface === "grass",
-      slip = s.driftIntensity;
+      slip = s.tireSlip;
     this.scrub.Q.setTargetAtTime(loose ? 0.7 : wet ? 1 : 3 + slip * 3, t, 0.05);
     this.scrub.frequency.setTargetAtTime(
       (wet ? 2400 : loose ? 540 : 1040) + slip * 625,
@@ -233,11 +261,11 @@ export class CarAudio {
       this.tires,
       roll *
         ((wet ? 0.024 : loose ? 0.034 : 0.002) +
-          (wet ? 0.1 : loose ? 0.16 : 0.3) * slip +
+          (wet ? 0.11 : loose ? 0.18 : 0.28) * slip +
           (s.absActive ? 0.05 : 0)),
     );
     const speed = Math.abs(s.speedMs);
-    fade(this.wind, (cockpit ? 0.075 : 0.14) * Math.min(1, speed / 62) ** 1.7);
+    fade(this.wind, (cockpit ? 0.075 : 0.14) * Math.min(1, speed / 62) ** 1.7 + this.draft*.09);
     this.roadTone.frequency.setTargetAtTime(
       (stone ? 166 : loose ? 240 : 110) + speed * 4,
       t,

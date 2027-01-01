@@ -1,8 +1,9 @@
 import { DrivePanel } from "./DrivePanel";
-import { MoodSelector } from "./MoodSelector";
+import { MoodSelector, HeadlightSelector } from "./MoodSelector";
 import { game as g, settings, toast, modal } from "../store";
 import { songs } from "../engine/AudioEngine";
 import { cameras } from "../engine/CameraRig";
+import { graphicsProfile, type Graphics } from "../engine/Renderer";
 import { languages, t } from "../i18n";
 import { Modal } from "./common";
 import { trackSchema, validateTrack } from "@gravelday/shared";
@@ -121,47 +122,49 @@ export function Settings() {
       </div>
       <b>{t("Bengaluru mood")}</b>
       <MoodSelector />
-      <label>
-        {t("Headlights")}
-        <select
-          value={s.headlights}
-          onChange={(e) =>
-            settings({ headlights: e.target.value as typeof s.headlights })
-          }
-        >
-          {["Auto", "On", "Off"].map((key) => (
-            <option key={key} value={key}>
-              {t(key)}
-            </option>
-          ))}
-        </select>
-      </label>
+      <HeadlightSelector />
       <b>{t("Graphics")}</b>
       <div className="row flex-wrap">
-        {(["Potato", "Low", "High", "Ultra"] as const).map((graphics) => (
-          <button
-            key={graphics}
-            className={graphics === s.graphics ? "active" : ""}
-            onClick={() =>
-              settings({
-                graphics,
-                fps: graphics === "Ultra" || graphics === "High" ? 60 : 30,
-              })
-            }
-          >
-            {graphics}
-          </button>
-        ))}
+        {(["Potato", "Low", "Medium", "High", "Ultra"] as const).map(
+          (graphics: Graphics) => (
+            <button
+              key={graphics}
+              className={graphics === s.graphics ? "active" : ""}
+              onClick={() =>
+                settings({
+                  graphics,
+                  fps: graphicsProfile(graphics, g.input.mobile).defaultFps,
+                })
+              }
+            >
+              {graphics}
+            </button>
+          ),
+        )}
       </div>
+      <small style={{ fontSize: 12, color: "#b8c7dc", marginTop: -4 }}>
+        {
+          {
+            Potato: "Ultra-light 30 FPS · No shadows or rain · Max battery",
+            Low: "Smooth 30 FPS · 1024 shadows · Adaptive resolution (phones)",
+            Medium:
+              "Balanced 60 FPS · Reflections & dust · Adaptive mobile scaling",
+            High: "Rich 60 FPS · 2048 shadows, bloom & wet reflections",
+            Ultra: "Maximum 60+ FPS · 2× pixel density, AO & full reflections",
+          }[s.graphics]
+        }
+      </small>
       <div className="row flex-wrap">
-        {(["guidance", "reducedMotion"] as const).map((k) => (
+        {(["guidance", "reducedMotion", "showFps"] as const).map((k) => (
           <label key={k}>
             <input
               type="checkbox"
               checked={s[k]}
               onChange={(e) => settings({ [k]: e.target.checked })}
             />{" "}
-            {t(k === "guidance" ? "Corner guidance" : "Reduced motion")}
+            {k === "showFps"
+              ? "Show FPS & tiles"
+              : t(k === "guidance" ? "Corner guidance" : "Reduced motion")}
           </label>
         ))}
       </div>
@@ -182,6 +185,16 @@ export function Settings() {
           ))}
         </select>
       </label>
+      <div className="row flex-wrap">
+        <label>
+          <input
+            type="checkbox"
+            checked={s.voiceRadio}
+            onChange={(e) => settings({ voiceRadio: e.target.checked })}
+          />{" "}
+          Voice radio (Story Mode)
+        </label>
+      </div>
       <h3>{t("Controls")}</h3>
       <div className="row flex-wrap modes">
         <button
@@ -221,16 +234,18 @@ export function Settings() {
           </button>
         </>
       ) : (
-        <label>
-          {t("Steering")}
-          <select
-            value={Number(s.smooth)}
-            onChange={(e) => settings({ smooth: !!+e.target.value })}
-          >
-            <option value="1">{t("Smooth")}</option>
-            <option value="0">{t("Instant")}</option>
-          </select>
-        </label>
+        s.steering === "split" && (
+          <label>
+            {t("Steering")}
+            <select
+              value={Number(s.smooth)}
+              onChange={(e) => settings({ smooth: !!+e.target.value })}
+            >
+              <option value="1">{t("Smooth")}</option>
+              <option value="0">{t("Instant")}</option>
+            </select>
+          </label>
+        )
       )}
       <div className="option-list">
         {(

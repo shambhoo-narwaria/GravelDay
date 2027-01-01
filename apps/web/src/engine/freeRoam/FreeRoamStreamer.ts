@@ -29,6 +29,7 @@ export class FreeRoamStreamer {
   constructor(
     public manifest: Manifest,
     private builder: CityTileBuilder,
+    private mobile = false,
   ) {
     this.available = new Set(manifest.availableTiles);
   }
@@ -45,7 +46,7 @@ export class FreeRoamStreamer {
         if (!data || !Array.isArray(data.roads))
           throw Error("Invalid map tile");
         this.cache.set(k, data);
-        while (this.cache.size > 40)
+        while (this.cache.size > (this.mobile ? 18 : 40))
           this.cache.delete(this.cache.keys().next().value!);
         this.failed.delete(k);
         if (!this.failed.size) this.error = "";
@@ -63,7 +64,8 @@ export class FreeRoamStreamer {
     const center = tileKey(pos, this.manifest.tileSize);
     if (center !== this.center || quality !== this.quality) {
       const [tx, tz] = center.split("_").map(Number),
-        radius = quality === "High" || quality === "Ultra" ? 2 : 1;
+        radius =
+          !this.mobile && (quality === "High" || quality === "Ultra") ? 2 : 1;
       const cells: { key: string; distance: number }[] = [];
       for (let x = -radius; x <= radius; x++)
         for (let z = -radius; z <= radius; z++) {
@@ -104,7 +106,10 @@ export class FreeRoamStreamer {
       } else if (!built) {
         this.cache.delete(k);
         this.cache.set(k, data);
-        const { root, polygons } = this.builder.build(data, quality);
+        const { root, polygons, parked, paintZones } = this.builder.build(
+          data,
+          quality,
+        );
         // Gate rendering only. The full collidable neighbourhood stays live.
         // Include overhanging buildings and Metro spans outside the tile.
         const bounds = new T.Box3().setFromObject(root);
@@ -114,7 +119,13 @@ export class FreeRoamStreamer {
           o.matrixAutoUpdate = false;
         });
         this.props.invalidate();
-        this.loaded.set(k, { root, data, blocks: new Blocks(polygons) });
+        this.loaded.set(k, {
+          root,
+          data,
+          blocks: new Blocks(polygons),
+          parked,
+          paintZones,
+        });
         built = true;
       }
     }
@@ -130,11 +141,15 @@ export class FreeRoamStreamer {
       2.32 /
         Math.max(
           density,
-          quality === "Potato" || quality === "Low" ? 0.0046 : 0.0028,
+          quality === "Potato" || quality === "Low"
+            ? 0.0046
+            : quality === "Medium"
+              ? 0.0036
+              : 0.0028,
         ),
     );
     const refresh =
-      (quality === "Low" || quality === "Potato") &&
+      (quality === "Low" || quality === "Potato" || quality === "Medium") &&
       this.props.update(camera, far);
     for (const { root } of this.loaded.values()) {
       const b = root.userData.bounds as T.Box3;
@@ -143,7 +158,8 @@ export class FreeRoamStreamer {
       root.visible = x * x + z * z < (far + 32) ** 2;
       if (refresh && root.visible)
         for (const mesh of root.children)
-          if (mesh instanceof T.InstancedMesh) this.props.filter(mesh);
+          if (mesh instanceof T.InstancedMesh && !mesh.userData.parked)
+            this.props.filter(mesh);
     }
     return far;
   }

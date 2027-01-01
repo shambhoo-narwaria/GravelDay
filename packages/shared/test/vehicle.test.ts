@@ -1,6 +1,8 @@
 import { test, expect } from "vitest";
+import { axleScrub, gripCurve } from "../src/physics/handling";
 import {
   FIXED_DT,
+  ratios,
   frameDt,
   vehicleSpec,
   ranked,
@@ -133,6 +135,7 @@ test("60 and 144 Hz presentations drive the same 120 Hz solver", () => {
     }
     return d.car;
   };
+  expect(run(30)).toStrictEqual(run(60));
   expect(run(60)).toStrictEqual(run(144));
   expect(frameDt(4)).toBe(0.05);
 });
@@ -245,4 +248,259 @@ test("high torque upgrades increase power and preserve the chosen speed target",
   expect(extreme.car.speedKmh).toBeGreaterThan(stock.car.speedKmh);
   for (let i = 0; i < 12000; i++) extreme.step(gas);
   expect(extreme.car.speedKmh).toBeLessThan(301.5);
+});
+
+// Rolling starts use the same gear, wheel RPM and initial pedal state for
+// every run. Only the first 60 Hz input changes between scenarios.
+function rolling(
+  kmh: number,
+  gear: number,
+  settings: Partial<DriveSettings> = {},
+  surface: Surface = "asphalt_dry",
+) {
+  const d = drive(settings, surface);
+  Object.assign(d.car, {
+    vz: -kmh / 3.6,
+    gear,
+    speedKmh: kmh,
+    forwardSpeedKmh: kmh,
+    speedMs: kmh / 3.6,
+    rpm: (kmh / 3.6) * d.spec.rpmPerMs * ratios[gear],
+  });
+  return d;
+}
+
+test("50 km/h city right angle stays tight on power with all tyres loaded", () => {
+  const { car, step } = rolling(50, 2);
+  let ticks = 0,
+    peak = 0,
+    minLoad = Infinity;
+  while (car.yaw < Math.PI / 2 && ticks < 150) {
+    step({ ...gas, steer: 1 });
+    ticks++;
+    peak = Math.max(peak, Math.abs(car.slipAngleDeg));
+    minLoad = Math.min(minLoad, ...car.normalLoad);
+  }
+  console.log(
+    "City 90° seconds, forward metres, peak slip°",
+    ticks / 60,
+    -car.z,
+    peak,
+  );
+  expect(car.yaw).toBeGreaterThanOrEqual(Math.PI / 2);
+  expect(ticks / 60).toBeLessThan(1.85);
+  expect(-car.z).toBeLessThan(19);
+  expect(car.speedKmh).toBeGreaterThan(48);
+  expect(peak).toBeLessThan(13);
+  expect(minLoad).toBeGreaterThan(0);
+  expect(car.bodyRollRad).toBeGreaterThan(0);
+  expect(car.bodyRollRad).toBeLessThan(0.09);
+});
+
+test("240 km/h 100 ms button tap settles in one direction without oscillation", () => {
+  const { car, step } = rolling(240, 6, { topSpeedKmh: 300 });
+  let lastX = 0,
+    minRate = 0,
+    peakHeading = 0;
+  for (let n = 0; n < 60; n++) {
+    step({ ...gas, steer: n < 6 ? 1 : 0 });
+    expect(car.x).toBeGreaterThanOrEqual(lastX);
+    lastX = car.x;
+    minRate = Math.min(minRate, car.yawRate);
+    peakHeading = Math.max(peakHeading, car.yaw);
+    if (n > 35) expect(Math.abs(car.yawRate)).toBeLessThan(0.005);
+  }
+  console.log(
+    "Highway tap metres, heading°, yaw rad/s",
+    car.x,
+    (car.yaw * 180) / Math.PI,
+    car.yawRate,
+  );
+  expect(car.x).toBeGreaterThan(0.45);
+  expect(car.x).toBeLessThan(1.25);
+  expect(peakHeading).toBeLessThan(0.03);
+  expect(minRate).toBeGreaterThan(-0.035);
+  expect(Math.abs(car.slipAngleDeg)).toBeLessThan(0.05);
+  expect(car.steer).toBe(0);
+});
+
+function slide(handling: DriveSettings["handling"]) {
+  const { car, step } = rolling(85, 3, { handling });
+  let peak = 0,
+    exit = 0,
+    recovery = 0;
+  for (let n = 0; n < 108; n++) {
+    step({
+      steer: n < 18 ? 1 : n < 30 ? -0.45 : 0,
+      throttle: n < 18 ? 0.4 : 0.7,
+      handbrake: n < 18 ? 1 : 0,
+    });
+    peak = Math.max(peak, Math.abs(car.slipAngleDeg));
+    if (n === 17) exit = car.speedKmh;
+    // First tick that stays settled through the rest of the test.
+    if (
+      n >= 18 &&
+      (Math.abs(car.slipAngleDeg) > 1 || Math.abs(car.yawRate) > 0.04)
+    )
+      recovery = (n + 2 - 18) / 60;
+  }
+  return { peak, exit, recovery, car };
+}
+
+test("85 km/h handbrake slide carries speed and countersteers cleanly", () => {
+  const { peak, exit, recovery, car } = slide("Balanced");
+  console.log(
+    "Handbrake peak slip°, release km/h, recovery seconds",
+    peak,
+    exit,
+    recovery,
+  );
+  expect(peak).toBeGreaterThanOrEqual(12);
+  expect(peak).toBeLessThan(26);
+  expect(exit).toBeGreaterThan(80);
+  expect(recovery).toBeLessThan(0.75);
+  expect(Math.abs(car.yawRate)).toBeLessThan(0.01);
+  expect(Math.abs(car.slipAngleDeg)).toBeLessThan(0.1);
+  const easy = slide("Easy"),
+    pro = slide("Pro");
+  expect(easy.recovery).toBeLessThan(recovery);
+  expect(easy.peak).toBeLessThan(peak);
+  expect(pro.peak).toBeGreaterThan(peak);
+  expect(pro.peak).toBeLessThan(45);
+});
+
+test("lifting and trail braking increase turn-in, even with ABS", () => {
+  function turn(throttle: number, brake: number) {
+    const { car, step } = rolling(65, 3);
+    for (let n = 0; n < 18; n++) step({ throttle, brake, steer: 0.6 });
+    return car;
+  }
+  const power = turn(1, 0),
+    lift = turn(0, 0),
+    trail = turn(0, 0.28),
+    hard = turn(0, 1);
+  expect(lift.yaw).toBeGreaterThan(power.yaw);
+  expect(trail.yaw).toBeGreaterThan(lift.yaw);
+  expect(trail.yawRate).toBeGreaterThan(power.yawRate * 1.15);
+  expect(hard.absActive).toBe(true);
+  expect(hard.yaw).toBeGreaterThan(power.yaw);
+  expect(trail.bodyPitchRad).toBeLessThan(0);
+  expect(power.bodyPitchRad).toBeGreaterThan(0);
+});
+
+test.each(["asphalt_dry", "asphalt_wet"] as const)(
+  "160 km/h sustained handbrake remains catchable on %s",
+  (surface) => {
+    const { car, step } = rolling(160, 4, { topSpeedKmh: 300 }, surface);
+    let peak = 0;
+    for (let i = 0; i < 126; i++) {
+      step({ throttle: 0.4, steer: i < 36 ? 1 : 0, handbrake: i < 36 ? 1 : 0 });
+      peak = Math.max(peak, Math.abs(car.slipAngleDeg));
+    }
+    expect(peak).toBeLessThan(24);
+    expect(Math.abs(car.slipAngleDeg)).toBeLessThan(0.1);
+    expect(Math.abs(car.yawRate)).toBeLessThan(0.01);
+  },
+);
+
+test("monsoon stops take longer and ABS never adds speed", () => {
+  const stop = (surface: Surface) => {
+    const { car, step } = drive({}, surface);
+    for (let i = 0; i < 600 && car.speedKmh < 100; i++) step(gas);
+    const z = car.z;
+    for (let i = 0; i < 360 && car.speedKmh > 0; i++) {
+      const before = car.speedKmh;
+      step(brake);
+      expect(car.speedKmh).toBeLessThanOrEqual(before + 0.0001);
+    }
+    expect(car.speedKmh).toBe(0);
+    return z - car.z;
+  };
+  const dry = stop("asphalt_dry");
+  expect(dry).toBeGreaterThan(33);
+  expect(dry).toBeLessThan(38);
+  expect(stop("asphalt_wet")).toBeGreaterThan(dry + 1.5);
+});
+
+test("tyre peak, drift plateau and scrub feedback stay aligned", () => {
+  const force = (degrees: number) => gripCurve((degrees * Math.PI) / 180);
+  expect(force(10)).toBeGreaterThan(force(8));
+  expect(force(10)).toBeGreaterThan(force(12));
+  expect(force(12)).toBeGreaterThan(force(20));
+  expect(force(20)).toBeGreaterThan(force(30));
+  expect(force(30)).toBeGreaterThan(0.85);
+  const scrub = (degrees: number) => axleScrub((degrees * Math.PI) / 180, 0, 0);
+  expect(scrub(6)).toBe(0);
+  expect(scrub(7)).toBeGreaterThan(0);
+  expect(scrub(10)).toBeLessThan(0.25);
+  expect(scrub(12)).toBeCloseTo(1);
+  expect(scrub(-14)).toBe(1);
+});
+
+test("analogue steering tracks the stick directly while digital steering eases in", () => {
+  const analog = rolling(50, 2),
+    digital = rolling(50, 2);
+  for (const steer of [0.35, 0.75, -0.5, 0]) {
+    analog.step({ steer, analog: true });
+    expect(analog.car.steer).toBe(steer);
+  }
+  digital.step({ steer: 1 });
+  expect(digital.car.steer).toBeGreaterThan(0);
+  expect(digital.car.steer).toBeLessThan(0.15);
+  for (let n = 0; n < 15; n++) digital.step({ steer: 1 });
+  expect(digital.car.steer).toBeGreaterThan(0.98);
+  for (let n = 0; n < 12; n++) digital.step();
+  expect(digital.car.steer).toBeLessThan(0.001);
+});
+
+test("a mild bend with short lifts does not make the automatic hunt", () => {
+  const { car, step } = rolling(85, 3);
+  let last = 3,
+    shifts = 0;
+  for (let n = 0; n < 240; n++) {
+    step({ throttle: n % 60 < 8 ? 0 : 0.86, steer: 0.06 * Math.sin(n / 30) });
+    expect(car.gear).toBeGreaterThanOrEqual(last);
+    if (car.gear !== last) shifts++;
+    last = car.gear;
+  }
+  expect(shifts).toBeGreaterThan(0);
+  expect(shifts).toBeLessThanOrEqual(3);
+});
+
+test("rear drive slides more on power, front drive and AWD keep a planted exit", () => {
+  const peak = (drivetrain: DriveSettings["drivetrain"]) => {
+    const { car, step } = rolling(65, 3, { drivetrain });
+    let slip = 0;
+    for (let n = 0; n < 60; n++) {
+      step({ steer: 0.6, ...gas });
+      slip = Math.max(slip, Math.abs(car.slipAngleDeg));
+    }
+    expect(car.speedKmh).toBeGreaterThan(60);
+    return slip;
+  };
+  const rear = peak("RWD");
+  expect(rear).toBeGreaterThan(peak("FWD") + 2);
+  expect(rear).toBeGreaterThan(peak("AWD") + 2);
+});
+
+test("the sprung chassis filters curb vibration and settles back on asphalt", () => {
+  const { car, step, spec } = rolling(45, 2, {}, "curb");
+  let peak = 0;
+  for (let n = 0; n < 60; n++) {
+    step(gas);
+    peak = Math.max(peak, Math.abs(car.heave));
+  }
+  expect(peak).toBeGreaterThan(0.0005);
+  expect(peak).toBeLessThan(0.02);
+  for (let n = 0; n < 60; n++)
+    stepCar(
+      car,
+      { steer: 0, throttle: 0, brake: 0, handbrake: 0 },
+      plane,
+      ranked,
+      spec,
+      "asphalt_dry",
+    );
+  expect(Math.abs(car.heave)).toBeLessThan(0.0001);
+  expect(car.rumble).toBe(0);
 });

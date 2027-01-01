@@ -1,3 +1,6 @@
+import { save } from "../engine/story/SaveManager";
+import { StoryHUD, StoryOverlay } from "./StoryUI";
+import { DrivingActions, compactDrivingView } from "./DrivingActions";
 import { useMemo, useEffect, useRef, useState, type PointerEvent } from "react";
 import {
   ArrowUp,
@@ -19,7 +22,7 @@ import {
 } from "lucide-react";
 import { clamp } from "@gravelday/shared";
 import { nightlife } from "../engine/freeRoam/nightlife";
-import { game as g, modal } from "../store";
+import { game as g, modal, toast } from "../store";
 import { DrivePanel, Instruments } from "./DrivePanel";
 import { MoodSelector } from "./MoodSelector";
 import { Fullscreen, TouchControls } from "./TouchControls";
@@ -221,8 +224,25 @@ function CityMap({
       (p, q) => dist(p, point) - dist(q, point),
     )[0];
     if (hub && dist(hub, point) * a <= (a > 0.42 ? 10 : 15)) onSelect?.(hub);
-    else if (inside(point, b)) onSelect?.({ ...point, name: "Map pin" });
+    else if (inside(point, b)) {
+      const road = atlas.streets?.snap(point);
+      if (atlas.streets && (!road || road.distance > 400)) {
+        toast("Choose a point closer to a mapped road.");
+        return;
+      }
+      onSelect?.({
+        x: road?.x ?? point.x,
+        z: road?.z ?? point.z,
+        name: "Map pin",
+      });
+    }
   };
+  if (radar && g.roam?.story)
+    return (
+      <div className="roam-radar" style={{ pointerEvents: "none" }}>
+        <canvas ref={ref} />
+      </div>
+    );
   if (radar)
     return (
       <button
@@ -429,11 +449,13 @@ export function MapScreen({
           {session ? "City map" : "Free Roam"}
         </h2>
         <span>
-          {region === "north"
-            ? "Bengaluru · 1:1"
-            : region === "quick"
-              ? "Hebbal · 1:1"
-              : "Custom region · 1:1"}
+          {region === "airport"
+            ? "Bengaluru · NH 44 · KIA"
+            : region === "north"
+              ? "Bengaluru · 1:1"
+              : region === "quick"
+                ? "Hebbal · 1:1"
+                : "Custom region · 1:1"}
         </span>
         <button aria-label="Close" onClick={close}>
           <X />
@@ -597,7 +619,11 @@ function Guidance({ session: r }: { session: FreeRoam }) {
   );
 }
 export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
-  const { car: c, atlas } = r;
+  const { atlas } = r;
+  const compact =
+    !!r.story || compactDrivingView() || save.data.story.storyCompleted;
+  if (r.story && (g.paused || r.story.done))
+    return <StoryOverlay run={r.story} />;
   if (r.mapOpen) return <MapScreen atlas={atlas} session={r} />;
   if (g.paused && g.driveOpen)
     return (
@@ -628,6 +654,12 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
       <div className="shade">
         <div className="panel finish">
           <h2>Free Roam</h2>
+          {compact && (
+            <div className="trip-info">
+              {(r.physics.distance / 1000).toFixed(2)} km · Spots {r.spots} /{" "}
+              {atlas.manifest.heroes.length}
+            </div>
+          )}
           <MoodSelector />
           <button className="red" onClick={() => r.action("Escape")}>
             Resume
@@ -656,10 +688,12 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
     return (
       <div className="shade roam-loader">
         <div>
-          <h2>Free Roam</h2>
+          <h2>{r.story?.m.title ?? "Free Roam"}</h2>
           <p>{r.streamer.error || "Finding the nearest road…"}</p>
           <Credit />
-          <button onClick={() => r.action("KeyM")}>City map</button>
+          {!r.story && (
+            <button onClick={() => r.action("KeyM")}>City map</button>
+          )}
           <button onClick={() => g.home()}>Main menu</button>
         </div>
       </div>
@@ -670,6 +704,7 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
       dir="ltr"
       className={
         "hud roaming" +
+        (compact ? " compact-drive" : "") +
         (g.settings.showTouch ? " touch" : "") +
         (g.settings.dedicatedHB ? " has-hb" : "") +
         (g.settings.leftHanded ? " left-handed" : "") +
@@ -677,40 +712,61 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
       }
       style={{ "--scale": g.settings.size / 100 } as React.CSSProperties}
     >
-      <div className="cruise-stats">
-        <b>{(r.physics.distance / 1000).toFixed(2)} km</b>
-        <span>
-          Spots {r.spots} / {atlas.manifest.heroes.length}
-        </span>
-      </div>
-      <div className="current-place">
-        <MapPin />
-        {r.location}
-      </div>
-      <nav className="roam-nav">
-        <button title="Reset to road" onClick={() => r.action("KeyR")}>
-          <RotateCcw />
-        </button>
-        <button title="City map" onClick={() => r.action("KeyM")}>
-          <MapIcon />
-        </button>
-        <button title="Camera" onClick={() => r.action("KeyC")}>
-          <Camera />
-        </button>
-        <Fullscreen />
-        <button title="Pause" onClick={() => r.action("Escape")}>
-          <Pause />
-        </button>
-      </nav>
-      <MoodSelector compact />
-      <div className="roam-progress">
-        <Guidance session={r} />
-        {(r.notice || r.streamer.error) && (
-          <span role="status">{r.streamer.error || r.notice}</span>
-        )}
-      </div>
+      {!compact && (
+        <div className="cruise-stats">
+          <b>{(r.physics.distance / 1000).toFixed(2)} km</b>
+          <span>
+            Spots {r.spots} / {atlas.manifest.heroes.length}
+          </span>
+        </div>
+      )}
+      {r.story ? (
+        <StoryHUD run={r.story} />
+      ) : (
+        <div className="current-place">
+          <MapPin />
+          {r.location}
+        </div>
+      )}
+      {compact ? (
+        <DrivingActions city={r} />
+      ) : (
+        <>
+          <nav className="roam-nav">
+            <button title="Reset to road" onClick={() => r.action("KeyR")}>
+              <RotateCcw />
+            </button>
+            <button title="City map" onClick={() => r.action("KeyM")}>
+              <MapIcon />
+            </button>
+            <button title="Camera" onClick={() => r.action("KeyC")}>
+              <Camera />
+            </button>
+            <Fullscreen />
+            <button title="Pause" onClick={() => r.action("Escape")}>
+              <Pause />
+            </button>
+          </nav>
+          <MoodSelector compact />
+        </>
+      )}
+      {!r.story && (
+        <div className="roam-progress">
+          <Guidance session={r} />
+          {(r.notice || r.streamer.error) && (
+            <span role="status">{r.streamer.error || r.notice}</span>
+          )}
+        </div>
+      )}
+      {r.passFlash > 0 && !g.settings.reducedMotion && (
+        <div
+          aria-hidden
+          className="near-flash"
+          style={{ opacity: r.passFlash }}
+        />
+      )}
       <CityMap atlas={atlas} radar />
-      <Instruments city data={r.physics.telemetry} />
+      <Instruments city compact={compact} data={r.physics.telemetry} />
       <Credit />
       {g.settings.showTouch && <TouchControls />}
     </div>

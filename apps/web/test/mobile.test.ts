@@ -90,6 +90,24 @@ test("drag clamps and eases home even on Instant", () => {
   expect(m.steer).toBeLessThan(0.001);
 });
 
+test("the button seam rejects jitter and the slider has a neutral zone", () => {
+  const m = manager();
+  m.touch.down(1, "left");
+  m.touch.move(1, 0.025);
+  expect(m.read(defaults).steer).toBe(-1);
+  m.touch.move(1, 0.11);
+  expect(m.read(defaults).steer).toBe(1);
+  m.clear();
+  const settings = { ...defaults, steering: "drag" as const };
+  m.touch.down(2, "drag");
+  m.touch.move(2, -0.035);
+  expect(m.read(settings).steer).toBe(0);
+  m.touch.move(2, 0.52);
+  const input = m.read(settings);
+  expect(input.analog).toBe(true);
+  expect(input.steer).toBeCloseTo(0.5, 10);
+});
+
 test("tilt follows screen rotation, dead zone and per-angle neutral", () => {
   const tilt = new TiltInput();
   expect(tilt.calibrate()).toBe(false);

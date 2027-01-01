@@ -1,4 +1,14 @@
-import { FIXED_DT } from "../constants";
+import {
+  approach,
+  axleScrub,
+  gripCurve,
+  catchSlide,
+  handling,
+  softLimit,
+  spring,
+  steerRack,
+  substep as dt,
+} from "./handling";
 import { clamp, mix, round, angle } from "../prng";
 import type { Point } from "../track/schema";
 import type { Query } from "../track/query";
@@ -20,8 +30,8 @@ import {
   type Surface,
 } from "./vehicleSpecs";
 
-const dt = FIXED_DT / 2,
-  rad = Math.PI / 180;
+const rad = Math.PI / 180;
+const { steering, tires, suspension, shifts } = handling;
 const four = (): [number, number, number, number] => [0, 0, 0, 0];
 export const spawn = (p: Point) => ({
   x: p.x,
@@ -33,6 +43,10 @@ export const spawn = (p: Point) => ({
   yawRate: 0,
   steerAngle: 0,
   steer: 0,
+  rack: 0,
+  handbrake: 0,
+  tireSlip: 0,
+  rearScrub: 0,
   gear: 1,
   rpm: idleRpm,
   wheelSpin: 0,
@@ -49,6 +63,8 @@ export const spawn = (p: Point) => ({
   pedal: 0,
   brakePedal: 0,
   shiftCut: 0,
+  shiftDuration: 0,
+  shiftDemand: 0,
   shiftHold: 0,
   reverseWait: 0,
   blip: 0,
@@ -69,7 +85,8 @@ export const spawn = (p: Point) => ({
   lateralSlip: four(),
   bodyPitchRad: 0,
   bodyRollRad: 0,
-  suspensionCompression: four(),
+  suspensionCompression: four().fill(0.42),
+  heave: 0,
   isDrifting: false,
   driftIntensity: 0,
   isBraking: false,
@@ -104,6 +121,8 @@ type Channels =
   | "suspensionCompression"
   | "isDrifting"
   | "driftIntensity"
+  | "tireSlip"
+  | "rearScrub"
   | "isBraking"
   | "isHandbraking"
   | "isReversing"
@@ -141,6 +160,7 @@ export function interpolate(prev: Vehicle, s: Vehicle, t: number) {
     "steerAngle",
     "bodyPitchRad",
     "bodyRollRad",
+    "heave",
     "rumble",
   ] as const)
     car[k] = mix(prev[k], s[k], t);
@@ -155,8 +175,8 @@ function shift(s: Vehicle, gear: number) {
   const up = gear > s.gear;
   s.justShifted = up ? "up" : "down";
   s.gear = gear;
-  s.shiftCut = up ? 0.09 : 0.055;
-  s.shiftHold = 0.34;
+  s.shiftCut = s.shiftDuration = up ? shifts.upTime : shifts.downTime;
+  s.shiftHold = shifts.hold;
   if (!up) s.blip = 460;
 }
 function gearbox(
@@ -196,18 +216,26 @@ function gearbox(
     if (s.gear > 0) {
       const perRatio = speed * spec.rpmPerMs,
         rpm = perRatio * ratios[s.gear];
-      const up = 4200 + 2700 * clamp((s.pedal - 0.38) / 0.62, 0, 1);
+      // Retain the power shift point across quick throttle lifts between bends.
+      s.shiftDemand = Math.max(
+        i.throttle,
+        s.shiftDemand - dt / shifts.liftDecay,
+      );
+      const up = mix(
+        shifts.cruiseRpm,
+        shifts.powerRpm,
+        clamp((s.shiftDemand - 0.38) / 0.62, 0, 1),
+      );
       const down =
-        1900 +
-        1500 * s.pedal +
+        mix(shifts.downRpm, shifts.kickdownRpm, s.pedal) +
         Math.min(550, Math.abs(s.slipAngleDeg) * 18) * 0.45 * downshift;
-      if (s.gear < 6 && rpm > up && (!s.shiftHold || rpm > 7250))
+      if (s.gear < 6 && rpm > up && ((!s.shiftHold && !i.brake) || rpm > 7250))
         shift(s, s.gear + 1);
       else if (
         s.gear > 1 &&
-        (!s.shiftHold || rpm < 1400) &&
+        !s.shiftHold &&
         rpm < down &&
-        perRatio * ratios[s.gear - 1] < up - 450
+        perRatio * ratios[s.gear - 1] < up - shifts.bufferRpm
       )
         shift(s, s.gear - 1);
     }
@@ -222,11 +250,16 @@ function gearbox(
   const reverse = s.gear < 0;
   const request = reverse && auto ? i.brake : i.throttle;
   const brake = reverse && auto ? i.throttle : i.brake;
+  // A drag pad or tilt phone still has digital pedals. Shape both at 120 Hz.
   s.pedal =
-    i.analog || (brake > 0.05 && request === 0)
-      ? request
-      : move(s.pedal, request, dt / 0.08);
-  s.brakePedal = i.analog ? brake : move(s.brakePedal, brake, dt / 0.06);
+    brake > 0.05 && request === 0
+      ? 0
+      : approach(s.pedal, request, tires.throttleApply);
+  s.brakePedal = approach(
+    s.brakePedal,
+    brake,
+    brake > s.brakePedal ? tires.brakeApply : tires.brakeRelease,
+  );
   s.gas = s.pedal;
   const ratio = reverse ? reverseRatio : ratios[s.gear];
   const rpm = speed * spec.rpmPerMs * Math.abs(ratio);
@@ -246,8 +279,11 @@ function gearbox(
     0.994 * clamp((normalized - 1) / 0.04, 0, 1);
   // Progressive mid-range torque assistance keeps tall gears responsive.
   // Fade near the configured maximum to preserve the natural speed limit.
-  const gearPickup = 1 + clamp((s.gear - 2) / 4, 0, 1) *
-    0.42 * (1 - clamp((normalized - 0.76) / 0.24, 0, 1) ** 2);
+  const gearPickup =
+    1 +
+    clamp((s.gear - 2) / 4, 0, 1) *
+      0.42 *
+      (1 - clamp((normalized - 0.76) / 0.24, 0, 1) ** 2);
   const engineForce =
     (spec.torqueNm *
       engineTorque(Math.max(rpm, s.rpm)) *
@@ -257,7 +293,17 @@ function gearbox(
   s.isReversing = reverse;
   s.isHandbraking = !!i.handbrake;
   s.braking = s.isBraking = !!(brake || i.handbrake || s.brakePedal > 0.08);
-  return engineForce * gearPickup * s.pedal * taper * (s.shiftCut > 0 ? 0 : 1);
+  // Unload the clutch quickly, then blend torque back in over the shift.
+  const progress = s.shiftCut ? 1 - s.shiftCut / s.shiftDuration : 1;
+  const engagement =
+    Math.abs(progress - 0.25) / (progress < 0.25 ? 0.25 : 0.75);
+  return (
+    engineForce *
+    gearPickup *
+    s.pedal *
+    taper *
+    mix(shifts.torqueFloor, 1, engagement * engagement * (3 - 2 * engagement))
+  );
 }
 
 // Outward unit normal. Remove inward momentum, retain the tangent, then
@@ -287,13 +333,6 @@ export function impact(s: Vehicle, nx: number, nz: number) {
   s.hit = true;
   s.impactIntensity = Math.max(s.impactIntensity, clamp(incoming / 26, 0, 1));
 }
-function gripCurve(slip: number) {
-  const x = 10.4 * slip;
-  return Math.sin(1.48 * Math.atan(x - 0.18 * (x - Math.atan(x))));
-}
-function spring(current: number, rate: number, target: number, w: number) {
-  return rate + dt * (w * w * (target - current) - 2 * w * rate);
-}
 
 function integrate(
   s: Vehicle,
@@ -313,24 +352,34 @@ function integrate(
     road = surfaces[s.surface],
     easy = v.handling === "Easy",
     pro = v.handling === "Pro";
-  const slip = Math.atan2(l, Math.max(2, speed)),
-    hb = i.handbrake;
+  const slip = Math.atan2(l, Math.max(2, speed));
   const highway = clamp((km - 88) / 65, 0, 1);
-  const counter = i.steer * slip > 0 && Math.abs(slip) > 5 * rad;
-  const time = counter
-    ? 0.09
-    : !i.steer
-      ? 0.11 - 0.015 * highway
-      : i.steer * s.steer < 0
-        ? 0.064
-        : 0.18 + 0.005 * highway;
-  s.steer = i.analog ? i.steer : move(s.steer, i.steer, dt / time);
+  const hb = (s.handbrake = approach(
+    s.handbrake,
+    i.handbrake,
+    i.handbrake ? tires.handbrakeApply : tires.handbrakeRelease,
+  ));
+  // Soften the first part of a thumb tap before the high-speed yaw assist starts.
+  const precision = clamp((km - 35) / 85, 0, 1);
+  s.rack = i.analog ? i.steer : steerRack(s.rack, i.steer, slip, precision);
+  const softness = mix(
+    steering.centerSoftness,
+    steering.highwaySoftness,
+    precision,
+  );
+  s.steer = i.analog ? s.rack : s.rack * (1 - softness * (1 - s.rack * s.rack));
   const lock = lockAngle(km),
     correction =
-      clamp((Math.abs(slip) - 6 * rad) / 0.18, 0, 1) *
+      clamp(
+        (Math.abs(slip) / rad - steering.assistStartDeg) /
+          (steering.assistFullDeg - steering.assistStartDeg),
+        0,
+        1,
+      ) *
       v.counterSteer *
       0.01 *
-      t.correction;
+      t.correction *
+      clamp(speed / 5, 0, 1);
   s.steerAngle = s.steerAngleRad = round(
     clamp(s.steer * lock + Math.sign(f) * slip * correction, -lock, lock),
   );
@@ -347,20 +396,30 @@ function integrate(
     0.82,
   );
   const side = clamp((s.aLat * v.cgHeight) / (G * v.trackWidth), -0.38, 0.38);
+  // Transfer slightly more lateral load through the front anti-roll bar.
+  // The inside/outside pair always sums to the corresponding axle load.
+  const rollShare = frontLoad + suspension.frontRollBias;
+  const frontTransfer = clamp((side * rollShare) / frontLoad, -0.42, 0.42);
+  const rearTransfer = clamp(
+    (side * (1 - rollShare)) / (1 - frontLoad),
+    -0.42,
+    0.42,
+  );
   const resistance =
-    v.rolling * road.rollingRes + 0.5 * rho * v.cdA * speed * speed;
+    v.rolling * road.rollingRes + 0.5 * rho * v.cdA * speed * speed * (1-(t.draft??0));
   const engineDrag =
     s.gear !== 0 ? (1 - s.gas) * (0.24 + (0.99 * s.rpm) / redline) * v.mass : 0;
   const brakeForce =
-    s.brakePedal *
+    s.brakePedal * (t.brakePower??1) *
+    (0.68 + 0.32 * s.brakePedal) *
     Math.max(weight * 0.96, weight * 1.19 - resistance - engineDrag);
   const brakeDir = clamp(f / (dt * 15), -1, 1);
   let forceX = 0,
     forceY = 0,
     moment = 0;
   const mu =
-    1.52 *
-    road.grip *
+    tires.peakGrip *
+    road.grip * (t.roadGrip??1) *
     (easy ? 1.12 : pro ? 0.96 : 1) *
     (1 + (t.grip - 1) * clamp(1 - km / 95, 0, 1));
   const baseSlip = Math.max(3.2, speed);
@@ -368,53 +427,85 @@ function integrate(
     Math.atan2(l + a * s.yawRate, baseSlip) -
     s.steerAngle * clamp(f / 3.2, -1, 1);
   const rearSlip = Math.atan2(l - b * s.yawRate, baseSlip);
-  const frontGrip = -gripCurve(frontSlip) * 1.12,
-    rearGrip = -gripCurve(rearSlip);
+  const stiffness = s.surface === "asphalt_wet" ? tires.wetStiffness : 1;
+  const trail = clamp(-s.aLong / G, 0, 0.5) * (1 - s.brakePedal);
+  // Front drive trades some bite for pull on exit and regains it on lift.
+  const bite =
+    tires.frontBite +
+    trail * tires.trailBite -
+    (v.drivetrain === "FWD" ? 0.065 * s.gas : 0);
+  const frontGrip = -gripCurve(frontSlip * stiffness) * bite,
+    rearGrip = -gripCurve(rearSlip * stiffness);
+  // Give the steering axle room to turn under power. Front scrub opposes
+  // travel as the tyre slides across its rolling direction at large lock.
+  // Side velocity forced by a wall is already resolved by impact().
+  const turn = clamp(Math.abs(s.steer) * 4, 0, 1);
+  const frontScrub =
+    Math.min(0.5, Math.abs(frontSlip), Math.abs(s.steerAngle)) *
+    tires.cornerScrub *
+    clamp(speed / 8, 0, 1) *
+    (1 - highway) *
+    (1 - hb) *
+    clamp(1 - Math.abs(slip) * 3, 0, 1);
+  let compression = 0;
   for (let j = 0; j < 4; j++) {
     const front = j < 2,
       left = (j & 1) === 0;
+    const transfer = front ? frontTransfer : rearTransfer;
     const load =
       weight *
       (front ? frontLoad : 1 - frontLoad) *
-      (left ? 0.5 + side : 0.5 - side);
+      (left ? 0.5 + transfer : 0.5 - transfer);
     s.normalLoad[j] = load;
-    const limit = mu * load * (1 - 0.12 * ((load * 4) / weight - 1));
+    const limit =
+      mu * load * (1 - tires.loadSensitivity * ((load * 4) / weight - 1));
     const share = (front ? v.driveFront : 1 - v.driveFront) * 0.5;
     const demand = drive * share;
-    const excess = Math.max(0, Math.abs(demand) / limit - 0.94);
-    const traction = v.tcs && excess > 0.05;
+    const driveRatio = Math.abs(demand) / limit;
+    const excess = Math.max(0, driveRatio - tires.tcsStart);
+    const traction = v.tcs && excess > 0;
     const brake = brakeForce * (front ? 0.62 : 0.38) * 0.5;
-    const abs = v.abs && brake > limit * 0.84 && speed > 1.6;
+    const abs = v.abs && brake > limit * tires.absStart && speed > 1.6;
     s.absActive ||= abs;
     s.tcsActive ||= traction;
     const pedalForce = traction
-      ? Math.sign(demand) * limit * (0.94 + 0.055 * Math.tanh(excess))
+      ? Math.sign(demand) * softLimit(Math.abs(demand), limit, tires.tcsStart)
       : demand;
     const service = abs
-      ? Math.min(brake, limit * (0.92 + 0.045 * Math.sin(s.phase * 92)))
+      ? softLimit(brake, limit, tires.absStart) *
+        (1 -
+          0.035 *
+            clamp(brake / limit - tires.absStart, 0, 1) *
+            (1 + Math.sin(s.phase * 92)))
       : brake;
-    const locked = (!v.abs && brake > limit && speed > 1.6) || (!front && !!hb);
+    const lock = Math.max(
+      front ? 0 : hb,
+      !v.abs && speed > 1.6 ? clamp((brake / limit - 0.93) * 4, 0, 1) : 0,
+    );
     let fx =
-      pedalForce - brakeDir * (service + (!front ? hb * weight * 0.31 : 0));
-    let fy = (front ? frontGrip : rearGrip) * limit * (locked ? 0.11 : 1);
-    // A locked or spinning contact patch has little lateral authority.
+      pedalForce -
+      brakeDir * (service + (front ? 0 : hb * weight * tires.handbrakeForce));
+    let fy = (front ? frontGrip : rearGrip) * limit * (1 - 0.89 * lock);
+    // Blend combined slip through the friction circle without abrupt
+    // switches between forward traction, steering and locked wheels.
     if (!traction) fy /= 1 + Math.min(2, excess * 0.7);
-    if (!pro && !locked && Math.abs(fy) > 0.13 * limit)
-      fx *= 1 - ((easy ? 0.45 : 0.32) * Math.abs(fy)) / limit;
+    const reserve =
+      (pro ? 0 : easy ? 0.45 : 0.32) +
+      (front ? (pro ? 0.28 : 0.2) * turn * s.gas * (1 - s.brakePedal) : 0);
+    fx *= 1 - ((1 - lock) * reserve * Math.abs(fy)) / limit;
     const scale = Math.min(
       1,
       limit / Math.max(1, Math.sqrt(fx * fx + fy * fy)),
     );
     fx *= scale;
     fy *= scale;
-    const wheelSlip = locked
-      ? -1
-      : clamp(
-          (traction ? 0.085 : excess * t.spin * 0.37) -
-            (abs ? 0.12 : (service / limit) * 0.065),
-          -0.94,
-          1.4,
-        );
+    const spin = traction
+      ? (0.085 * excess) / (excess + 0.08)
+      : excess * t.spin * 0.37;
+    const brakeSlip =
+      (service / limit) * 0.065 +
+      (abs ? 0.055 * clamp((brake / limit - tires.absStart) * 5, 0, 1) : 0);
+    const wheelSlip = mix(clamp(spin - brakeSlip, -0.94, 1.4), -1, lock);
     s.longitudinalSlip[j] = wheelSlip;
     s.lateralSlip[j] = front ? frontSlip : rearSlip;
     const wheelSpeed = f + s.yawRate * (left ? 1 : -1) * v.trackWidth * 0.5;
@@ -423,13 +514,11 @@ function integrate(
         (wheelSpeed * (1 + wheelSlip) +
           Math.sign(demand) * Math.max(0, wheelSlip) * 3)) /
       tireRadius;
-    forceX += fx;
+    forceX += fx - (front ? Math.sign(f) * frontScrub * Math.abs(fy) : 0);
     forceY += fy;
     moment += fy * (front ? a : -b) + fx * (left ? 1 : -1) * v.trackWidth * 0.5;
     const target = clamp(
-      0.42 +
-        0.38 * ((load * 4) / weight - 1) +
-        (left ? 1 : -1) * s.rumble * 0.14,
+      0.42 + 0.38 * ((load * 4) / weight - 1) + (left ? 0.19 : 0.09) * s.rumble,
       0,
       1,
     );
@@ -437,16 +526,20 @@ function integrate(
       s.suspensionCompression[j],
       s.compressionRate[j],
       target,
-      23,
+      suspension.wheel,
     );
     s.suspensionCompression[j] += s.compressionRate[j] * dt;
+    compression += s.suspensionCompression[j];
   }
+  s.heave = (compression * 0.25 - 0.42) * 0.11;
   // At highway speeds a full lock request can saturate the front tires
   // before the rear axle unloads. Dampen body yaw and reserve lateral
   // authority for fast transitions, respecting surface and braking load.
   const assist =
     highway * (1 - hb) * (pro ? 0.34 : easy ? 1 : 0.84) * clamp(f / 10, 0, 1);
-  const command = s.steer * (0.56 + 0.44 * Math.abs(s.steer));
+  const command = i.analog
+    ? s.steer
+    : s.steer * (0.56 + 0.44 * Math.abs(s.steer));
   const cornerLimit =
     mu * G * Math.sqrt(Math.max(0.1, 1 - (forceX / (weight * mu)) ** 2));
   const targetLat = command * cornerLimit;
@@ -489,6 +582,15 @@ function integrate(
   // travel vector. Relax this when the player initiates a drift.
   const desiredYaw = targetLat / Math.max(8, speed) + slip * 3.8;
   s.yawRate = mix(s.yawRate, desiredYaw, dt * 24 * assist);
+  s.yawRate = catchSlide(
+    s.yawRate,
+    slip,
+    f,
+    forceY / v.mass,
+    highway,
+    pro,
+    easy,
+  );
   // Kinematic blend eliminates the singular low-speed slip angle, including reverse.
   const crawl = clamp(1 - speed / 5, 0, 1);
   s.yawRate = mix(s.yawRate, yawTarget, crawl * 0.36);
@@ -498,16 +600,42 @@ function integrate(
     lateral = move(lateral, 0, dt * 1.8);
     if (!longitudinal && !lateral) s.yawRate = 0;
   }
-  s.aLong = mix(s.aLong, clamp((longitudinal - f) / dt, -15, 15), 0.105);
-  s.aLat = mix(s.aLat, clamp(forceY / v.mass, -15, 15), 0.105);
-  s.pitchRate = spring(s.bodyPitchRad, s.pitchRate, s.aLong * 0.0048, 18);
-  s.rollRate = spring(s.bodyRollRad, s.rollRate, s.aLat * 0.006, 16);
+  s.aLong = mix(
+    s.aLong,
+    clamp((longitudinal - f) / dt, -15, 15),
+    suspension.loadResponse,
+  );
+  s.aLat = mix(
+    s.aLat,
+    clamp(forceY / v.mass, -15, 15),
+    suspension.loadResponse,
+  );
+  s.pitchRate = spring(
+    s.bodyPitchRad,
+    s.pitchRate,
+    s.aLong * suspension.pitchGain,
+    suspension.pitch,
+  );
+  s.rollRate = spring(
+    s.bodyRollRad,
+    s.rollRate,
+    (s.aLat * suspension.rollGain / (t.stability??1)) / (1 + suspension.antiRoll),
+    suspension.roll,
+  );
   s.bodyPitchRad += s.pitchRate * dt;
   s.bodyRollRad += s.rollRate * dt;
-  s.rumble =
+  const roughness =
     s.surface === "curb"
-      ? Math.sin(s.wheelSpin * 3.1) * Math.min(1, speed / 6)
-      : 0;
+      ? 1
+      : s.surface === "grass"
+        ? 0.48
+        : s.surface === "gravel"
+          ? 0.3
+          : 0;
+  s.rumble =
+    roughness *
+    Math.min(1, speed / 6) *
+    (Math.sin(s.wheelSpin * 0.42) * 0.7 + Math.sin(s.wheelSpin * 0.91) * 0.3);
   s.suspensionPitch = slope + s.bodyPitchRad;
   s.suspensionRoll = bank + s.bodyRollRad + 0.004 * s.rumble;
   s.wheelSpin =
@@ -583,5 +711,14 @@ export function stepCar(
     clamp((Math.abs(s.slipAngleDeg) - 4) / 23, 0, 1) *
     clamp((s.speedMs - 1) / 6, 0, 1);
   s.isDrifting = s.driftIntensity > 0.17;
+  // Axle scrub also detects understeer and wheel lock without body drift.
+  const rolling = clamp((s.speedMs - 2) / 8, 0, 1);
+  const longitudinal = s.longitudinalSlip;
+  s.rearScrub =
+    rolling * axleScrub(s.lateralSlip[2], longitudinal[2], longitudinal[3]);
+  s.tireSlip = Math.max(
+    s.rearScrub,
+    rolling * axleScrub(s.lateralSlip[0], longitudinal[0], longitudinal[1]),
+  );
   return road;
 }

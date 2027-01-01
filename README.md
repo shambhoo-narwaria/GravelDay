@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/landing-showcase.png" alt="GRAVELDAY — Night driving and the Church Street car cabin showcase" width="100%" />
+<img src="docs/assets/landing-showcase.png" alt="GRAVELDAY — Night driving, the couple on Church Street and a rear view in monsoon rain" width="100%" />
 
 # GRAVELDAY
 
@@ -22,7 +22,7 @@
 
 ---
 
-| `120 Hz` | `26` | `17` | `80–320 km/h` | `0 KB` |
+| `120 Hz` | `26` | `22` | `80–320 km/h` | `0 KB` |
 | :---: | :---: | :---: | :---: | :---: |
 | Deterministic simcade solver | Rotating Bengaluru daily stages | Connected OpenStreetMap hubs | Configurable Free Roam top speed | External audio files (100% Web Audio) |
 
@@ -146,8 +146,8 @@ The galleries below feature in-game captures. Expand a section to browse, and se
 
 | Capability | Daily Rally | Bengaluru Free Roam |
 | --- | --- | --- |
-| **World** | 26 procedural Bengaluru-themed rally stages rotating daily at 00:00 IST | Streamed metre-scale OpenStreetMap road network across 17 central hubs |
-| **Physics & Tuning** | Locked to official `PHYSICS_VERSION = 4` rally spec for fair leaderboards | Live top speed (`80–320 km/h`), power, AWD/RWD/FWD, Auto/Manual, Easy/Balanced/Pro |
+| **World** | 26 procedural Bengaluru-themed rally stages rotating daily at 00:00 IST | Streamed metre-scale OpenStreetMap road network across 22 hubs from Church Street to KIA Terminal 1 |
+| **Physics & Tuning** | Locked to official `PHYSICS_VERSION = 5` rally spec for fair leaderboards | Live top speed (`80–320 km/h`), power, AWD/RWD/FWD, Auto/Manual, Easy/Balanced/Pro |
 | **Competition** | Server-verified replays, ghost racing, pace-car medals, Nations Cup, 1v1/private rooms | Open cruising, A* GPS turn-by-turn routing, landmark discovery, Church Street nightlife |
 | **Weather & Moods** | `Friday Night`, `Monsoon Dusk`, `Morning Mist` (visual only; never alters ranked grip) | Same 3 live moods plus optional `Realistic Monsoon Grip` on wet asphalt |
 
@@ -212,6 +212,7 @@ Choose your input below to explore the controls. Open the sections you need on G
 * Use **Split Arrows**, **Drag Slider** or **Tilt** in Settings. Tilt requires a secure context and device permission where applicable. Calibrate with the phone held comfortably.
 * Enable **Auto-Gas** for automatic acceleration. Use **Left-Handed** to swap sides and adjust control size and opacity.
 * Tap **HB** for the handbrake. Manual transmission shows shift paddles.
+* Use **More** (the three dots) for weather, headlights and fullscreen. In Free Roam, tap the speed preset there to cycle modes, or choose **Reset to road**. In solo Rally, use **More → Tuning** for unranked practice.
 
 </details>
 
@@ -232,8 +233,8 @@ Controller mappings depend on browser and device support.
 
 ### Driving tips
 
-1. Brake before tight bends and ease onto the steering.
-2. Use a short handbrake input to rotate, then straighten and feed in throttle.
+1. Use **Smooth** for steering buttons or keyboard. Tap to change your line and hold for a tight turn. Drag, tilt and the gamepad stick steer directly.
+2. Lift briefly or brush the brake as you enter a bend. For a hairpin, tap **HB** or **Space**, release, counter-steer and ease back onto the throttle.
 3. In Free Roam, open the map, select a start and destination, and follow the blue-green road guide.
 
 ### Upgrade your car
@@ -312,7 +313,7 @@ Explore the full architecture and learning guides in [`document/`](document/READ
 | **[03-rendering-and-freeroam.md](document/03-rendering-and-freeroam.md)** | HDR/AgX pipeline, moods, Hero Car & cabin occupants, OSM tile streaming, traffic, Web Audio |
 | **[04-backend-auth-and-multiplayer.md](document/04-backend-auth-and-multiplayer.md)** | Fastify API, Prisma schema, scrypt sessions, email verification, economy, WebSocket rooms |
 | **[05-testing-and-deployment.md](document/05-testing-and-deployment.md)** | Vitest & Playwright test suites, PWA build pipeline, Oracle VM + Caddy deployment |
-| **[DRIVING.md](document/DRIVING.md)** | Physics v4 tuning presets, measured 0–100 / 100–0 benchmarks, verification commands |
+| **[DRIVING.md](document/DRIVING.md)** | Physics v5 tuning, city turns, highway steering, drift recovery and braking measurements |
 | **[GRAPHICS.md](document/GRAPHICS.md)** | Quality tiers, Poly Haven PBR assets, hero car GLB specification, mobile budgets |
 
 ---

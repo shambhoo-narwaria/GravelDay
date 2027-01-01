@@ -66,7 +66,15 @@ test("every baked hub has a two-way connection to every other hub", () => {
     );
   const map = new Streets(read("routes"));
   const { heroes, region }: Manifest = read("manifest");
-  if (region === "north") expect(heroes).toHaveLength(17);
+  expect(region).toBe("airport");
+  expect(heroes).toHaveLength(22);
+  const toll = heroes.find((h) => h.id === "sadahalli-toll")!;
+  const cargo = heroes.find((h) => h.id === "kia-cargo")!;
+  const airport = map.route(toll, cargo)!;
+  expect(airport.length).toBeGreaterThan(6750);
+  expect(airport.length).toBeLessThan(6950);
+  expect(airport.turns[0].street).toContain("Trumpet");
+  expect(airport.points.some((p) => p.street === "KIAL Entry Road")).toBe(true);
   for (const a of heroes)
     for (const b of heroes) {
       if (a.id === b.id) continue;

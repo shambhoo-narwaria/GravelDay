@@ -28,7 +28,7 @@ try {
               ? ".home .go,.home .pace-link,.home .dock,.home h1,.home .top,.home .moods"
               : phase === "planner"
                 ? ".route-inputs,.route-title,.roam-actions,.city-map,.route-summary"
-                : ".roam-nav,.current-place,.cruise-stats,.moods,.gps-arrow,.speed.instruments,.roam-radar,.pad-hb,.pad-gas,.pad-brake,.steering-pad,.osm-credit",
+                : ".roam-nav,.current-place,.cruise-stats,.moods,.roam-progress [role='status'],.gps-arrow,.speed.instruments,.roam-radar,.pad-hb,.pad-gas,.pad-brake,.steering-pad,.osm-credit",
           ),
         ]
           .map((e) => [e.className, e.getBoundingClientRect()])

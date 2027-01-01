@@ -1,1 +1,1 @@
-{"roads":[{"p":[5500,-7995.2,5520.2,-8000],"highway":"tertiary","name":"","oneway":0,"widthM":9},{"p":[5736.2,-8000,5904.2,-7960.1,5964.7,-7945.4],"highway":"tertiary","name":"","oneway":0,"widthM":9}],"buildings":[],"water":[],"parks":[],"metro":[],"pois":[]}
+{"roads":[{"p":[5500,-7995.2,5520.2,-8000],"highway":"tertiary","name":"","oneway":0,"widthM":9},{"p":[5736.2,-8000,5904.2,-7960.1,5978.8,-7942,5983.5,-7929,5995.6,-7860.6,6000,-7852.1],"highway":"tertiary","name":"","oneway":0,"widthM":9}],"buildings":[],"water":[],"parks":[],"metro":[],"pois":[]}

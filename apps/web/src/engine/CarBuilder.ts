@@ -934,6 +934,7 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
       stripe,
       hull.material as T.MeshStandardMaterial,
     ]);
+    coat.userData.bodyPaint=true;
     root.userData.reflect = reflect;
     root.userData.releaseLights = () => cutoff?.dispose();
     if (id === 0)
@@ -974,7 +975,7 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
     halos.opacity = (ghost ? 0.15 : 1) * (braking ? 0.72 : 0.27 * night);
     const ultra = graphics === "Ultra",
       high = graphics === "High" || ultra,
-      low = graphics === "Low";
+      low = graphics === "Low" || graphics === "Medium";
     spots.forEach((spot, i) => {
       spot.map = ultra ? cutoff : null;
       spot.visible = high || (low && i === 0);
@@ -1002,7 +1003,7 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
     reversing = c.gear < 0;
     // The solver already includes sprung pitch and roll. Counter the chassis
     // motion at the hubs so the wheels remain planted over load changes.
-    body.position.y = reduced || frozen ? 0 : c.rumble * 0.016;
+    body.position.y = reduced || frozen ? 0 : c.heave;
     for (const { hub, spin, front, radius } of wheels) {
       const side = hub.position.x > 0 ? 1 : 0;
       const index = (front ? 0 : 2) + side;

@@ -67,6 +67,7 @@ export function App() {
           (g.mode === "free" && !g.roam?.mapOpen))
       ) {
         g.paused = true;
+        g.audio.stopRadio();
         g.update();
       }
     };
@@ -140,6 +141,35 @@ export function App() {
             )}
             {modal === "My clips" && <MyClips />}
             {modal === "How to play" && <HowTo />}
+            {game.settings.showFps &&
+              (game.mode === "free" || game.mode === "race") && (
+                <div
+                  style={{
+                    position: "fixed",
+                    bottom: "max(8px, env(safe-area-inset-bottom))",
+                    left: "50%",
+                    transform: "translateX(-50%)",
+                    zIndex: 60,
+                    pointerEvents: "none",
+                    padding: "3px 9px",
+                    borderRadius: 999,
+                    background: "rgba(9, 16, 27, 0.82)",
+                    border: "1px solid rgba(120, 249, 238, 0.35)",
+                    color: "#9efcf3",
+                    font: '700 11px/1.2 "Inter Variable", system-ui, sans-serif',
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {game.liveFps || game.settings.fps} FPS ·{" "}
+                  {game.settings.graphics}
+                  {game.roam
+                    ? ` · ${game.roam.streamer.loaded.size} tiles`
+                    : ""}
+                  {game.renderer.budgetScale < 1
+                    ? ` · ${Math.round(game.renderer.budgetScale * 100)}% res`
+                    : ""}
+                </div>
+              )}
             {offline && (
               <div className="offline">Timing offline — Practice available</div>
             )}

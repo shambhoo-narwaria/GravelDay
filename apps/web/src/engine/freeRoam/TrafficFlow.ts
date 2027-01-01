@@ -1,4 +1,13 @@
-import { clamp, angle, impact, type Vehicle } from "@gravelday/shared";
+import { clamp, angle, type Vehicle } from "@gravelday/shared";
+import {
+  collide,
+  dynamics,
+  motion,
+  recover,
+  feel,
+  moveParked,
+  type ContactHook,
+} from "./TrafficDynamics";
 import { dist, type XY } from "./mapData";
 import type { Streets } from "./Navigation";
 export const kinds = ["car", "bike", "auto", "bus"] as const;
@@ -18,6 +27,14 @@ export type Driver = XY & {
   index: number;
   yaw: number;
   brake: boolean;
+  motion?: ReturnType<typeof motion>;
+  role?: "pursuer" | "escort" | "tail" | "boss" | "rival" | "pace";
+  integrity?: number;
+  parked?: boolean;
+  detach?: () => void;
+  dent?: { x: number; z: number; level: number };
+  pass?: number;
+  cooldown?: number;
 };
 function crosses(yaw: number, axis: number) {
   return Math.abs(Math.cos(yaw - axis)) < 0.71;
@@ -60,6 +77,8 @@ function pose(v: Driver) {
 }
 export class TrafficFlow {
   readonly cars: Driver[] = [];
+  readonly special: Driver[] = [];
+  profile?: import("../story/MissionEngine").Mission["trafficProfile"];
   readonly lights: Junction[] = [];
   time = 0;
   private centre = { x: Infinity, z: Infinity };
@@ -212,7 +231,15 @@ export class TrafficFlow {
       "auto",
       "car",
     ];
-    const request = cycle[this.serial % cycle.length];
+    const f = this.profile;
+    const u = ((this.serial * 37) % 100) / 100;
+    const request = f
+      ? u < f.bikeRatio
+        ? "bike"
+        : u >= 1 - f.busRatio
+          ? "bus"
+          : "car"
+      : cycle[this.serial % cycle.length];
     for (let i = 0; i < Math.min(50, this.pool.length); i++) {
       const e = this.pool[this.cursor++ % this.pool.length];
       const width = r.data.ways[e.way][0];
@@ -238,12 +265,17 @@ export class TrafficFlow {
         distance < (initial ? 14 : 92)
       )
         continue;
-      if (this.cars.some((c) => dist(a, c) < 10)) continue;
+      if (
+        this.cars.some((c) => dist(a, c) < 10) ||
+        this.special.some((c) => dist(a, c) < 12)
+      )
+        continue;
       const path = this.route(e, kind);
       if (path.length < 2 || path.at(-1)!.at < along + 45) continue;
       const cruise =
-        { car: 10.3, bike: 11.7, auto: 8, bus: 8.7 }[kind] +
-        (this.serial % 4) * 0.65;
+        ({ car: 10.3, bike: 11.7, auto: 8, bus: 8.7 }[kind] +
+          (this.serial % 4) * 0.65) *
+        (f?.speedScale ?? 1);
       const car: Driver = {
         ...a,
         path,
@@ -264,37 +296,98 @@ export class TrafficFlow {
     }
     this.serial++;
   }
-  // A swept step is shorter than any vehicle radius. Resolve the closest
-  // point on the two vehicle centre lines before resolving static walls.
-  contact(c: Vehicle) {
-    const dx = Math.sin(c.yaw),
-      dz = -Math.cos(c.yaw);
-    for (const v of this.cars) {
-      if (Math.abs(v.x - c.x) > 9 || Math.abs(v.z - c.z) > 9) continue;
-      const r = { bus: 1.16, car: 0.86, bike: 0.37, auto: 0.68 }[v.kind],
-        limit = r + 0.92;
-      const half = sizes[v.kind] / 2 - r,
-        tx = Math.sin(v.yaw),
-        tz = -Math.cos(v.yaw);
-      for (let end = -1; end <= 1; end++) {
-        const x = c.x + dx * end * 1.12 - v.x,
-          z = c.z + dz * end * 1.12 - v.z;
-        const at = clamp(x * tx + z * tz, -half, half),
-          nx = x - tx * at,
-          nz = z - tz * at;
-        const len = Math.hypot(nx, nz);
-        if (len >= limit || len < 1e-6) continue;
-        const ux = nx / len,
-          uz = nz / len;
-        c.x += ux * (limit - len + 0.002);
-        c.z += uz * (limit - len + 0.002);
-        impact(c, ux, uz);
-        v.speed = 0;
-        v.brake = true;
+  readonly parked: Driver[] = [];
+  onImpact?: ContactHook;
+  onPass?: (strength: number, side: number, kind: Kind, combo: number) => void;
+  combo = 0;
+  private lastPass = -10;
+  draft = 0;
+  // Collect only vehicles that can enter the local physics bubble.
+  prepare(
+    c: Vehicle,
+    tiles: Map<string, import("./FreeRoamPhysics").Loaded>,
+    dt: number,
+  ) {
+    this.parked.length = 0;
+    for (const tile of tiles.values()) {
+      if (!tile.parked) continue;
+      for (const v of tile.parked) {
+        if (Math.abs(v.x - c.x) > 65 || Math.abs(v.z - c.z) > 65) continue;
+        moveParked(v, dt);
+        this.parked.push(v);
       }
     }
+    let draft = 0;
+    if (this.time - this.lastPass > feel.comboTime) this.combo = 0;
+    const sin = Math.sin(c.yaw),
+      cos = Math.cos(c.yaw);
+    for (let i = 0; i < this.cars.length + this.special.length; i++) {
+      const v =
+        i < this.cars.length
+          ? this.cars[i]
+          : this.special[i - this.cars.length];
+      const x = v.x - c.x,
+        z = v.z - c.z;
+      if (x * x + z * z > 900) {
+        v.pass = undefined;
+        continue;
+      }
+      const ahead = x * sin - z * cos,
+        side = x * cos + z * sin;
+      const dot = Math.cos(v.yaw - c.yaw);
+      const closing = c.forwardSpeedKmh / 3.6 - v.speed * dot;
+      const gap = Math.abs(side) - 0.92 - dynamics[v.kind].radius;
+      const length = 2.04 + sizes[v.kind] / 2;
+      if (
+        feel.drafting &&
+        (v.kind === "bus" || v.kind === "car") &&
+        dot > 0.93 &&
+        v.speed > 6 &&
+        ahead > length &&
+        ahead < 22 &&
+        Math.abs(side) < 1.5
+      )
+        draft = Math.max(draft, (1 - Math.abs(side) / 1.5) * (1 - ahead / 26));
+      if (
+        (v.motion?.cooldown ?? 0) > 0 ||
+        closing < 3 ||
+        c.forwardSpeedKmh < feel.passMin * 3.6 ||
+        dot * dot < 0.6 ||
+        (v.cooldown ?? 0) > this.time
+      ) {
+        v.pass = undefined;
+        continue;
+      }
+      if (Math.abs(ahead) < length && gap > 0 && gap < feel.passGap)
+        v.pass = Math.min(v.pass ?? Infinity, gap);
+      if (ahead < -length && v.pass !== undefined) {
+        const strength = clamp(
+          (1 - v.pass / feel.passGap) * 0.45 +
+            closing / 80 +
+            (v.kind === "bus" ? 0.18 : 0),
+          0.1,
+          1,
+        );
+        this.lastPass = this.time;
+        v.cooldown = this.time + 3;
+        v.pass = undefined;
+        this.combo++;
+        this.onPass?.(strength, Math.sign(side), v.kind, this.combo);
+      }
+    }
+    this.draft += (draft - this.draft) * Math.min(1, dt * 4);
   }
-  step(p: XY, yaw: number, dt: number, cap: number) {
+  contact(c: Vehicle, mass = 1060) {
+    for (const v of this.cars)
+      collide(c, v, mass, 4.08, sizes[v.kind], this.onImpact);
+    for (const v of this.special)
+      collide(c, v, mass, 4.08, sizes[v.kind], this.onImpact);
+    for (const v of this.parked)
+      collide(c, v, mass, 4.08, sizes[v.kind], this.onImpact);
+    if (c.hit) this.combo = 0;
+  }
+  step(p: XY, yaw: number, dt: number, cap: number, wet = false) {
+    if (this.profile) cap = Math.max(5, Math.round(cap * this.profile.density));
     this.time += dt;
     const moved = dist(this.centre, p);
     if (moved > 125) {
@@ -318,7 +411,22 @@ export class TrafficFlow {
         this.spawn(p, moved > 125);
     }
     for (const v of this.cars) {
-      let gap = stopGap(v, this.time);
+      const spec = dynamics[v.kind];
+      const m = (v.motion ??= motion());
+      m.cooldown = Math.max(0, m.cooldown - dt);
+      m.fall *= Math.max(0, 1 - 2.8 * dt);
+      const grip = wet ? feel.wetGrip : 1;
+      const stopLine = stopGap(v, this.time);
+      let gap = stopLine;
+      const bend = v.path[v.index + 1];
+      const turn = Math.abs(angle(bend.yaw - v.path[v.index].yaw));
+      const corner =
+        turn < 0.08
+          ? Infinity
+          : Math.sqrt(
+              (spec.corner * grip * 6) / turn +
+                5 * grip * Math.max(0, bend.at - v.at - 4),
+            );
       const sin = Math.sin(v.yaw),
         cos = Math.cos(v.yaw);
       const yieldTo = (q: XY, len: number, width: number) => {
@@ -332,21 +440,60 @@ export class TrafficFlow {
         )
           gap = Math.min(
             gap,
-            Math.max(0, forward - (sizes[v.kind] + len) * 0.5 - 1.85),
+            Math.max(
+              0,
+              forward -
+                (sizes[v.kind] + len) * 0.5 -
+                (v.kind === "bus" ? 2.35 : v.kind === "bike" ? 1.2 : 1.85),
+            ),
           );
       };
-      yieldTo(p, 4.6, 1.9);
+      yieldTo(p, 4.08, spec.radius + 1.1);
       for (const other of this.cars)
-        if (other !== v) yieldTo(other, sizes[other.kind], 1.65);
-      const target = Math.min(v.cruise, Math.sqrt(6.4 * gap));
-      v.brake = target < v.speed - 0.05 || gap < 0.25;
-      v.speed += clamp(
-        target - v.speed,
-        -5 * dt,
-        (v.kind === "bus" ? 1.45 : 2.65) * dt,
+        if (other !== v)
+          yieldTo(
+            other,
+            sizes[other.kind],
+            spec.radius + dynamics[other.kind].radius + 0.18,
+          );
+      const target = Math.min(
+        v.cruise * (wet ? 0.9 : 1),
+        corner,
+        Math.sqrt(6.4 * grip * gap),
       );
-      v.at += Math.min(gap, v.speed * dt);
+      v.brake = m.hold > 0 || target < v.speed - 0.05 || gap < 0.25;
+      const desired =
+        m.hold > 0
+          ? -spec.brake * grip
+          : clamp(
+              (target - v.speed) * 3,
+              -spec.brake * grip,
+              spec.accel * grip,
+            );
+      m.accel += clamp(desired - m.accel, -18 * dt, 10 * dt);
+      const before = v.speed;
+      v.speed = Math.max(0, v.speed + m.accel * dt);
+      const travel = (before + v.speed) * 0.5 * dt;
+      // Obey the stop line exactly, but allow a real impact when another
+      // vehicle cuts in too close for emergency braking to stop us.
+      if (travel >= stopLine) {
+        v.speed = 0;
+        m.accel = 0;
+      }
+      v.at += Math.min(stopLine, travel);
+      const previousYaw = v.yaw;
       pose(v);
+      recover(v, previousYaw, dt);
+    }
+    for (let i = 0; i < this.cars.length; i++) {
+      const a = this.cars[i];
+      for (const b of this.parked)
+        if (!b.detach || Math.abs(a.x - b.x) < 6)
+          collide(a, b, dynamics[a.kind].mass, sizes[a.kind], sizes[b.kind]);
+      for (let j = i + 1; j < this.cars.length; j++) {
+        const b = this.cars[j];
+        collide(a, b, dynamics[a.kind].mass, sizes[a.kind], sizes[b.kind]);
+      }
     }
   }
 }

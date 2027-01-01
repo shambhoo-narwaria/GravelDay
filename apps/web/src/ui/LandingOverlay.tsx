@@ -1,3 +1,4 @@
+import { modes as cityModes } from "../engine/story/GameModeManager";
 import "./roam.css";
 import { MoodSelector } from "./MoodSelector";
 import { t as tr } from "../i18n";
@@ -125,11 +126,12 @@ export function Landing() {
         <div className="cruise-links">
           <button
             className="pace-link roam-link"
-            onClick={() => modal("Free Roam")}
+            onClick={() => {cityModes.free();modal("Free Roam");}} title="Free Roam — Explore Bengaluru"
           >
             <Compass size={19} />
             Free Roam
           </button>
+          <button className="story-entry" title="One Crazy Night" onClick={()=>{cityModes.open();modal("Free Roam");}}>Story Mode</button>
           <PaceButton />
         </div>
         <MoodSelector compact />

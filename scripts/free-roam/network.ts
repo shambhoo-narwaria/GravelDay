@@ -43,6 +43,7 @@ function mainComponent(next: number[][], back: number[][]) {
 }
 
 export function bakeNetwork(roads: Road[], parks: Line[]): Network {
+  const elevations:Record<number,number>={};
   const coords: number[] = [],
     ids = new Map<string, number>(),
     names = new Map<string, number>();
@@ -54,7 +55,7 @@ export function bakeNetwork(roads: Road[], parks: Line[]): Network {
   }
   // Preserve way vertices before tile clipping. Geometric crossings with
   // no shared vertex (e.g. a flyover) must not become turn opportunities.
-  const ways = roads.map(({ p, oneway, name, widthM }) => {
+  const ways = roads.map(({ p, oneway, name, widthM, heights }) => {
     if (!names.has(name)) names.set(name, names.size);
     const way = [widthM, names.get(name)!, oneway];
     for (let i = 0; i < p.length; i += 2) {
@@ -69,6 +70,7 @@ export function bakeNetwork(roads: Road[], parks: Line[]): Network {
         next.push([]);
         back.push([]);
       }
+      if(heights?.[i/2])elevations[id]=heights[i/2];
       if (way.length > 3) {
         const prev = way.at(-1)!;
         if (id === prev) continue;
@@ -80,7 +82,7 @@ export function bakeNetwork(roads: Road[], parks: Line[]): Network {
     return way;
   });
   return {
-    coords,
+    coords,elevations,
     ways,
     names: [...names.keys()],
     islands: mainComponent(next, back),

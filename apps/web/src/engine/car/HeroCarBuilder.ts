@@ -270,6 +270,7 @@ export async function playerSlot(
             : /paint|body|chassis|exterior/i.test(name)
         ) {
           if (!(m instanceof T.MeshPhysicalMaterial)) return m;
+          m.userData.bodyPaint=true;
           paints.push({ original: src.color.clone(), material: m });
           m.metalness = 0.62;
           m.roughness = 0.22;

@@ -18,7 +18,39 @@ function fallback(k: CityKit, h: Hub, g: Graphics) {
     k.strip(0x72dafe, w + 0.13, 0.32, 5.1, x, height, z);
   };
   const skyline = Math.max(22, (128 * 13) / h.model.size);
-  if (g === "Potato") {
+  if (h.id === "kia-terminal" || h.id === "kia-cargo") {
+    const terminal = h.id === "kia-terminal";
+    glass(0, -1, 19, terminal ? 5.9 : 4);
+    for (let i = -4; i <= 4; i++) {
+      const x = i * 2.2;
+      if (terminal) {
+        const crest = 0.48 * Math.cos(i * 1.45);
+        k.box(ivory, 2.3, 0.42, 10, x, 6.45 + crest, 0);
+        k.box(steel, 0.18, 6.5 + crest, 0.18, x, 3.25 + crest * 0.5, 3.2);
+        k.strip(gold, 2.2, 0.095, 0.14, x, 6.22 + crest, 5);
+        k.box(ivory, 2.2, 0.21, 2.9, x, 3.2, 3);
+      } else {
+        k.box(steel, 2.05, 4.6, 7, x, 2.3, 0);
+        k.box(0x627990, 1.72, 2.6, 0.3, x, 1.3, 3.5);
+        k.strip(gold, 1.8, 0.14, 0.26, x, 3.1, 3.65);
+        k.box(ivory, 2.2, 0.34, 9, x, 4.7, 0);
+      }
+    }
+    if (terminal) {
+      k.box(ivory, 1.3, 15, 1.3, -8, 7.5, -2);
+      k.part("glass", 0xffffff, 3.2, 2, 3.2, -8, 15, -2);
+      k.box(steel, 3.6, 0.34, 3.6, -8, 16, -2);
+      k.light(0xff3820, -8, 16.6, -2);
+    }
+  } else if (
+    h.id === "sadahalli-toll" ||
+    h.id === "trumpet" ||
+    h.id === "kia-road"
+  ) {
+    glass(0, 0, 14, 4.5);
+    k.box(ivory, 16, 0.45, 7, 0, 4.8, 0);
+    for (let i = -3; i <= 3; i++) k.box(ivory, 0.3, 4.5, 0.3, i * 2, 2.25, 2.7);
+  } else if (g === "Potato") {
     k.box(steel, 19, 8, 10, 0, 4, 0);
     k.strip(gold, 19, 0.49, 10.2, 0, 7.9, 0);
     if (towers.includes(h.id)) glass(0, 0, 9, skyline);
@@ -139,7 +171,96 @@ function board(h: Hub) {
   obj.children[0].position.set(0, -2.28, -0.12);
   return obj;
 }
+// A single batched structure per approach. The through lanes stay open.
+function approach(h: Hub) {
+  const toll = h.id === "sadahalli-toll";
+  const root = new T.Group();
+  const yaw = toll ? 0.95 : h.id === "kia-road" ? 0.49 : 1.57;
+  const offset = toll ? 0 : 28;
+  root.position.set(
+    h.x + offset * Math.sin(yaw),
+    0,
+    h.z - offset * Math.cos(yaw),
+  );
+  root.rotation.y = -yaw;
+  const mesh = new T.InstancedMesh(
+    new T.BoxGeometry(),
+    new T.MeshStandardMaterial(),
+    58,
+  );
+  mesh.count = 0;
+  const matrix = new T.Matrix4(),
+    colour = new T.Color();
+  function box(
+    w: number,
+    height: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    tint: number,
+  ) {
+    mesh.setMatrixAt(
+      mesh.count,
+      matrix.makeScale(w, height, d).setPosition(x, y, z),
+    );
+    mesh.setColorAt(mesh.count++, colour.setHex(tint));
+  }
+  root.add(mesh);
+  const half = toll ? 13 : 10;
+  for (const side of [-1, 1]) box(0.41, 7, 0.4, side * half, 3.5, 0, 0xbac9ce);
+  box(half * 2 + 1, 0.6, toll ? 10 : 0.7, 0, 6.8, 0, 0xdbe2e4);
+  if (toll) {
+    box(27, 0.27, 10.2, 0, 6.45, 0, 0x076e87);
+    for (const x of [-12, -8, -4, 4, 8, 12]) {
+      box(0.96, 2.5, 3, x, 1.25, 0, 0x006992);
+      box(1, 1, 3.1, x, 1.87, 0, 0xafd0dc);
+      box(1.2, 0.25, 5, x, 0.15, 0, 0xfcb831);
+      box(0.23, 4, 0.2, x, 4, 0, 0xe7ebed);
+    }
+  }
+  const map = texture(1024, 160, (c) => {
+    c.fillStyle = toll ? "#005975" : "#005039";
+    c.fillRect(0, 0, 1024, 160);
+    c.lineWidth = 5;
+    c.strokeStyle = "#ffffff";
+    c.strokeRect(5, 5, 1014, 150);
+    c.textAlign = "center";
+    c.font = "bold 59px Arial";
+    c.fillStyle = "#ffffff";
+    c.fillText(
+      toll
+        ? "SADAHALLI TOLL PLAZA"
+        : h.id === "trumpet"
+          ? "KEMPEGOWDA INTL AIRPORT"
+          : "NH 44    /    AIRPORT ROAD",
+      512,
+      74,
+      985,
+    );
+    c.font = "bold 40px Arial";
+    c.fillStyle = "#ffe79b";
+    c.fillText(
+      toll
+        ? "FASTag      ↓          ↓          ↓          ↓"
+        : h.id === "trumpet"
+          ? "↑   TERMINAL 1    ·    TERMINAL 2    ·    CARGO"
+          : "↑    CHIKKAJALA    ·    SADAHALLI    ·    KIA",
+      512,
+      130,
+      982,
+    );
+  });
+  const sign = new T.Mesh(
+    new T.PlaneGeometry(15, 2.35),
+    new T.MeshBasicMaterial({ map }),
+  );
+  sign.position.set(0, toll ? 7.25 : 6.9, toll ? 5.18 : 0.4);
+  root.add(sign);
+  return root;
+}
 class Landmark {
+  private gantry?: T.Group;
   root = new T.Group();
   kit: CityKit;
   label: ReturnType<typeof board>;
@@ -155,6 +276,8 @@ class Landmark {
     this.root.rotation.y = yaw;
     this.label = board(h);
     parent.add(this.root, this.label);
+    if (["kia-road", "sadahalli-toll", "trumpet"].includes(h.id))
+      parent.add((this.gantry = approach(h)));
     this.kit = new CityKit(this.root, undefined, true);
     fallback(this.kit, h, g);
     this.kit.quality(g);
@@ -221,6 +344,7 @@ class Landmark {
     this.live = false;
     dispose(this.root);
     dispose(this.label);
+    if (this.gantry) dispose(this.gantry);
   }
 }
 export class HeroLandmarkManager {

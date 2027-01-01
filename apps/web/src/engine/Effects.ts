@@ -76,12 +76,24 @@ export class Effects {
     this.camera.copy(camera.quaternion);
     const dust = this.dust.material as T.MeshBasicMaterial;
     dust.color.copy(color).lerp(new T.Color(0xcfeaff), wet * 0.85);
-    dust.opacity = g === "High" || g === "Ultra" ? 0.31 : 0;
+    dust.opacity =
+      g === "High" || g === "Ultra" ? 0.31 : g === "Medium" ? 0.2 : 0;
     this.skids.visible = g !== "Potato";
+  }
+  burst(x: number, z: number, energy: number) {
+    // Reuse the tyre spray pool so an impact needs no new material or draw call.
+    for (let i = 0; i < 8; i++) {
+      const puff = this.clouds[this.k++ % this.clouds.length];
+      puff.v.set(x, 0.38 + 0.09 * i, z);
+      puff.age = 0;
+      puff.size = (0.38 + i * 0.064) * energy;
+      puff.dx = Math.cos(i * 2.4) * 0.043;
+      puff.dz = Math.sin(i * 2.4) * 0.043;
+    }
   }
   update(c: Vehicle, roadHeight = 0) {
     this.tick.value++;
-    const slip = Math.abs(c.slipAngleDeg),
+    const slip = c.rearScrub,
       o = this.obj;
     if (Math.abs(c.forwardSpeedKmh) > 18) {
       for (const s of [-1, 1]) {
@@ -92,9 +104,10 @@ export class Effects {
               0.038 + s * 0.85 * c.suspensionRoll - 1.4 * c.suspensionPitch),
           c.z + s * 0.85 * Math.sin(c.yaw) + 1.4 * Math.cos(c.yaw),
         );
-        if (slip > 10 || c.braking) {
+        if (slip > 0.31) {
           o.rotation.set(-Math.PI / 2 + c.suspensionPitch, -c.yaw, 0, "YXZ");
-          o.scale.setScalar(1);
+          // Keep the tread marks continuous at speeds above 240 km/h.
+          o.scale.set(0.75 + 0.25 * slip, Math.max(1, c.speedMs / 64), 1);
           o.updateMatrix();
           this.skidBorn.setX(this.j % 640, this.tick.value);
           this.skidBorn.needsUpdate = true;
@@ -106,7 +119,7 @@ export class Effects {
         cloud.age = 0;
         const intensity = Math.min(1, Math.abs(c.forwardSpeedKmh) / 110);
         cloud.size =
-          Math.min(0.85, 0.115 + slip * 0.036 + this.spray * 0.3) * intensity;
+          Math.min(0.85, 0.115 + slip * 0.62 + this.spray * 0.3) * intensity;
         cloud.dx = (s * 0.026 * Math.cos(c.yaw) - c.vx * 0.0018) * intensity;
         cloud.dz = (s * 0.026 * Math.sin(c.yaw) - c.vz * 0.0018) * intensity;
         cloud.v.copy(o.position);

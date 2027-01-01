@@ -244,15 +244,45 @@ export function DrivePanel({ practice = false }: { practice?: boolean }) {
     </section>
   );
 }
+export function SpeedModeButton() {
+  const d = g.drive;
+  return (
+    <button
+      className="speed-mode"
+      aria-label="Cycle speed mode"
+      title="Cycle speed mode"
+      onClick={() => selectMode(presets[(presets.indexOf(d.mode) + 1) % 4])}
+    >
+      {d.mode} · {d.topSpeedKmh}
+      <ChevronRight size={14} />
+    </button>
+  );
+}
 export function Instruments({
   data,
   city = false,
+  compact = false,
 }: {
   data: CarTelemetry;
   city?: boolean;
+  compact?: boolean;
 }) {
+  if (compact)
+    return (
+      <div
+        className="speed instruments compact-speed"
+        dir="ltr"
+        role="group"
+        aria-label="Speed and gear"
+      >
+        <span>{data.speedKmh.toFixed()}</span>
+        <em>km/h</em>
+        <b aria-label={"Gear " + gearLabel(data.gear)}>
+          {gearLabel(data.gear)}
+        </b>
+      </div>
+    );
   const rpm = data.rpm / data.maxRpm;
-  const d = g.drive;
   return (
     <div
       className={"speed instruments" + (rpm > 0.916 ? " shift-now" : "")}
@@ -282,15 +312,7 @@ export function Instruments({
         <b>{gearLabel(data.gear)}</b>
       </div>
       {city ? (
-        <button
-          className="speed-mode"
-          aria-label="Cycle speed mode"
-          title="Cycle speed mode"
-          onClick={() => selectMode(presets[(presets.indexOf(d.mode) + 1) % 4])}
-        >
-          {d.mode} · {d.topSpeedKmh}
-          <ChevronRight size={14} />
-        </button>
+        <SpeedModeButton />
       ) : (
         <div className="slip-angle">
           SLIP {Math.abs(data.slipAngleDeg).toFixed()}°

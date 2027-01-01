@@ -94,6 +94,8 @@ export function settings(change: Partial<GameEngine["settings"]>) {
   Object.assign(game.settings, change);
   if (change.steering) game.input.listenForTilt(change.steering === "tilt");
   if (change.language) language(change.language);
+  if (change.voiceRadio === false || change.muted === true)
+    game.audio.stopRadio();
   localStorage.setItem("gd.settings", JSON.stringify(game.settings));
   if (change.graphics) game.resize();
   game.update();

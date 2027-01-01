@@ -1,6 +1,7 @@
 import type { Settings } from "./InputManager";
 import type { CarTelemetry } from "@gravelday/shared";
 import { CarAudio } from "./audio/CarAudio";
+import { StoryRadio, type RadioLine } from "./audio/StoryRadio";
 export const songs = [
   "Afterburn",
   "Dust Radio",
@@ -16,6 +17,7 @@ export class AudioEngine {
   fx!: GainNode;
   music!: GainNode;
   car?: CarAudio;
+  readonly storyRadio = new StoryRadio();
   private motor!: GainNode;
   next = 0;
   index = 0;
@@ -102,15 +104,29 @@ export class AudioEngine {
       sound.stop(time + duration);
     }
   }
+  radio(line: RadioLine) {
+    this.storyRadio.transmit(line, this.options, this.ctx, this.fx);
+  }
+  endRadio(speaker: string) {
+    this.storyRadio.endLine(speaker, this.options, this.ctx, this.fx);
+  }
+  stopRadio() {
+    this.storyRadio.stop();
+  }
   update(car?: CarTelemetry, stone = false, cockpit = false) {
     const c = this.ctx;
     if (!c) return;
     const a = this.options,
       t = c.currentTime;
+    const duck = !a.muted && this.storyRadio.isDucking();
     this.output.gain.value = a.muted ? 0 : a.master;
     this.fx.gain.value = a.sfx;
-    this.music.gain.value = a.music;
-    this.motor.gain.setTargetAtTime(a.carVolume, t, 0.018);
+    this.music.gain.setTargetAtTime(a.music * (duck ? 0.35 : 1), t, 0.08);
+    this.motor.gain.setTargetAtTime(
+      a.carVolume * (duck ? 0.62 : 1),
+      t,
+      duck ? 0.08 : 0.018,
+    );
     this.car?.update(car, stone, cockpit);
     if (this.next < t - 0.15) this.next = t;
     while (this.next < t + 0.1) {
@@ -149,6 +165,7 @@ export class AudioEngine {
     }
   }
   dispose() {
+    this.storyRadio.stop();
     this.car?.dispose();
     this.stream?.stream.getTracks().forEach((t) => t.stop());
     void this.ctx?.close().catch(() => {});

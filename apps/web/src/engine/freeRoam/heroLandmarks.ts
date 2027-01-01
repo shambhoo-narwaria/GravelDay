@@ -100,6 +100,11 @@ export const heroLandmarks = [
     60,
     "yelahanka new town$",
   ],
+  ["kia-road", "KIA Airport Road · NH 44", 13.1508342, 77.6196926, 65, "^$"],
+  ["sadahalli-toll", "Sadahalli Toll Plaza", 13.1937291, 77.6497301, 85, "^$"],
+  ["trumpet", "Trumpet Interchange", 13.1983057, 77.6675027, 85, "^$"],
+  ["kia-cargo", "KIA · Cargo Road", 13.1994822, 77.7064641, 60, "^$"],
+  ["kia-terminal", "KIA · Terminal 1", 13.1995312, 77.7089751, 92, "^$"],
 ] as const;
 export type HubId = (typeof heroLandmarks)[number][0];
 export type Hub = {

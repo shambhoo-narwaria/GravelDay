@@ -1,3 +1,5 @@
+import { save, factors } from "../story/SaveManager";
+import { feel } from "./TrafficDynamics";
 import {
   ranked,
   impact,
@@ -62,7 +64,12 @@ export class Blocks {
     return this.cells.get(key(cell(p.x), cell(p.z)));
   }
 }
-export type Loaded = { data: CityTile; blocks: Blocks };
+export type Loaded = {
+  data: CityTile;
+  blocks: Blocks;
+  parked?: import("./TrafficFlow").Driver[];
+  paintZones?: number[];
+};
 export class FreeRoamPhysics {
   car = spawn({ x: 0, z: 0, y: 0, h: 0, bank: 0, width: 1, curve: 0 });
   previous = vehicleSnapshot(this.car);
@@ -79,6 +86,7 @@ export class FreeRoamPhysics {
       spawn({ x: q.x, z: q.z, y: 0, h: q.yaw, bank: 0, width: 1, curve: 0 }),
     );
     this.previous = vehicleSnapshot(this.car);
+    this.grip = 1;
     this.boundary = false;
   }
   private resolve(blocks: Blocks) {
@@ -105,6 +113,52 @@ export class FreeRoamPhysics {
     { id: number; roads: CityTile["roads"]; parks: Line[] }
   >();
   cobbles = false;
+  private grip = 1;
+  private tuning = {
+    ...ranked,
+    roadGrip: 1,
+    draft: 0,
+    brakePower: 1,
+    stability: 1,
+  };
+  private tires = 1;
+  private ecu = 1;
+  storyGrip?: number;
+  configure(id: number, drive: import("../GameEngine").GameEngine["drive"]) {
+    const { upgrades: u, stage2EcuUnlocked } = save.data.garage;
+    const engine = factors.engine[u.engine];
+    this.ecu = stage2EcuUnlocked ? 1.1 : 1;
+    this.tuning.engine = engine * this.ecu;
+    this.tuning.brakePower = factors.brakes[u.brakes];
+    this.tuning.stability = factors.suspension[u.suspension];
+    this.tires = factors.tires[u.tires];
+    const base =
+      this.storyGrip !== undefined
+        ? { topSpeedKmh: 230, monsoon: true }
+        : drive;
+    this.spec = vehicleSpec(id, {
+      ...base,
+      mode: "Custom",
+      topSpeedKmh: Math.min(320, base.topSpeedKmh * engine),
+    });
+  }
+  onSurface?: (surface: Surface, speed: number) => void;
+  private painted(loaded: Map<string, Loaded>) {
+    for (const tile of loaded.values()) {
+      const a = tile.paintZones;
+      if (!a) continue;
+      for (let i = 0; i < a.length; i += 8) {
+        const dx = this.car.x - a[i],
+          dz = this.car.z - a[i + 1];
+        if (Math.abs(dx) > 18 || Math.abs(dz) > 18) continue;
+        const u = dx * a[i + 2] + dz * a[i + 3],
+          v = dz * a[i + 2] - dx * a[i + 3];
+        if (u >= a[i + 4] && u <= a[i + 5] && v >= a[i + 6] && v <= a[i + 7])
+          return true;
+      }
+    }
+    return false;
+  }
   private surface(loaded: Map<string, Loaded>, rain: boolean): Surface {
     const c = this.car,
       x = cell(c.x),
@@ -128,7 +182,7 @@ export class FreeRoamPhysics {
       if (features?.id !== id) {
         features = {
           id,
-          roads: data.roads.filter((r) => overlaps(r.p, r.widthM / 2 + 1)),
+          roads: data.roads.filter((r) => overlaps(r.p, r.widthM / 2 + 3)),
           parks: data.parks.filter((p) => overlaps(p, 0)),
         };
         this.near.set(data, features);
@@ -142,7 +196,13 @@ export class FreeRoamPhysics {
       }
       park ||= features.parks.some((p) => pointIn(p, c.x, c.z));
     }
-    return edge < 0.52 ? "curb" : park ? "grass" : paved;
+    return edge < 0.52
+      ? "curb"
+      : park
+        ? "grass"
+        : edge < 2.5
+          ? "gravel"
+          : paved;
   }
   step(
     input: Input,
@@ -154,38 +214,53 @@ export class FreeRoamPhysics {
     const c = this.car,
       b = this.bounds;
     this.previous = vehicleSnapshot(c);
-    stepCar(
-      c,
-      input,
-      plane,
-      ranked,
-      this.spec,
-      this.surface(loaded, rain),
-      () => {
-        traffic?.contact(c);
-        for (let pass = 0; pass < 2; pass++) {
-          for (const tile of loaded.values()) this.resolve(tile.blocks);
-          this.resolve(extra);
-          if (!c.hit) break;
-        }
-        if (c.x < b.minX + 2) {
-          c.x = b.minX + 2;
-          impact(c, 1, 0);
-        }
-        if (c.x > b.maxX - 2) {
-          c.x = b.maxX - 2;
-          impact(c, -1, 0);
-        }
-        if (c.z < b.minZ + 2) {
-          c.z = b.minZ + 2;
-          impact(c, 0, 1);
-        }
-        if (c.z > b.maxZ - 2) {
-          c.z = b.maxZ - 2;
-          impact(c, 0, -1);
-        }
-      },
-    );
+    const surface = this.surface(loaded, rain);
+    const wet = rain && this.spec.monsoon;
+    const target =
+      surface === "gravel"
+        ? feel.shoulderGrip
+        : wet && this.painted(loaded)
+          ? feel.paintGrip
+          : 1;
+    this.grip += (target - this.grip) * 0.33;
+    this.tuning.roadGrip =
+      this.grip *
+      this.tires *
+      (this.storyGrip === undefined
+        ? 1
+        : this.storyGrip / (surface === "asphalt_wet" ? 0.72 : 1)) *
+      (wet ? 1 - 0.08 * Math.min(1, Math.max(0, c.speedMs - 32) / 28) : 1);
+    this.tuning.draft = (traffic?.draft ?? 0) * feel.draftDrag * this.ecu;
+    if (surface !== c.surface) {
+      this.onSurface?.(surface, c.speedMs);
+      if (surface === "curb")
+        c.pitchRate +=
+          (feel.curbKick / this.tuning.stability) * Math.min(1, c.speedMs / 12);
+    }
+    stepCar(c, input, plane, this.tuning, this.spec, surface, () => {
+      traffic?.contact(c, this.spec.mass);
+      for (let pass = 0; pass < 2; pass++) {
+        for (const tile of loaded.values()) this.resolve(tile.blocks);
+        this.resolve(extra);
+        if (!c.hit) break;
+      }
+      if (c.x < b.minX + 2) {
+        c.x = b.minX + 2;
+        impact(c, 1, 0);
+      }
+      if (c.x > b.maxX - 2) {
+        c.x = b.maxX - 2;
+        impact(c, -1, 0);
+      }
+      if (c.z < b.minZ + 2) {
+        c.z = b.minZ + 2;
+        impact(c, 0, 1);
+      }
+      if (c.z > b.maxZ - 2) {
+        c.z = b.maxZ - 2;
+        impact(c, 0, -1);
+      }
+    });
     this.boundary =
       Math.min(c.x - b.minX, b.maxX - c.x, c.z - b.minZ, b.maxZ - c.z) < 42;
     const travel = Math.hypot(c.x - this.previous.x, c.z - this.previous.z);

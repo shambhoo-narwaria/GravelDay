@@ -1,6 +1,8 @@
 # Bengaluru Free Roam map
 
-GRAVELDAY includes the North and Central city tiles. The game streams local files from `apps/web/public/maps/bengaluru/` at play time. The data uses a flat, metre-scale projection. Flyovers and streets share a driving surface. Elevated rail runs above it. The route planner runs locally. Use this map for gameplay only. It has no live traffic, turn restriction relations, or current closures.
+GRAVELDAY includes the North and Central city tiles and the NH 44 airport corridor. The game streams local files from `apps/web/public/maps/bengaluru/` at play time. The data uses a flat, metre-scale projection. Flyovers and streets share a driving surface. Elevated rail runs above it. The route planner runs locally. Use this map for gameplay only. It has no live traffic, turn restriction relations, or current closures.
+
+The default **airport** bake uses the original north cache and two additional Overpass extracts. It includes the through roads, ramps and selected surrounding features rather than full district coverage outside the highway corridor. Airport Road, Sadahalli Toll Plaza, Trumpet Interchange, Cargo Road and Terminal 1 are selectable. Their anchors are on the public road approach. The terminal, toll canopy and signage are procedural. The older north and quick bakes lack the M07–M10 routes. Run `node tests/airport.mjs` against the dev server to exercise the corridor and mobile streaming limits.
 
 ## Road directions
 
@@ -17,6 +19,7 @@ Run from the repository root with installed dependencies. Each command publishes
 ```sh
 pnpm map:fetch:city --region quick
 pnpm map:fetch:city --region north
+pnpm map:fetch:city --region airport
 pnpm map:fetch:city --bbox "12.80,77.40,13.20,77.80" --tile-size 500
 ```
 
@@ -25,7 +28,8 @@ The last line is an example wider city rectangle. For this size, use a local ext
 | Preset | South | West | North | East |
 | --- | --- | --- | --- | --- |
 | quick | 13.030 | 77.575 | 13.085 | 77.610 |
-| north (default) | 12.965 | 77.545 | 13.115 | 77.655 |
+| airport (default) | 12.965 | 77.545 | 13.216 | 77.723 |
+| north | 12.965 | 77.545 | 13.115 | 77.655 |
 
 The origin stays at 13.0400 N and 77.6000 E. Positive X points east and negative Z points north. The tile key uses floor division on each axis. Geometry coordinates are rounded to 0.1 m. The importer clips line and area features to cell boundaries and assigns buildings and venues by centroid. Structure heights without reliable tags are estimates. Polygon interiors such as courtyards are simplified to the outer footprint.
 
@@ -43,7 +47,7 @@ osmium export bengaluru.osm.pbf -f geojsonseq -o bengaluru.geojsonseq
 pnpm map:fetch:city --bbox "12.80,77.40,13.20,77.80" --tile-size 500 --geojsonseq bengaluru.geojsonseq
 ```
 
-The last command reads local GeoJSON sequence records only. Place large extracts outside the checkout or in the ignored cache. Check the resulting file counts and hero match log. To restore the included region after testing, run the north command. Unlisted tile files are ignored by the game.
+The last command reads local GeoJSON sequence records only. Place large extracts outside the checkout or in the ignored cache. Check the resulting file counts and hero match log. To restore the included region after testing, run the airport command. Unlisted tile files are ignored by the game.
 
 ## Data and credits
 
@@ -53,7 +57,7 @@ Thirteen of the seventeen included hub anchors matched nearby named OSM features
 
 ## Verification
 
-Run `pnpm typecheck`, `pnpm test` and `pnpm build`. With `pnpm dev` running, use `node tests/free-roam.mjs` to check the included north dataset, graphics levels, both phone layouts, all 17 hubs, GPS, reset, discovery persistence, map streaming and return to a timed lap. Run `node tests/navigation.mjs` to check the dropdowns, pin selection, swap, route preview, live directions, rerouting, arrival and switching destinations. Run `node --import tsx tests/moods.mjs` to check same-pose lighting, replay state and graphics controls on Daily Rally.
+Run `pnpm typecheck`, `pnpm test` and `pnpm build`. With `pnpm dev` running, use `node tests/free-roam.mjs` to check the included airport dataset, graphics levels, both phone layouts, all 22 hubs, GPS, reset, discovery persistence, map streaming and return to a timed lap. Run `node tests/navigation.mjs` to check the dropdowns, pin selection, swap, route preview, live directions, rerouting, arrival and switching destinations. Run `node --import tsx tests/moods.mjs` to check same-pose lighting, replay state and graphics controls on Daily Rally.
 
 ## File guide
 

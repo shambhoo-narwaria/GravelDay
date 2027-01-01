@@ -1,3 +1,5 @@
+import { StoryTimeline } from "./StoryUI";
+import { modes } from "../engine/story/GameModeManager";
 import { useEffect, useState } from "react";
 import { Credit, MapScreen, FreeRoamHUD } from "./FreeRoamHUD";
 import { game as g, modal } from "../store";
@@ -38,6 +40,7 @@ export default function FreeRoamUI() {
     return () => controller.abort();
   }, [atlas]);
   if (g.roam) return <FreeRoamHUD session={g.roam} />;
+  if (atlas && modes.mode === "STORY") return <StoryTimeline atlas={atlas} />;
   if (atlas) return <MapScreen atlas={atlas} />;
   return (
     <section className="shade roam-loader">

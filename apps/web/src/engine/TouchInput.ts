@@ -2,6 +2,15 @@ import { clamp } from "@gravelday/shared";
 
 export type Steering = "split" | "drag" | "tilt";
 export type Control = "left" | "right" | "drag" | "gas" | "brake" | "hb";
+// Normalized half-width of each pad. Keep a small buffer between arrows
+// so a thumb can straddle the seam without alternating the steering sign.
+const pad = { dragDeadZone: 0.04, switchMargin: 0.07, tiltDeadZoneDeg: 2 };
+export function centeredAxis(value: number, deadZone: number) {
+  return (
+    Math.sign(value) *
+    clamp((Math.abs(value) - deadZone) / (1 - deadZone), 0, 1)
+  );
+}
 type Contact = { control: Control; value: number };
 
 export class TouchInput {
@@ -16,8 +25,10 @@ export class TouchInput {
   move(id: number, position: number) {
     const contact = this.contacts.get(id);
     if (!contact) return;
-    if (contact.control === "drag") contact.value = clamp(position, -1, 1);
+    if (contact.control === "drag")
+      contact.value = centeredAxis(position, pad.dragDeadZone);
     else if (contact.control === "left" || contact.control === "right") {
+      if (Math.abs(position) < pad.switchMargin) return;
       contact.control = position < 0 ? "left" : "right";
       contact.value = position < 0 ? -1 : 1;
     }
@@ -70,7 +81,8 @@ export class TiltInput {
     if (this.raw === undefined) return 0;
     const diff = this.raw - (this.zero.get(this.angle) ?? 0);
     return (
-      Math.sign(diff) * clamp(((Math.abs(diff) - 2) * strength) / 125, 0, 1)
+      Math.sign(diff) *
+      clamp(((Math.abs(diff) - pad.tiltDeadZoneDeg) * strength) / 125, 0, 1)
     );
   }
 }

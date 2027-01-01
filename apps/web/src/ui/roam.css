@@ -289,7 +289,7 @@
   width: 45px;
   padding: 0;
 }
-button.roam-radar {
+button.roam-radar, div.roam-radar {
   pointer-events: auto;
   left: 24px;
   bottom: 32px;
@@ -727,3 +727,10 @@ button.roam-radar {
     top: 55px;
   }
 }
+
+.home .story-entry{background:#2e200ff5;border:1px solid #ffc05c;color:#ffd892;white-space:nowrap;font:italic 800 18px "Barlow Condensed",sans-serif;text-transform:uppercase;pointer-events:auto;padding:7px 14px;box-shadow:3px 4px #0b0c15aa}
+.home .story-entry:hover{background:#573312}
+@media(orientation:landscape) and (max-height:560px){.home .story-entry{height:clamp(39px,12dvh,56px);font-size:16px;padding:0 9px;transform:skew(-6deg)}}
+@media(max-aspect-ratio:10/11){.home .story-entry{position:fixed;top:calc(var(--st,0px) + 72px);right:4vw;z-index:6;font-size:16px}}
+
+.near-flash{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,#65ebff60,transparent 8%,transparent 92%,#65ebff60)}

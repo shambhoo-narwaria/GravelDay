@@ -1,7 +1,8 @@
+import { damageMaterial } from "./CrashEffects";
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { texture } from "../Renderer";
+import { texture, graphicsProfile, type Graphics } from "../Renderer";
 import {
   kinds,
   phase,
@@ -11,7 +12,6 @@ import {
 } from "./TrafficFlow";
 import { dist, type XY } from "./mapData";
 import type { Streets } from "./Navigation";
-import type { Graphics } from "../Renderer";
 
 const rubber = 0x17191b,
   glass = 0x294051,
@@ -21,7 +21,7 @@ const rubber = 0x17191b,
   green = 0x17844c,
   gold = 0xf5b526;
 const paint = [0xf0ece3, 0x9da9b6, 0x9f2924, 0x226894, 0x464451];
-function body(kind: Kind, colour: number) {
+function body(kind: Kind, colour: number, parked = false) {
   const parts: T.BufferGeometry[] = [];
   function part(
     geo: T.BufferGeometry,
@@ -138,7 +138,13 @@ function body(kind: Kind, colour: number) {
     box(rubber, 0, 1.85, -4.68, 2.39, 0.07, 0.063);
     box(rubber, 0, 2.31, -4.65, 0.045, 0.94, 0.05);
     for (const side of [-1, 1]) {
-      part(new T.BoxGeometry(0.87, 0.024, 0.03).rotateZ(0.11), rubber, side * 0.59, 1.94, -4.7);
+      part(
+        new T.BoxGeometry(0.87, 0.024, 0.03).rotateZ(0.11),
+        rubber,
+        side * 0.59,
+        1.94,
+        -4.7,
+      );
       box(gold, side * 1.06, 1.15, -4.685, 0.14, 0.072, 0.04);
       box(gold, side * 1.235, 1.43, 0, 0.018, 0.054, 9.06);
       box(rubber, side * 1.24, 2.48, -4.43, 0.2, 0.04, 0.048);
@@ -175,7 +181,7 @@ function body(kind: Kind, colour: number) {
     box(glass, 0, 1.39, 1.14, 1.02, 0.36, 0.04);
     box(glass, 0, 1.26, -0.985, 1.23, 0.7, 0.06, 0, 0.26);
     box(rubber, 0, 1, 0.62, 1.27, 0.51, 0.32, 0.09);
-    human(0, 1.01, -0.36);
+    if (!parked) human(0, 1.01, -0.36);
     for (const s of [-1, 1]) {
       wheel(s * 0.62, 0.73, 0.248, 0.186);
       box(gold, s * 0.63, 1.27, -0.98, 0.073, 0.8, 0.08, 0, 0.26);
@@ -232,6 +238,7 @@ export class Traffic {
   private boards: T.InstancedMesh;
   private brake: T.InstancedMesh;
   private shadow: T.InstancedMesh;
+  private lean = new T.Matrix4();
   private matrix = new T.Matrix4();
   private colour = new T.Color();
   private acc = 0;
@@ -261,8 +268,36 @@ export class Traffic {
       roughness: 0.55,
       metalness: 0.12,
     });
-    for (const [i, k] of [...kinds, "car" as const, "car" as const].entries())
-      this.models.push(make(k, body(k, paint[i % 5]), shell));
+    damageMaterial(shell);
+    for (const [i, k] of [
+      ...kinds,
+      "car" as const,
+      "car" as const,
+      "auto" as const,
+      "car" as const,
+      "car" as const,
+      "car" as const,
+    ].entries()) {
+      const geo = body(
+        k,
+        i === 7
+          ? 0x161823
+          : i === 8
+            ? 0xadbccd
+            : i === 9
+              ? 0x22212a
+              : paint[i % 5],
+        i === 6,
+      );
+      if (i === 9) geo.scale(1.04, 1.26, 1.09);
+      geo.setAttribute(
+        "gdHit",
+        new T.InstancedBufferAttribute(new Float32Array(max * 8), 4).setUsage(
+          T.DynamicDrawUsage,
+        ),
+      );
+      this.models.push(make(k, geo, shell, max * 2));
+    }
     const display = texture(512, 128, (c) => {
       c.fillStyle = "#101912";
       c.fillRect(0, 0, 512, 128);
@@ -320,6 +355,7 @@ export class Traffic {
     h = 1,
     d = 1,
     col?: number,
+    roll = 0,
   ) {
     if (m.count >= m.instanceMatrix.count) return;
     const mat = this.matrix.makeRotationY(-yaw),
@@ -329,14 +365,43 @@ export class Traffic {
     e[5] = h;
     e[8] *= d;
     e[10] *= d;
+    if (roll) mat.multiply(this.lean.makeRotationZ(roll));
     mat.setPosition(x, y, z);
     if (col !== undefined) m.setColorAt(m.count, this.colour.setHex(col));
     m.setMatrixAt(m.count++, mat);
   }
   private drawCar(v: Driver) {
     const { x, z, yaw, kind } = v;
-    const idx = kind === "car" ? [0, 4, 5][v.paint % 3] : kinds.indexOf(kind);
-    this.push(this.models[idx], x, 0.046, z, yaw);
+    const idx =
+      v.role && v.role !== "pace"
+        ? v.role === "tail"
+          ? 8
+          : v.role === "rival"
+            ? 7
+            : 9
+        : v.parked && kind === "auto"
+          ? 6
+          : kind === "car"
+            ? [0, 4, 5][v.paint % 3]
+            : kinds.indexOf(kind);
+    const lean = (v.motion?.lean ?? 0) + (v.motion?.fall ?? 0);
+    const dents = this.models[idx].geometry.getAttribute("gdHit");
+    const d = v.dent;
+    dents.setXYZW(
+      this.models[idx].count,
+      d?.x ?? 0,
+      d?.z ?? 0,
+      d?.level ?? 0,
+      kind === "bus"
+        ? 2.15
+        : kind === "bike"
+          ? 0
+          : kind === "auto"
+            ? 1.27
+            : 1.17,
+    );
+    dents.needsUpdate = true;
+    this.push(this.models[idx], x, 0.046, z, yaw, 1, 1, 1, undefined, lean);
     const bus = kind === "bus",
       bike = kind === "bike",
       auto = kind === "auto";
@@ -364,7 +429,8 @@ export class Traffic {
         );
     if (v.brake)
       for (const s of [-1, 1]) {
-        const side = (bus ? 1.055 : bike ? 0.048 : auto ? 0.53 : 0.63) * s;
+        const side =
+          (bus ? 1.055 : bike ? 0.048 : auto ? 0.53 : 0.63) * s - lean * 0.77;
         this.push(
           this.brake,
           x - sin * back + cos * side,
@@ -378,21 +444,34 @@ export class Traffic {
         );
       }
   }
-  update(p: XY, yaw: number, dt: number, q: Graphics, mobile: boolean) {
-    const low = mobile || q === "Low" || q === "Potato",
-      cap = q === "Potato" ? 10 : low ? 19 : max;
+  step(
+    p: XY,
+    yaw: number,
+    dt: number,
+    q: Graphics,
+    mobile: boolean,
+    wet: boolean,
+  ) {
+    const cap = Math.min(max, graphicsProfile(q, mobile).trafficMax);
+    this.flow.step(p, yaw, dt, cap, wet);
+  }
+  update(p: XY, dt: number, q: Graphics, mobile: boolean) {
+    const low = mobile || q === "Low" || q === "Potato";
+    const range = graphicsProfile(q, mobile).trafficRange;
     this.acc += dt;
     const jump = Math.hypot(this.lastX - p.x, this.lastZ - p.z) > 75;
-    const tick = 1 / (low ? 30 : 60);
+    const tick = 1 / (low ? 30 : q === "Medium" ? 45 : 60);
     if (!jump && this.acc + 1e-6 < tick) return;
-    const elapsed = jump ? this.acc : Math.floor((this.acc + 1e-6) / tick) * tick;
+    const elapsed = jump
+      ? this.acc
+      : Math.floor((this.acc + 1e-6) / tick) * tick;
     this.lastX = p.x;
     this.lastZ = p.z;
-    this.flow.step(p, yaw, Math.min(0.1, elapsed), cap);
     this.acc = Math.max(0, this.acc - elapsed);
     for (const m of this.batches) m.count = 0;
-    for (const v of this.flow.cars)
-      if (dist(v, p) < (low ? 175 : 309)) this.drawCar(v);
+    for (const v of this.flow.cars) if (dist(v, p) < range) this.drawCar(v);
+    for (const v of this.flow.special) if (dist(v, p) < 220) this.drawCar(v);
+    for (const v of this.flow.parked) if (!v.detach) this.drawCar(v);
     for (const j of this.flow.lights) {
       if (dist(j, p) > (low ? 117 : 195)) continue;
       for (const arm of j.arms) {

@@ -20,6 +20,8 @@ for (const mobile of [false, true]) {
   const photo = (name) =>
     p.screenshot({ path: "test-results/" + name + ".png" });
   const choose = async (parent, index) => {
+    const drawer = mobile && parent === ".hud";
+    if (drawer) await p.getByTitle("More").tap();
     const b = p
       .locator(parent + " .moods")
       .getByRole("button", { name: names[index] });
@@ -30,11 +32,12 @@ for (const mobile of [false, true]) {
       names[index],
     );
     assert.equal(await b.getAttribute("aria-pressed"), "true");
+    if (drawer) await p.getByTitle("More").tap();
   };
   const safe = async () => {
     const overlap = await p.evaluate(() => {
       const rect = document
-        .querySelector(".hud .moods")
+        .querySelector(".hud .quick-actions")
         .getBoundingClientRect();
       const errors = [];
       const safeX = innerWidth > innerHeight ? 47 : 0;

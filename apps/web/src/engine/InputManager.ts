@@ -1,6 +1,11 @@
 import { moods, type Headlights } from "./moodPresets";
 import { clamp, type Input } from "@gravelday/shared";
-import { TiltInput, TouchInput, type Steering } from "./TouchInput";
+import {
+  centeredAxis,
+  TiltInput,
+  TouchInput,
+  type Steering,
+} from "./TouchInput";
 
 const mobile =
   navigator.maxTouchPoints > 0 ||
@@ -37,6 +42,8 @@ export const defaults = {
   music: 0.28,
   song: 0,
   muted: false,
+  voiceRadio: true,
+  showFps: false,
   language: navigator.language.split("-")[0],
 };
 export type Settings = typeof defaults;
@@ -46,6 +53,8 @@ export function loadSettings(): Settings {
   if (!moods.includes(values.mood)) delete values.mood;
   if (!["Auto", "On", "Off"].includes(values.headlights))
     delete values.headlights;
+  if (!["Potato", "Low", "Medium", "High", "Ultra"].includes(values.graphics))
+    delete values.graphics;
   return { ...defaults, steering: tilt ? "tilt" : "split", ...values };
 }
 
@@ -118,12 +127,18 @@ export class InputManager {
       if (b(n) && !this.last[i]) this.action(["KeyR", "KeyC"][i]);
       this.last[i] = !!b(n);
     });
+    const buttons = k("KeyD", "ArrowRight") - k("KeyA", "ArrowLeft");
+    const tilt = o.steering === "tilt" && this.tilt.ready;
+    const analog =
+      !buttons &&
+      !this.touch.held("left") &&
+      !this.touch.held("right") &&
+      (o.steering === "drag" || tilt || !!p);
     const desired = clamp(
-      (o.steering === "tilt" ? this.tilt.read(o.strength) : 0) +
+      (tilt ? this.tilt.read(o.strength) : 0) +
         this.touch.steer +
-        (Math.abs(axis) > 0.1 ? axis : 0) +
-        k("KeyD", "ArrowRight") -
-        k("KeyA", "ArrowLeft"),
+        centeredAxis(axis, 0.1) +
+        buttons,
       -1,
       1,
     );
@@ -144,7 +159,7 @@ export class InputManager {
     this.shift = undefined;
     return {
       ...(shift ? { shift } : {}),
-      ...(p && (Math.abs(axis) > 0.1 || b(6) || b(7)) ? { analog: true } : {}),
+      ...(analog ? { analog: true } : {}),
       steer: this.steer,
       throttle,
       brake,

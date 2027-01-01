@@ -36,8 +36,8 @@ for (const [width, height] of [
       });
     await click("Free Roam");
     await from.waitFor();
-    assert.equal(await from.locator("option").count(), 17);
-    assert.equal(await to.locator("option").count(), 18);
+    assert.equal(await from.locator(":scope > option").count(), 22);
+    assert.equal(await to.locator(":scope > option").count(), 23);
     assert.equal(await from.inputValue(), "Church Street");
     await to.selectOption("Church Street");
     assert(await p.getByRole("button", { name: "Start driving" }).isDisabled());
@@ -54,7 +54,9 @@ for (const [width, height] of [
     assert((await from.inputValue()) !== "Church Street");
     await click("Fit city");
     await click("Pick destination on map");
-    await pin(0.57, 0.67);
+    // The airport extension leaves the southeast corner outside the
+    // mapped road corridor. Pick the central street grid on wide canvases.
+    await pin(mobile ? 0.57 : 0.43, mobile ? 0.67 : 0.72);
     assert((await to.inputValue()) !== "Church Street");
     await from.selectOption("MG Road Metro");
     await to.selectOption("Church Street");

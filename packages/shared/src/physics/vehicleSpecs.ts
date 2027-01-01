@@ -1,6 +1,6 @@
 import { clamp, mix } from "../prng";
 
-export const PHYSICS_VERSION = 4 as const;
+export const PHYSICS_VERSION = 5 as const;
 export const modes = { "City Cruise": 120, Sport: 185, Rally: 230 } as const;
 export const assists = { Easy: 75, Balanced: 50, Pro: 15 };
 export type DriveSettings = {
@@ -121,7 +121,7 @@ export const catalog = [
 ] as const;
 export const surfaces = {
   asphalt_dry: { grip: 1, rollingRes: 1 },
-  asphalt_wet: { grip: 0.78, rollingRes: 1.08 },
+  asphalt_wet: { grip: 0.72, rollingRes: 1.08 },
   gravel: { grip: 0.74, rollingRes: 1.25 },
   curb: { grip: 0.92, rollingRes: 1.05 },
   grass: { grip: 0.58, rollingRes: 1.55 },

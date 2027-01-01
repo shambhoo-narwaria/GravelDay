@@ -1,3 +1,4 @@
+import { DrivingActions, compactDrivingView } from "./DrivingActions";
 import { DrivePanel, Instruments } from "./DrivePanel";
 import { MoodSelector } from "./MoodSelector";
 import { t as tr } from "../i18n";
@@ -92,6 +93,14 @@ export function RaceHUD() {
   const { sim: s } = g,
     c = s.car,
     d = ghost.delta;
+  const compact = compactDrivingView();
+  function openTuning() {
+    g.tuning = true;
+    g.driveOpen = true;
+    g.paused = true;
+    g.input.clear();
+    g.configure(g.drive);
+  }
   const multi = online((s) => s.racing);
   if (multi && g.mode === "finish") return null;
   if (g.mode === "finish") return <Results />;
@@ -132,6 +141,7 @@ export function RaceHUD() {
       style={{ "--scale": g.settings.size / 100 } as React.CSSProperties}
       className={
         "hud" +
+        (compact ? " compact-drive" : "") +
         (g.settings.showTouch ? " touch" : "") +
         (g.settings.dedicatedHB ? " has-hb" : "") +
         (g.settings.leftHanded ? " left-handed" : "") +
@@ -154,49 +164,46 @@ export function RaceHUD() {
             )}
           </div>
         </div>
-        <nav>
-          <Fullscreen />
-          {!multi && (
-            <button
-              title="Tuning"
-              onClick={() => {
-                g.tuning = true;
-                g.driveOpen = true;
-                g.paused = true;
-                g.input.clear();
-                g.configure(g.drive);
-              }}
-            >
-              <SlidersHorizontal />
-              <span>{tr("Tuning")}</span>
+        {!compact && (
+          <nav>
+            <Fullscreen />
+            {!multi && (
+              <button title="Tuning" onClick={openTuning}>
+                <SlidersHorizontal />
+                <span>{tr("Tuning")}</span>
+              </button>
+            )}
+            <button aria-label="Camera" onClick={() => g.action("KeyC")}>
+              <Camera />
+              <span>{cameras[g.cam]}</span>
             </button>
-          )}
-          <button aria-label="Camera" onClick={() => g.action("KeyC")}>
-            <Camera />
-            <span>{cameras[g.cam]}</span>
-          </button>
-          {!multi && (
-            <>
-              <button title="Restart" onClick={() => g.action("KeyR")}>
-                <RotateCcw />
-              </button>
-              <button title="Pause" onClick={() => g.action("Escape")}>
-                <Pause />
-              </button>
-            </>
-          )}
-        </nav>
+            {!multi && (
+              <>
+                <button title="Restart" onClick={() => g.action("KeyR")}>
+                  <RotateCcw />
+                </button>
+                <button title="Pause" onClick={() => g.action("Escape")}>
+                  <Pause />
+                </button>
+              </>
+            )}
+          </nav>
+        )}
       </div>
       <div className="stage-caption">
         <b>{g.track.name}</b>
         <span>{g.track.tagline}</span>
       </div>
-      <MoodSelector compact />
+      {compact ? (
+        <DrivingActions multiplayer={multi} tune={openTuning} />
+      ) : (
+        <MoodSelector compact />
+      )}
       {!g.tuning && <MapPath live />}
       {(g.countdown > 0 || s.tick < 32) && (
         <div className="count">{Math.ceil(g.countdown / 60) || "GO!"}</div>
       )}
-      <Instruments data={s.telemetry} />
+      <Instruments compact={compact} data={s.telemetry} />
       {g.settings.showTouch && (
         <>
           <RotateTip />

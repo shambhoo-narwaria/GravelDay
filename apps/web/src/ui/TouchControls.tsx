@@ -4,7 +4,7 @@ import { game as g, toast } from "../store";
 import { t } from "../i18n";
 import type { Control } from "../engine/TouchInput";
 
-export function Fullscreen() {
+export function Fullscreen({ labeled = false }: { labeled?: boolean }) {
   if (!document.fullscreenEnabled) return null;
   return (
     <button
@@ -18,6 +18,7 @@ export function Fullscreen() {
       }}
     >
       <Expand />
+      {labeled && t("Fullscreen")}
     </button>
   );
 }

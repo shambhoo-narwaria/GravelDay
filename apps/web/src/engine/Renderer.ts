@@ -71,7 +71,67 @@ export const palettes = [
     "#df5624",
   ],
 ];
-export type Graphics = "Potato" | "Low" | "High" | "Ultra";
+export type Graphics = "Potato" | "Low" | "Medium" | "High" | "Ultra";
+
+export function graphicsProfile(g: Graphics, mobile: boolean) {
+  switch (g) {
+    case "Potato":
+      return {
+        dpr: 1,
+        detail: 0.52,
+        shadowSize: 0,
+        trafficMax: 10,
+        trafficRange: 175,
+        sparkMax: 0,
+        adaptive: true,
+        defaultFps: 30,
+      };
+    case "Low":
+      return {
+        dpr: 1,
+        detail: 0.8,
+        shadowSize: 1024,
+        trafficMax: 19,
+        trafficRange: 175,
+        sparkMax: 18,
+        adaptive: true,
+        defaultFps: 30,
+      };
+    case "Medium":
+      return {
+        dpr: mobile ? 1.15 : 1.25,
+        detail: 0.9,
+        shadowSize: 1024,
+        trafficMax: mobile ? 22 : 28,
+        trafficRange: 225,
+        sparkMax: 36,
+        adaptive: true,
+        defaultFps: 60,
+      };
+    case "High":
+      return {
+        dpr: 1.5,
+        detail: 1,
+        shadowSize: 2048,
+        trafficMax: mobile ? 24 : 40,
+        trafficRange: mobile ? 225 : 309,
+        sparkMax: mobile ? 42 : 94,
+        adaptive: false,
+        defaultFps: 60,
+      };
+    case "Ultra":
+      return {
+        dpr: 2,
+        detail: 1,
+        shadowSize: 2048,
+        trafficMax: mobile ? 28 : 40,
+        trafficRange: mobile ? 250 : 309,
+        sparkMax: mobile ? 42 : 94,
+        adaptive: false,
+        defaultFps: 60,
+      };
+  }
+}
 export class Renderer {
   gl: T.WebGLRenderer;
   camera = new T.PerspectiveCamera(56, 1, 0.045, 1800);
@@ -83,11 +143,15 @@ export class Renderer {
   detail = 1;
   private graphics: Graphics = "Potato";
   private budget = new MobileBudget();
+  get budgetScale() {
+    return this.budget.scale;
+  }
   private shadowAt = new T.Vector3(Infinity, 0, 0);
   private shadowWhen = -Infinity;
   private shadowAim = new T.Vector3();
   adapt(now: number, fps: number, active: boolean) {
-    if (this.graphics !== "Low" && this.graphics !== "Potato") return;
+    const profile = graphicsProfile(this.graphics, this.mobile);
+    if (!profile.adaptive) return;
     const before = this.budget.scale,
       after = this.budget.sample(now, fps, active);
     if (before === after) return;
@@ -95,7 +159,7 @@ export class Renderer {
     this.gl.setDrawingBufferSize(
       el.clientWidth,
       el.clientHeight,
-      Math.min(devicePixelRatio, 1) * after,
+      Math.min(devicePixelRatio, profile.dpr) * after,
     );
   }
   private reflections?: Reflections;
@@ -251,18 +315,17 @@ export class Renderer {
       w = el.clientWidth,
       h = el.clientHeight;
     const high = graphics === "Ultra" || graphics === "High";
+    const profile = graphicsProfile(graphics, this.mobile);
     this.budget.reset();
     this.shadowWhen = -Infinity;
-    this.gl.setPixelRatio(
-      Math.min(devicePixelRatio, graphics === "Ultra" ? 2 : high ? 1.5 : 1),
-    );
+    this.gl.setPixelRatio(Math.min(devicePixelRatio, profile.dpr));
     this.gl.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.detail = high ? 1 : graphics === "Low" ? 0.8 : 0.52;
+    this.detail = profile.detail;
     this.graphics = graphics;
-    this.gl.shadowMap.enabled = graphics !== "Potato";
-    const size = high ? 2048 : 1024;
+    this.gl.shadowMap.enabled = profile.shadowSize > 0;
+    const size = profile.shadowSize || 1024;
     if (this.sun.shadow.mapSize.x !== size || graphics === "Potato") {
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
@@ -359,7 +422,8 @@ export class Renderer {
       else road.reflect(null);
     }
     const sunShadow = this.gl.shadowMap;
-    const reuse = this.mobile && this.graphics === "Low";
+    const reuse =
+      this.mobile && (this.graphics === "Low" || this.graphics === "Medium");
     sunShadow.autoUpdate = !reuse;
     if (reuse) {
       // Reuse the depth map when the car is stationary, and cap updates

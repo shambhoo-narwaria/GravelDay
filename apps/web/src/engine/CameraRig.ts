@@ -12,12 +12,25 @@ export const cameras = [
   "Wheel",
   "Orbit",
 ];
+// Chase tuning. Rates are per second, preview is in metres and FOV in degrees.
+const chase = {
+  slowRate: 14,
+  fastRate: 8.5,
+  lookRate: 7.5,
+  preview: 0.86,
+  fovGain: 7,
+};
 export class CameraRig {
   yaw = 0;
   orbit = 0;
   private sway = 0;
   private brakeDip = 0;
+  private preview = 0;
   private jolt = 0;
+  impactX=0;
+  impactZ=0;
+  rush=0;
+  draft=0;
   private surge = 0;
   last = -1;
   constructor(public camera: T.PerspectiveCamera) {}
@@ -33,23 +46,48 @@ export class CameraRig {
     if (reduced && id === -1) time = 0;
     const cam = this.camera,
       mobile = cam.aspect < 0.91,
-      speed = Math.min(1, c.speedKmh / c.topSpeedKmh);
+      speed = reduced ? 0 : Math.min(1, c.speedKmh / 210),
+      following = id === 0 || id === 1;
+    this.rush*=reduced?0:Math.exp(-dt*6);
+    const cut = this.last !== id;
+    this.last = id;
     this.jolt = reduced
       ? 0
       : Math.max(c.impactIntensity, this.jolt * Math.exp(-dt * 11));
+    // Use the fixed shift clock so a 30 fps render cannot miss the impulse.
+    const shiftKick =
+      c.shiftCut > 0
+        ? 0.1 * c.gas * Math.sin((Math.PI * c.shiftCut) / c.shiftDuration)
+        : 0;
     this.surge = mix(
       this.surge,
-      reduced ? 0 : T.MathUtils.clamp(c.bodyPitchRad * 7, -0.32, 0.28),
-      1 - Math.exp(-dt * 10),
+      reduced
+        ? 0
+        : T.MathUtils.clamp(
+            c.bodyPitchRad * 5 + c.aLong * 0.011 + shiftKick,
+            -0.29,
+            0.36,
+          ),
+      reduced || cut ? 1 : 1 - Math.exp(-dt * 10),
     );
-    if (this.last !== id) this.yaw = c.yaw;
-    const cut = this.last !== id;
-    this.last = id;
-    this.yaw += angle(c.yaw - this.yaw) * (1 - Math.pow(0.84, dt * 60));
+    const yawRate = mix(chase.slowRate, chase.fastRate, speed);
+    // Let the arm follow part of the velocity heading through a slide.
+    const drift =
+      following && !reduced
+        ? T.MathUtils.clamp(c.slipAngleDeg * 0.005, -0.16, 0.16) *
+          c.driftIntensity
+        : 0;
+    this.yaw +=
+      angle(c.yaw + drift - this.yaw) *
+      (cut || reduced ? 1 : 1 - Math.exp(-dt * yawRate));
+    // Follow the road slope. Isolate the chase arm from pitch under braking.
+    const pitch = following
+      ? c.suspensionPitch - c.bodyPitchRad * (reduced ? 1 : 0.8)
+      : c.suspensionPitch;
     const local = (x: number, y: number, z: number, h = c.yaw) =>
       new T.Vector3(
         c.x + x * Math.cos(h) - z * Math.sin(h),
-        c.y + y - z * c.suspensionPitch + x * c.suspensionRoll,
+        c.y + y - z * pitch + x * c.suspensionRoll,
         c.z + x * Math.sin(h) + z * Math.cos(h),
       );
     if (id === 3 && driver) {
@@ -60,7 +98,7 @@ export class CameraRig {
       cam.updateProjectionMatrix();
       return;
     }
-    let fov = 55 + speed * 9,
+    let fov = 55 + speed * chase.fovGain + this.rush*2.2,
       look = local(0, 0.7, -3);
     if (id === -3) {
       const h = c.yaw + 2.34 + (reduced ? 0 : Math.min(1, time / 3) * 0.14);
@@ -102,6 +140,18 @@ export class CameraRig {
     } else if (id <= 1) {
       const far = id === 1;
       const response = cut || reduced ? 1 : 1 - Math.exp(-dt * 6);
+      // Look where the car is turning, without following a thumb twitch or a spin.
+      const bend = T.MathUtils.clamp((c.yawRate * c.speedMs) / 12, -1, 1);
+      this.preview = mix(
+        this.preview,
+        reduced
+          ? 0
+          : bend *
+              chase.preview *
+              (mobile ? 0.7 : 1) *
+              (1 - c.driftIntensity * 0.73),
+        cut || reduced ? 1 : 1 - Math.exp(-dt * chase.lookRate),
+      );
       this.sway = mix(
         this.sway,
         reduced
@@ -115,7 +165,7 @@ export class CameraRig {
       );
       this.brakeDip = mix(
         this.brakeDip,
-        !reduced && c.braking ? 0.18 * speed : 0,
+        reduced ? 0 : 0.14 * speed * T.MathUtils.clamp(-c.aLong / 10, 0, 1),
         response,
       );
       const inset = mobile ? Math.min(1.6, (0.91 - cam.aspect) * 3.4) : 0;
@@ -124,13 +174,15 @@ export class CameraRig {
           this.sway,
           (far ? 3.6 : 2.64) +
             inset * 0.25 +
-            Math.sin(time * 49) * speed * (reduced ? 0 : 0.014),
+            Math.sin(c.phase * 49) *
+              (Math.max(0, speed - 0.55) * 0.022 +
+                (reduced ? 0 : c.tireSlip * 0.007)),
           (far ? 7.4 : 6.15) + inset + this.surge,
           this.yaw,
         ),
       );
       look = local(
-        0,
+        this.preview,
         0.78 - inset * 0.22 - this.brakeDip,
         -4.2 + inset * 0.75,
         this.yaw,
@@ -161,11 +213,15 @@ export class CameraRig {
     if (id >= 0 && id <= 4 && !reduced) {
       cam.position.y +=
         this.jolt * 0.085 * Math.sin(time * 96) + c.rumble * 0.017;
-      cam.position.x += this.jolt * 0.06 * Math.cos(time * 63);
+      const trauma=this.jolt*this.jolt;
+      cam.position.x+=trauma*(this.impactX*.18+.045*Math.cos(time*63));
+      cam.position.z+=trauma*this.impactZ*.18;
+      cam.position.y+=this.draft*.007*Math.sin(c.phase*58);
     }
     cam.lookAt(look);
     if (id >= 0 && id <= 2 && !reduced) cam.rotateZ(c.bodyRollRad * 0.18);
-    cam.fov = cut ? fov : mix(cam.fov, fov, 1 - Math.pow(0.64, dt * 60));
+    cam.fov =
+      cut || reduced ? fov : mix(cam.fov, fov, 1 - Math.pow(0.64, dt * 60));
     cam.updateProjectionMatrix();
   }
 }

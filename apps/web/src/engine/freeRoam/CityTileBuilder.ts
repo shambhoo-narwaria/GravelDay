@@ -312,6 +312,7 @@ export class CityTileBuilder {
     }
     // Align crosswalks to connected side streets. Reuse the flat mesh and
     // keep stop bars on the left-hand approach, below the route decal.
+    const paintZones: number[]=[];
     const marked: XY[] = [];
     if (!simple)
       for (const road of data.roads) {
@@ -349,6 +350,7 @@ export class CityTileBuilder {
           const y = 0.034 + (w - 4.5) * 0.003;
           const from = cross.widthM * 0.5 + 1.7;
           function paint(a: number, b: number, l: number, r: number) {
+            paintZones.push(x,z,tx,tz,a,b,l,r);
             for (const [u, v] of [
               [a, l],
               [b, l],
@@ -1010,7 +1012,7 @@ export class CityTileBuilder {
     if (beacons.length)
       instances(root, new T.SphereGeometry(0.5, 6, 4), this.beacons, beacons);
     this.world.add(root);
-    return { root, polygons };
+    return { root, polygons, parked:parked.vehicles, paintZones };
   }
   applyMood(
     s: MoodState,

@@ -192,8 +192,11 @@ function fallback() {
   }
   return stock;
 }
+import type { Driver } from "../freeRoam/TrafficFlow";
 export class ParkedCars {
-  private slots = new Map<T.Group, { matrix: T.Matrix4; tint: number }[]>();
+  readonly vehicles: Driver[]=[];
+
+  private slots = new Map<T.Group, { matrix: T.Matrix4; tint: number; vehicle:Driver }[]>();
   place(
     kind: Kind,
     x: number,
@@ -211,7 +214,9 @@ export class ParkedCars {
           : undefined);
     if (!model) return false;
     const rows = this.slots.get(model) ?? [];
-    rows.push({
+    const vehicle:Driver={x,z,yaw:-yaw-Math.PI,kind:kind==="auto"?"auto":"car",paint:seed%3,at:0,index:0,speed:0,cruise:0,brake:false,path:[],parked:true};
+    this.vehicles.push(vehicle);
+    rows.push({vehicle,
       matrix: new T.Matrix4()
         .makeRotationY(yaw + Math.PI)
         .setPosition(x, 0.018, z),
@@ -229,7 +234,14 @@ export class ParkedCars {
         if (!(o instanceof T.Mesh)) return;
         const mesh = new T.InstancedMesh(o.geometry, o.material, rows.length);
         mesh.userData.parked = true;
-        rows.forEach(({ matrix, tint }, i) => {
+        const hidden=new T.Matrix4().makeScale(0,0,0);
+        rows.forEach(({ matrix, tint, vehicle }, i) => {
+          const previous=vehicle.detach;
+          vehicle.detach=()=>{
+            previous?.();
+            mesh.setMatrixAt(i,hidden);
+            mesh.instanceMatrix.needsUpdate=true;
+          };
           mesh.setMatrixAt(
             i,
             new T.Matrix4().multiplyMatrices(matrix, o.matrixWorld),

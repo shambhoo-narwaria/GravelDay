@@ -2,6 +2,7 @@ import { test, expect } from "vitest";
 import { Streets } from "../src/engine/freeRoam/Navigation";
 import {
   TrafficFlow,
+  sizes,
   phase,
   type Junction,
   type Driver,
@@ -37,7 +38,7 @@ const { heroes } = JSON.parse(
   readFileSync("public/maps/bengaluru/manifest.json", "utf8"),
 );
 const streets = new Streets(routes);
-test("local traffic runs at all 17 hubs within the mobile budget", () => {
+test("local traffic runs at all city and airport hubs within the mobile budget", () => {
   for (const hub of heroes) {
     const sim = new TrafficFlow(streets),
       at = streets.snap(hub)!;
@@ -104,4 +105,148 @@ test("the player cannot tunnel through a stopped bus", () => {
   expect(car.hit).toBe(true);
   expect(car.vz).toBeGreaterThan(0);
   expect(bus.brake).toBe(true);
+});
+
+function rearEnd(
+  kind: Driver["kind"],
+  player: number,
+  traffic: number,
+  mass = 1060,
+) {
+  const flow = new TrafficFlow(streets);
+  const v = approach();
+  v.kind = kind;
+  v.speed = traffic;
+  flow.cars.push(v);
+  const car = spawn({
+    x: 0,
+    z: 40 + sizes[kind] / 2 + 2,
+    y: 0,
+    h: 0,
+    width: 10,
+    curve: 0,
+    bank: 0,
+  });
+  car.vz = -player;
+  flow.contact(car, mass);
+  return { car, v, flow };
+}
+test("equal speed and separating contacts do not trigger a crash", () => {
+  for (const speed of [7, 10]) {
+    const { car, v } = rearEnd("car", speed, 10);
+    expect(car.hit).toBe(false);
+    expect(car.vz).toBe(-speed);
+    expect(v.speed).toBe(10);
+    expect(v.brake).toBe(false);
+  }
+});
+test("a rear end impact transfers momentum in proportion to mass", () => {
+  const losses = (["bike", "auto", "car", "bus"] as const).map((kind) => {
+    const { car, v } = rearEnd(kind, 15, 5);
+    expect(v.speed).toBeGreaterThan(5);
+    expect(car.hit).toBe(true);
+    expect(car.impactIntensity).toBeGreaterThan(0);
+    expect(car.pitchRate).toBeLessThan(0);
+    return 15 + car.vz;
+  });
+  console.log("speed loss in m/s for bike, auto, car, bus", losses);
+  expect(losses[0]).toBeLessThan(losses[1]);
+  expect(losses[1]).toBeLessThan(losses[2]);
+  expect(losses[2]).toBeLessThan(losses[3]);
+  expect(15 + rearEnd("car", 15, 5, 1920).car.vz).toBeLessThan(losses[2]);
+});
+test("traffic hitting a stationary player from behind pushes them forward", () => {
+  const { flow, car, v } = rearEnd("car", 0, 0);
+  car.z = 36;
+  v.speed = 9;
+  flow.contact(car);
+  expect(car.vz).toBeLessThan(-2);
+  expect(v.speed).toBeLessThan(9);
+  expect(car.hit).toBe(true);
+});
+test("a glancing hit preserves forward speed and deflects both vehicles", () => {
+  const { flow, car, v } = rearEnd("car", 0, 0);
+  car.x = -1.7;
+  car.z = 42;
+  car.vx = 2;
+  car.vz = -18;
+  flow.contact(car);
+  expect(car.vz).toBeLessThan(-17);
+  expect(Math.abs(car.yawRate)).toBeGreaterThan(0.01);
+  expect(v.motion!.vx).toBeGreaterThan(0);
+  expect(v.motion!.spin).not.toBe(0);
+});
+test("traffic rolls into bends, slows down in rain and recovers after impact", () => {
+  function run(wet: boolean) {
+    const f = new TrafficFlow(streets),
+      p = { x: 50, z: 0 };
+    f.step(p, 0, 0, 0);
+    const v = approach();
+    v.kind = "bike";
+    v.path[1].junction = undefined;
+    v.speed = 0;
+    f.cars.push(v);
+    for (let n = 0; n < 100; n++) f.step(p, 0, 1 / 60, 1, wet);
+    const initial = v.speed;
+    v.motion!.vx = 4;
+    v.motion!.spin = 2;
+    for (let n = 0; n < 180; n++) f.step(p, 0, 1 / 60, 1, wet);
+    expect(Math.abs(v.motion!.x)).toBeLessThan(0.01);
+    expect(Math.abs(v.motion!.turn)).toBeLessThan(0.01);
+    v.path[1].yaw = 1;
+    let lean = 0;
+    for (let n = 0; n < 240; n++) {
+      f.step(p, 0, 1 / 60, 1, wet);
+      lean = Math.max(lean, Math.abs(v.motion!.lean));
+    }
+    expect(lean).toBeGreaterThan(0.04);
+    return initial;
+  }
+  expect(run(true)).toBeLessThan(run(false));
+});
+
+import { moveParked } from "../src/engine/freeRoam/TrafficDynamics";
+
+test("street autos detach once and roll away from a strike", () => {
+  const { flow, car, v } = rearEnd("auto", 0, 0);
+  flow.cars.length = 0;
+  flow.parked.push(v);
+  v.parked = true;
+  let detached = 0,
+    hits = 0;
+  v.detach = () => detached++;
+  flow.onImpact = (s) => {
+    expect(s.target).toBe(v);
+    hits++;
+  };
+  car.z = 40 + sizes.auto / 2 + 1.9;
+  car.vz = -22;
+  flow.contact(car);
+  expect(detached).toBe(1);
+  expect(hits).toBe(1);
+  expect(v.dent!.level).toBeGreaterThan(0.5);
+  expect(car.vz).toBeLessThan(-10);
+  const initial = v.z;
+  for (let i = 0; i < 60; i++) moveParked(v, 1 / 120);
+  expect(v.z).toBeLessThan(initial - 1);
+});
+test("clean close passes chain and following a vehicle builds draft", () => {
+  const { flow, car, v } = rearEnd("car", 0, 0);
+  car.forwardSpeedKmh = 100;
+  v.speed = 12;
+  const step = () => flow.prepare(car, new Map(), 1 / 120);
+  car.z = 51;
+  step();
+  expect(flow.draft).toBeGreaterThan(0);
+  for (let i = 1; i <= 2; i++) {
+    const other = { ...v, z: 40, cooldown: undefined };
+    flow.cars[0] = other;
+    car.x = 2.1;
+    car.z = 41;
+    step();
+    car.z = 34;
+    step();
+    step();
+    expect(flow.combo).toBe(i);
+  }
 });

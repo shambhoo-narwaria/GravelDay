@@ -1,6 +1,13 @@
+import { StoryRun, atmosphere } from "../story/StoryRun";
+import { save } from "../story/SaveManager";
+import { pointAt, weather } from "../story/StoryRoute";
+import type { Mission } from "../story/MissionEngine";
+import { CrashEffects } from "./CrashEffects";
+import { feel } from "./TrafficDynamics";
+import { pulse } from "../DrivePulses";
 import { nightlife } from "./nightlife";
 import * as T from "three";
-import { FIXED_DT, clamp, interpolate, vehicleSpec } from "@gravelday/shared";
+import { FIXED_DT, clamp, interpolate } from "@gravelday/shared";
 import type { GameEngine } from "../GameEngine";
 import { dispose, texture } from "../Renderer";
 import { Traffic } from "./Traffic";
@@ -29,10 +36,43 @@ export function discoveries() {
   }
 }
 export class FreeRoam {
+  story?: StoryRun;
+  sunrise = false;
+  private golden = atmosphere(10);
+  get sky() {
+    return this.story?.sky ?? (this.sunrise ? this.golden : undefined);
+  }
+  private original?: [number, number];
+  private finishPaint = new Map<
+    T.MeshPhysicalMaterial,
+    [T.Color, number, number]
+  >();
+  private matte() {
+    const materials = this.game.model.root.userData.reflect as
+      | Set<T.MeshPhysicalMaterial>
+      | undefined;
+    if (!this.original || !materials) return;
+    const snEdition =
+      save.data.story.storyCompleted &&
+      (!this.story || save.data.garage.equippedCarId === "custom_matte_coupe");
+    for (const m of materials)
+      if (m.userData.bodyPaint && !this.finishPaint.has(m)) {
+        this.finishPaint.set(m, [m.color.clone(), m.roughness, m.clearcoat]);
+        m.color.setHex(snEdition ? 0x182538 : 0x292a30);
+        m.clearcoat = snEdition ? 0.28 : 0.14;
+        m.roughness = snEdition ? 0.48 : 0.65;
+      }
+  }
   private hidden = new T.Group();
   readonly root = new T.Group();
   readonly physics: FreeRoamPhysics;
   readonly traffic?: Traffic;
+  private crashes: CrashEffects;
+  private freeze = 0;
+  private drafting = false;
+  passFlash = 0;
+  private wedged = 0;
+  readonly events = new EventTarget();
   readonly streamer: FreeRoamStreamer;
   readonly city: CityTileBuilder;
   readonly heroes: HeroLandmarkManager;
@@ -86,7 +126,16 @@ export class FreeRoam {
     at: XY,
     destination?: Label,
     route?: Route,
+    campaign?: { mission: Mission; retry: () => void },
   ) {
+    const useMatteCoupe =
+      Boolean(campaign) ||
+      (save.data.story.storyCompleted &&
+        save.data.garage.equippedCarId === "custom_matte_coupe");
+    if (useMatteCoupe) {
+      this.original = [game.car, game.paint];
+      game.equip(0, 4);
+    }
     const { renderer: r, model, effects } = game;
     for (const obj of [...r.world.children]) {
       if (
@@ -114,8 +163,72 @@ export class FreeRoam {
     );
     if (atlas.streets) this.traffic = new Traffic(this.root, atlas.streets);
     this.physics = new FreeRoamPhysics(b);
-    this.physics.spec = vehicleSpec(game.car, game.drive);
-    this.streamer = new FreeRoamStreamer(manifest, this.city);
+    if (campaign) this.physics.storyGrip = weather[campaign.mission.id - 1][1];
+    this.physics.configure(game.car, game.drive);
+    this.crashes = new CrashEffects(this.root, game.input.mobile);
+    const tap = (ms: number) => {
+      if (game.settings.haptics)
+        pulse(ms, game.settings.pulseStrength * feel.haptic, game.input.mobile);
+    };
+    this.physics.onSurface = (surface, speed) => {
+      if (surface === "curb" && speed > 3) game.audio.car?.bump(speed);
+      this.events.dispatchEvent(
+        new CustomEvent("surface", { detail: surface }),
+      );
+    };
+    if (this.traffic) {
+      const flow = this.traffic.flow;
+      flow.onImpact = (s) => {
+        this.story?.ai.hit(s);
+        this.story?.hit(s.power);
+        const c = this.car,
+          rig = game.rig;
+        this.crashes.strike(
+          s,
+          c,
+          game.settings.reducedMotion,
+          game.settings.graphics,
+        );
+        const side = -s.nx * Math.cos(c.yaw) - s.nz * Math.sin(c.yaw);
+        game.audio.car?.collision(
+          s.power,
+          s.slide,
+          s.kind,
+          side,
+          s.power > feel.glass,
+        );
+        rig.impactX = s.nx * feel.trauma;
+        rig.impactZ = s.nz * feel.trauma;
+        if (s.power > feel.heavy && !game.settings.reducedMotion) {
+          this.freeze = feel.hitstop;
+          game.effects.burst(s.x, s.z, s.power);
+        }
+        if (s.power < 0.08 && s.slide > 3) tap(8);
+        this.events.dispatchEvent(
+          new CustomEvent(s.power < 0.08 ? "scrape" : "impact", { detail: s }),
+        );
+      };
+      flow.onPass = (strength, side, kind, combo) => {
+        if (this.story) {
+          this.story.misses++;
+          if (combo >= 2) this.story.dynamic("near_miss_streak");
+        }
+        game.audio.car?.pass(strength, side, kind === "bus");
+        if (!game.settings.reducedMotion)
+          this.passFlash = game.rig.rush = strength;
+        tap(8);
+        this.events.dispatchEvent(
+          new CustomEvent("nearMiss", {
+            detail: { strength, side, kind, combo },
+          }),
+        );
+      };
+    }
+    this.streamer = new FreeRoamStreamer(
+      manifest,
+      this.city,
+      game.input.mobile,
+    );
     this.heroes = new HeroLandmarkManager(this.root, manifest.heroes);
     const w = b.maxX - b.minX,
       d = b.maxZ - b.minZ,
@@ -133,30 +246,24 @@ export class FreeRoam {
     ground.receiveShadow = true;
     this.root.add(ground, this.beacon, this.ribbon);
     this.beacon.visible = false;
-    const mats: T.Matrix4[] = [];
-    for (const side of [-1, 1]) {
-      for (let u = b.minX; u < b.maxX; u += 7)
-        mats.push(
-          new T.Matrix4()
-            .makeScale(5, 3.6, 0.2)
-            .setPosition(u, 1.8, z + (side * d) / 2),
-        );
-      for (let v = b.minZ; v < b.maxZ; v += 7)
-        mats.push(
-          new T.Matrix4()
-            .makeScale(0.2, 3.6, 5)
-            .setPosition(x + (side * w) / 2, 1.8, v),
-        );
+    // Four long sides replace thousands of off-screen perimeter instances.
+    const wall = new T.InstancedMesh(new T.BoxGeometry(), this.wall, 4);
+    const matrix = new T.Matrix4();
+    for (let i = 0; i < 2; i++) {
+      wall.setMatrixAt(
+        i,
+        matrix.makeScale(w, 3.6, 0.2).setPosition(x, 1.8, i ? b.maxZ : b.minZ),
+      );
+      wall.setMatrixAt(
+        i + 2,
+        matrix.makeScale(0.2, 3.6, d).setPosition(i ? b.maxX : b.minX, 1.8, z),
+      );
     }
-    const wall = new T.InstancedMesh(
-      new T.BoxGeometry(),
-      this.wall,
-      mats.length,
-    );
-    mats.forEach((m, i) => wall.setMatrixAt(i, m));
     this.perimeter = wall;
     this.root.add(wall);
     this.travel(at, destination, route);
+    if (campaign)
+      this.story = new StoryRun(campaign.mission, this, campaign.retry);
   }
   private say(msg: string) {
     this.notice = msg;
@@ -166,12 +273,25 @@ export class FreeRoam {
     let hit = this.streamer.nearestRoad(pos);
     // Start a short drive before a selected hub. Map pins and R use the
     // closest road point directly, and never teleport to a model's centre.
-    const start = this.pending && this.route?.start;
+    const start =
+      this.pending &&
+      (this.story?.m.id === 3 ? pointAt(this.route!, 35) : this.route?.start);
     const h =
       !start &&
       this.pending &&
       this.atlas.manifest.heroes.find((h) => dist(h, pos) < 0.1);
-    if (hit && h) {
+    if (hit && h && h.id === "kia-terminal") {
+      // The endpoint shares a node with the exit lane. Face the terminal
+      // along the incoming one-way street rather than the crossing street.
+      const entry = this.atlas.manifest.heroes.find((a) => a.id === "trumpet");
+      const approach = entry && this.atlas.streets?.route(entry, h);
+      if (approach) {
+        const lane = pointAt(approach, approach.length - 45);
+        const road = this.streamer.nearestRoad(lane);
+        if (road && road.distance < 1) hit = { ...road, yaw: lane.yaw };
+      }
+    }
+    if (hit && h && !/^(kia-|sadahalli-toll|trumpet)/.test(h.id)) {
       const ref = hit;
       let score = Infinity;
       for (const d of [55, 40, 72, 27])
@@ -220,6 +340,8 @@ export class FreeRoam {
       x: clamp(start?.x ?? hit.x, b.minX + 2, b.maxX - 2),
       z: clamp(start?.z ?? hit.z, b.minZ + 2, b.maxZ - 2),
     });
+    this.crashes.reset();
+    this.wedged = this.freeze = this.passFlash = 0;
     this.game.rig.last = -1;
     const fx = this.game.effects;
     fx.j = fx.k = fx.skids.count = fx.dust.count = 0;
@@ -265,6 +387,17 @@ export class FreeRoam {
   }
   action(key: string) {
     const g = this.game;
+    if (this.story) {
+      if (this.story.done || key === "KeyM") return;
+      if (key === "KeyR") {
+        this.story.retryDrive();
+        return;
+      }
+      if (key === "Escape" && this.story.countdown <= 0) {
+        this.story.phase = g.paused ? "ACTIVE" : "PAUSED";
+        if (this.story.phase === "PAUSED") g.audio.stopRadio?.();
+      }
+    }
     if (key === "Escape") {
       if (this.mapOpen) this.mapOpen = false;
       else g.paused = !g.paused;
@@ -294,7 +427,7 @@ export class FreeRoam {
       this.offRoute = position.distance > 20;
       if (!this.offRoute) this.progress = position.meters;
       this.wrongWay = Math.cos(position.yaw - car.yaw) < -0.42;
-      if (this.offRoute && now > this.rerouteAfter) {
+      if (!this.story && this.offRoute && now > this.rerouteAfter) {
         const replacement = this.atlas.streets?.route(car, gps);
         if (replacement && dist(car, replacement.start) < 16) {
           this.setGuide(gps, replacement);
@@ -308,6 +441,7 @@ export class FreeRoam {
         car.speedMs,
       );
     }
+    if (this.story) return;
     const end = route?.end ?? gps;
     if (
       dist(end, car) < (route ? Math.min(18, route.length * 0.35) : 22) &&
@@ -401,7 +535,13 @@ export class FreeRoam {
     const g = this.game,
       c = this.car,
       q = g.settings.graphics,
-      s = g.mood.sample(g.settings.mood, now);
+      s = this.sky ?? g.mood.sample(g.settings.mood, now);
+    if (this.story && s.wet >= 0.85)
+      s.ambient =
+        1.12 +
+        (g.settings.reducedMotion
+          ? 0
+          : Math.max(0, 1 - (this.story.elapsed % 17) * 5) * 0.58);
     this.streamer.update(this.pending ?? c, q);
     if (this.pending && this.streamer.ready) {
       if (this.snap(this.pending)) {
@@ -419,26 +559,71 @@ export class FreeRoam {
       }
     }
     const paused = g.paused || this.mapOpen || this.loading;
+    let frameImpact = 0;
     if (paused) g.acc = 0;
     else {
-      g.acc += dt;
+      this.passFlash = Math.max(0, this.passFlash - dt * 3);
+      const held = Math.min(this.freeze, dt);
+      this.freeze -= held;
+      g.acc += dt - held;
       while (g.acc + 1e-10 >= FIXED_DT) {
         g.acc -= FIXED_DT;
         if (!this.streamer.canDrive(c)) {
           g.acc = 0;
           break;
         }
+        if (this.story?.phase === "COUNTDOWN") {
+          this.story.step(FIXED_DT);
+          continue;
+        }
+        if (this.story?.phase === "PAUSED") this.story.phase = "ACTIVE";
+        const rain = this.sky ? s.wet > 0 : g.settings.mood === "Monsoon Dusk";
+        this.traffic?.flow.prepare(c, this.streamer.loaded, FIXED_DT);
+        const draft = (this.traffic?.flow.draft ?? 0) > 0.28;
+        if (draft !== this.drafting) {
+          this.drafting = draft;
+          this.events.dispatchEvent(
+            new CustomEvent("slipstream", { detail: draft }),
+          );
+        }
+        this.traffic?.step(
+          c,
+          c.yaw,
+          FIXED_DT,
+          q,
+          g.input.mobile,
+          rain && this.physics.spec.monsoon,
+        );
         this.physics.step(
           g.controls(),
           this.streamer.loaded,
           this.heroes.blocks,
-          g.settings.mood === "Monsoon Dusk",
+          rain,
           this.traffic?.flow,
         );
+        frameImpact = Math.max(frameImpact, c.impactIntensity);
         g.feedback(c, this.physics.cobbles);
+        this.story?.step(FIXED_DT);
+        if (this.story?.done) break;
         if (q !== "Potato") g.effects.update(c, 0.072);
+        this.wedged =
+          c.gas > 0.65 && !c.braking && c.speedMs < 0.45 && c.scrape > 0
+            ? this.wedged + FIXED_DT
+            : 0;
+        if (this.wedged > 2.4) {
+          this.snap(c);
+          this.wedged = 0;
+          break;
+        }
+        if (this.freeze > 0) {
+          // Consume the rest of this frame before holding the next one.
+          const delay = Math.min(this.freeze, g.acc);
+          this.freeze -= delay;
+          g.acc -= delay;
+          if (this.freeze > 0) break;
+        }
       }
-      if (now > this.sampleTime) this.locationUpdate(now);
+      if (!this.story && now > this.sampleTime) this.locationUpdate(now);
       this.guide(now);
     }
     if (now > this.messageUntil) this.notice = "";
@@ -448,10 +633,16 @@ export class FreeRoam {
       const visual = interpolate(
         this.physics.previous,
         c,
-        paused ? 1 : g.acc / FIXED_DT,
+        paused || g.paused ? 1 : Math.min(1, g.acc / FIXED_DT),
       );
+      // Several fixed ticks can pass before a mobile frame is presented.
+      visual.impactIntensity = frameImpact;
       g.model.sync(visual, g.cam, g.settings.reducedMotion, false, true);
       g.model.root.position.y = 0.05;
+      this.matte();
+      this.crashes.draw(g.model.root, paused ? 0 : dt);
+      g.rig.draft = this.traffic?.flow.draft ?? 0;
+      if (g.audio.car) g.audio.car.draft = g.rig.draft;
       g.model.applyLights(g.headlights, s.lamps, q);
       g.rig.draw(
         visual,
@@ -472,10 +663,14 @@ export class FreeRoam {
       g.effects.tint(s.dust, s.wet, q, g.renderer.camera);
       this.city.applyMood(s, g.model.root.position, c.yaw, g.headlights, q);
       this.heroes.update(c, s, q);
-      if (!paused) this.traffic?.update(c, c.yaw, dt, q, g.input.mobile);
+      if (!paused) this.traffic?.update(c, dt, q, g.input.mobile);
       g.renderer.draw(g.model.root.position, this.city.lighting, true);
     }
-    g.audio.update(paused ? undefined : c, this.physics.cobbles, g.cam === 3);
+    g.audio.update(
+      paused || g.paused ? undefined : c,
+      this.physics.cobbles,
+      g.cam === 3,
+    );
     if (now - g.uiLast >= 55) {
       g.uiLast = now;
       g.update();
@@ -497,6 +692,22 @@ export class FreeRoam {
   }
   dispose() {
     const r = this.game.renderer;
+    this.story?.dispose();
+    this.crashes.dispose();
+    if (this.traffic) {
+      const flow = this.traffic.flow;
+      flow.special.length = 0;
+      flow.profile = flow.onPass = flow.onImpact = undefined;
+    }
+    for (const [m, [color, rough, coat]] of this.finishPaint) {
+      m.color.copy(color);
+      m.roughness = rough;
+      m.clearcoat = coat;
+    }
+    if (this.original) this.game.equip(...this.original);
+    const rig = this.game.rig;
+    rig.draft = rig.rush = rig.impactX = rig.impactZ = 0;
+    if (this.game.audio.car) this.game.audio.car.draft = 0;
     this.heroes.dispose();
     this.streamer.dispose();
     dispose(this.root);

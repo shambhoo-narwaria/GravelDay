@@ -9,6 +9,10 @@ export const ranked = {
 export type Tuning = typeof ranked & {
   drive?: import("./vehicleSpecs").DriveSettings;
   vehicleId?: number;
+  roadGrip?:number;
+  draft?:number;
+  brakePower?:number;
+  stability?:number;
 };
 export const sliders: [keyof typeof ranked, string, number, number, string][] =
   [

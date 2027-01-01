@@ -191,3 +191,193 @@ test("auth hardening: case-insensitive usernames, origin validation, session cle
   await db.user.delete({ where: { id: userId } });
   await app.close();
 }, 20000);
+
+test("story cloud save: auth required, validation, persistence, and cascade delete", async () => {
+  const app = await build();
+
+  // Unauthenticated access is rejected
+  const anonGet = await app.inject({ method: "GET", url: "/api/story/save" });
+  expect(anonGet.statusCode).toBe(401);
+  const anonPut = await app.inject({
+    method: "PUT",
+    url: "/api/story/save",
+    payload: {},
+  });
+  expect(anonPut.statusCode).toBe(401);
+
+  const userPayload = profile("StoryDriver");
+  const reg = await app.inject({
+    method: "POST",
+    url: "/api/auth/register",
+    payload: userPayload,
+  });
+  expect(reg.statusCode, reg.body).toBe(200);
+  const userId = reg.json().id as string;
+  const cookies = { gd: reg.cookies[0].value };
+
+  // Initially no cloud save exists
+  const empty = await app.inject({
+    method: "GET",
+    url: "/api/story/save",
+    cookies,
+  });
+  expect(empty.statusCode).toBe(200);
+  expect(empty.json()).toEqual({ save: null, updatedAt: null });
+
+  // Invalid payload is rejected with 400
+  const invalid = await app.inject({
+    method: "PUT",
+    url: "/api/story/save",
+    cookies,
+    payload: {
+      schemaVersion: 1,
+      garage: {
+        cash: -50,
+        ownedCars: ["starter_matte_coupe"],
+        equippedCarId: "starter_matte_coupe",
+        upgrades: { engine: 9, brakes: 0, tires: 0, suspension: 0 },
+        stage2EcuUnlocked: false,
+        unlockedPresets: [],
+      },
+      story: {
+        highestUnlockedMission: 1,
+        completedMissions: [],
+        missionStars: {},
+        missionBestTimesSec: {},
+        storyCompleted: false,
+      },
+    },
+  });
+  expect(invalid.statusCode).toBe(400);
+
+  // Valid save is persisted and returned on subsequent GET
+  const savePayload = {
+    schemaVersion: 1,
+    garage: {
+      cash: 1450,
+      ownedCars: ["starter_matte_coupe"],
+      equippedCarId: "starter_matte_coupe",
+      upgrades: { engine: 2, brakes: 1, tires: 1, suspension: 0 },
+      stage2EcuUnlocked: true,
+      unlockedPresets: [],
+    },
+    story: {
+      highestUnlockedMission: 7,
+      completedMissions: [1, 2, 3, 4, 5, 6],
+      missionStars: { "1": 3, "2": 2, "3": 3, "4": 2, "5": 3, "6": 2 },
+      missionBestTimesSec: { "1": 89.4, "2": 112.1, "6": 150.5 },
+      storyCompleted: false,
+    },
+  };
+  const saved = await app.inject({
+    method: "PUT",
+    url: "/api/story/save",
+    cookies,
+    payload: savePayload,
+  });
+  expect(saved.statusCode, saved.body).toBe(200);
+  expect(saved.json().save).toEqual(savePayload);
+  expect(typeof saved.json().updatedAt).toBe("string");
+  // M01..M06 milestone rewards: 80+100+120+140+160+220 = 820 coins + Metro Purple paint (id 4)
+  expect(saved.json().rewards).toEqual({
+    coins: 820,
+    items: [{ itemType: "paint", itemId: 4 }],
+  });
+
+  // Re-syncing the same save never double-awards milestone coins or items
+  const resync = await app.inject({
+    method: "PUT",
+    url: "/api/story/save",
+    cookies,
+    payload: savePayload,
+  });
+  expect(resync.statusCode).toBe(200);
+  expect(resync.json().rewards).toEqual({ coins: 0, items: [] });
+
+  // Completing M10 awards +500 coins and unlocks Namma Turbo (car 5) + Mysuru Gold (paint 5)
+  const finalePayload = {
+    ...savePayload,
+    story: {
+      ...savePayload.story,
+      highestUnlockedMission: 10,
+      completedMissions: [1, 2, 3, 4, 5, 6, 10],
+      storyCompleted: true,
+    },
+  };
+  const finaleSaved = await app.inject({
+    method: "PUT",
+    url: "/api/story/save",
+    cookies,
+    payload: finalePayload,
+  });
+  expect(finaleSaved.statusCode, finaleSaved.body).toBe(200);
+  expect(finaleSaved.json().rewards).toEqual({
+    coins: 500,
+    items: [
+      { itemType: "car", itemId: 5 },
+      { itemType: "paint", itemId: 5 },
+    ],
+  });
+
+  // Convert ₹500 Story cash -> +100 Garage coins atomically
+  const badStep = await app.inject({
+    method: "POST",
+    url: "/api/story/convert-cash",
+    cookies,
+    payload: { cashAmount: 300 },
+  });
+  expect(badStep.statusCode).toBe(400);
+
+  const tooMuch = await app.inject({
+    method: "POST",
+    url: "/api/story/convert-cash",
+    cookies,
+    payload: { cashAmount: 2000 },
+  });
+  expect(tooMuch.statusCode).toBe(400);
+
+  const converted = await app.inject({
+    method: "POST",
+    url: "/api/story/convert-cash",
+    cookies,
+    payload: { cashAmount: 500 },
+  });
+  expect(converted.statusCode, converted.body).toBe(200);
+  expect(converted.json().cashSpent).toBe(500);
+  expect(converted.json().coinsAdded).toBe(100);
+  expect(converted.json().save.garage.cash).toBe(950);
+  // Starting 400 + 820 (M01-M06) + 500 (M10) + 100 (converted) = 1820 coins
+  expect(converted.json().coins).toBe(1820);
+
+  const fetched = await app.inject({
+    method: "GET",
+    url: "/api/story/save",
+    cookies,
+  });
+  expect(fetched.statusCode).toBe(200);
+  expect(fetched.json().save.garage.cash).toBe(950);
+
+  const garageItems = await app.inject({
+    method: "GET",
+    url: "/api/garage",
+    cookies,
+  });
+  expect(garageItems.json()).toEqual(
+    expect.arrayContaining([
+      { itemType: "paint", itemId: 4 },
+      { itemType: "car", itemId: 5 },
+      { itemType: "paint", itemId: 5 },
+    ]),
+  );
+
+  // Deleting account cascades to StorySave
+  const del = await app.inject({
+    method: "DELETE",
+    url: "/api/auth/account",
+    cookies,
+  });
+  expect(del.statusCode).toBe(200);
+  expect(await db.storySave.findUnique({ where: { userId } })).toBeNull();
+
+  await app.close();
+}, 20000);

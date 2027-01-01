@@ -119,6 +119,7 @@ for (const [width, height, graphics] of [
     await p.evaluate(() => {
       window.scene = [...game.roam.streamer.loaded.values()].map((t) => t.root);
     });
+    if (mobile) await click("More");
     for (const name of ["Monsoon Dusk", "Morning Mist", "Friday Night"]) {
       await click(name);
       await p.waitForFunction(
@@ -132,6 +133,7 @@ for (const [width, height, graphics] of [
       );
     }
     if (mobile) {
+      await click("More");
       const gas = await p.locator(".pad-gas").boundingBox();
       const cdp = await p.context().newCDPSession(p);
       await cdp.send("Input.dispatchTouchEvent", {
@@ -143,6 +145,7 @@ for (const [width, height, graphics] of [
         type: "touchEnd",
         touchPoints: [],
       });
+      await click("More");
       await tap(p.getByTitle("Reset to road"));
       await tap(p.locator(".roam-radar"));
     } else {

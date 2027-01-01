@@ -206,7 +206,7 @@ export function streetscape({
       polygons.push(
         [at(-w, -d), at(w, -d), at(w, d), at(-w, d)].flatMap((p) => [p.x, p.z]),
       );
-    if (!simple) {
+    if (!simple && kind !== 1 && kind !== 5) {
       const [sizeX, sizeZ] = [
         [10, 8],
         [3.25, 4.9],
@@ -230,18 +230,8 @@ export function streetscape({
       parked.place("sedan", center.x, center.z, yaw, seed);
       return;
     }
-    if (
-      kind === 1 &&
-      parked.place(
-        "auto",
-        center.x,
-        center.z,
-        yaw,
-        seed,
-        high || (!simple && seed % 4 === 0),
-      )
-    ) {
-      block(0.72, 1.21);
+    if (kind === 1) {
+      parked.place("auto", center.x, center.z, yaw, seed);
       return;
     }
     if (kind === 0) {
@@ -296,36 +286,6 @@ export function streetscape({
           part(-1.52, 0.48 + j * 0.13, 2.71, 0.58, 0.028, 0.04, 0xffebce);
       }
       block(3.2, 1.67);
-    } else if (kind === 1) {
-      // Three-wheeler with rear bench, yellow canopy, fare plate and side openings.
-      const green = 0x078346,
-        yellow = 0xffbb10,
-        ink = 0x202335;
-      part(0, 0.49, 0, 1.42, 0.48, 2.36, green);
-      part(0, 0.91, -0.93, 1.44, 0.48, 0.52, green);
-      part(0, 0.84, 0.96, 1.22, 0.34, 0.54, yellow);
-      part(0, 1.26, -1.08, 1.43, 0.56, 0.14, yellow);
-      part(0, 1.27, -1.16, 0.99, 0.32, 0.025, ink);
-      part(0, 1.29, 1.09, 1.23, 0.59, 0.09, 0x294153);
-      part(0, 1.526, 0, 1.5, 0.124, 2.37, yellow);
-      part(0, 1.63, -0.02, 1.5, 0.22, 2.42, ink);
-      part(0, 1.76, -0.02, 1.29, 0.09, 2.13, 0x27262b);
-      part(0, 0.79, -0.57, 1.31, 0.24, 0.53, ink);
-      part(0, 0.68, 0.37, 0.73, 0.19, 0.56, ink);
-      for (const s of [-1, 1]) {
-        part(s * 0.64, 1.13, 1, 0.08, 0.86, 0.09, ink);
-        part(s * 0.78, 1.21, 1.06, 0.21, 0.055, 0.06, ink);
-        part(s * 0.89, 1.25, 1.06, 0.13, 0.21, 0.09, ink);
-        part(s * 0.69, 1.16, -0.76, 0.07, 0.88, 0.08, ink);
-        part(s * 0.69, 0.3, -0.77, 0.23, 0.54, 0.54, 0x181a24, wheels);
-        part(s * 0.805, 0.3, -0.77, 0.025, 0.26, 0.26, 0xa0aabb, wheels);
-        part(s * 0.51, 0.57, -1.19, 0.2, 0.14, 0.045, 0xff3c26, lights);
-        part(s * 0.39, 0.72, 1.24, 0.16, 0.13, 0.05, 0xffedbc);
-      }
-      part(0, 0.3, 1.05, 0.2, 0.57, 0.57, ink, wheels);
-      part(0, 0.54, -1.2, 0.47, 0.15, 0.04, yellow);
-      part(0, 0.21, -1.21, 1.4, 0.13, 0.14, ink);
-      block(0.72, 1.21);
     } else if (kind === 2) {
       const pink =
         seed % 7 === 0 ||
@@ -509,6 +469,14 @@ export function streetscape({
       for (; next < len; ) {
         const base = { x: x + ux * next, z: z + uz * next };
         const hub = hubs.find((h) => dist(h, base) < 165);
+        // Keep access lanes clear of street vendors and parked autos.
+        const airport =
+          (base.x > 5000 && base.z < -16500) ||
+          (base.z < -8297 && /^(trunk|motorway)/.test(road.highway));
+        if (airport) {
+          next += 48;
+          continue;
+        }
         const busy = !!hub;
         const transit =
           hub && /mall|tech|metro|city|hebbal|azure|yelahanka/.test(hub.id);

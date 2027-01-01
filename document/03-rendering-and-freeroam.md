@@ -49,7 +49,7 @@ graph TD
 Key design details:
 - **Spatial Hash Collisions (`FreeRoamPhysics.ts`):** Building polygons are indexed into 32 m × 32 m `Blocks` cells. Each `1/120 s` sub-step resolves only polygons in the car's current cell, keeping collision checks $O(1)$ across a multi-kilometre city.
 - **Surface Detection:** Checks road polylines and park polygons in the active 32 m cell to return `asphalt_dry`, `asphalt_wet` (when `Monsoon Dusk` + `Realistic Monsoon Grip` are enabled), `curb`, or `grass`.
-- **Navigation (`Navigation.ts`):** Runs shortest-path routing across the baked road graph between any two of the 17 hubs or arbitrary map pins, feeding both the 3D `RouteRibbon` and the 2D `MapPainter.ts` radar.
+- **Navigation (`Navigation.ts`):** Runs shortest-path routing across the baked road graph between any two of the 22 hubs or arbitrary map pins, feeding both the 3D `RouteRibbon` and the 2D `MapPainter.ts` radar.
 - **Church Street & Traffic:** `ChurchStreet.ts` and `PubFronts.ts` enrich the nightlife corridor with glowing storefronts and street life, while `TrafficFlow.ts` + `Traffic.ts` simulate lightweight local city traffic within the mobile draw-call budget.
 
 ---

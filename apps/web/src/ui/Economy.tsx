@@ -63,12 +63,23 @@ import {
   originalPaint,
   keepOriginal,
 } from "../engine/car/HeroCarBuilder";
+import { save, factors } from "../engine/story/SaveManager";
+import { modes } from "../engine/story/GameModeManager";
 function Garage({ items }: { items: Item[] }) {
   const [car, C] = useState(game.car),
     [paint, P] = useState(game.paint),
-    [tab, T] = useState(0);
+    [tab, T] = useState(0),
+    [, setStoryTick] = useState(0);
+  useEffect(() => save.subscribe(() => setStoryTick((v) => v + 1)), []);
   const owned = (type: string, id: number) =>
     items.some((x) => x.itemType === type && x.itemId === id);
+  const sg = save.data.garage,
+    ss = save.data.story;
+  const engPct = Math.round((factors.engine[sg.upgrades.engine] - 1) * 100);
+  const brkPct = Math.round((factors.brakes[sg.upgrades.brakes] - 1) * 100);
+  const tirPct = Math.round((factors.tires[sg.upgrades.tires] - 1) * 100);
+  const hasTuning =
+    engPct > 0 || brkPct > 0 || tirPct > 0 || sg.stage2EcuUnlocked;
   useEffect(() => {
     game.mode = "garage";
     game.update();
@@ -136,6 +147,7 @@ function Garage({ items }: { items: Item[] }) {
                 paintId: paint,
               })
                 .then((m) => {
+                  save.setFreeRoamRide("main_garage");
                   setMe(m);
                   modal();
                 })
@@ -145,10 +157,48 @@ function Garage({ items }: { items: Item[] }) {
       >
         Equip
       </button>
-      <div className="row">
+      <div
+        style={{
+          padding: "8px 10px",
+          borderRadius: 8,
+          background: "rgba(16, 25, 40, 0.78)",
+          border: "1px solid rgba(104, 255, 237, 0.22)",
+          fontSize: 12,
+          lineHeight: 1.4,
+          color: "#cfe4f8",
+        }}
+      >
+        <strong style={{ color: "#ffc56e" }}>
+          City Tuning · ₹{sg.cash}
+        </strong>
+        <div>
+          {hasTuning
+            ? `Engine +${engPct}% · Brakes +${brkPct}% · Tires +${tirPct}%${sg.stage2EcuUnlocked ? " · Stage 2 ECU" : ""}`
+            : "Stock tuning · Earn ₹ & Garage coins in Story Mode"}
+        </div>
+        {ss.storyCompleted && (
+          <div style={{ marginTop: 4 }}>
+            Free Roam ride:{" "}
+            <b>
+              {sg.equippedCarId === "custom_matte_coupe"
+                ? "SN Edition Matte Coupe"
+                : "Equipped Garage Car"}
+            </b>
+          </div>
+        )}
+      </div>
+      <div className="row flex-wrap">
         <button onClick={() => modal("Shop")}>{tr("Shop")}</button>
         <button onClick={() => modal("Crates")}>{tr("Crates")}</button>
         <button onClick={() => modal("Streak")}>{tr("Streak")}</button>
+        <button
+          onClick={() => {
+            modes.open();
+            modal("Free Roam");
+          }}
+        >
+          Story Mode
+        </button>
       </div>
     </div>
   );

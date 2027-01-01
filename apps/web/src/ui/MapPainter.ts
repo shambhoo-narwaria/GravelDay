@@ -269,23 +269,43 @@ export function paintMap(
     c.fill();
     stroke("#10192b", 1.7);
   };
-  for (const hub of atlas.manifest.heroes) {
-    if (start?.name === hub.name || destination?.name === hub.name) continue;
-    dot(
-      hub,
-      radar ? 3.7 : 5.3,
-      (found ?? session?.found)?.has(hub.id) ? "#ffcf53" : "#ff6496",
-    );
-  }
-  if (radar || a > 0.32)
-    for (const club of nightlife) {
-      if (start?.name === club.name || destination?.name === club.name)
-        continue;
-      const [x1, z1, x2, z2] = club.edge;
-      const door = { x: (x1 + x2) / 2, z: (z1 + z2) / 2 };
-      dot(door, radar ? 3.5 : 5.7, "#b682ff");
-      if (!radar) hits.push({ ...project(door), w: 9, h: 9, place: club });
+  if (radar && session?.story) {
+    for (const actor of session.story.ai.actors) {
+      if (actor.role === "pace") continue;
+      if (actor.role === "boss") {
+        c.beginPath();
+        c.arc(
+          actor.x,
+          actor.z,
+          session.story.m.objectiveConfig.proximityMeters!,
+          0,
+          2 * Math.PI,
+        );
+        c.fillStyle = "#ffbc3626";
+        c.fill();
+        stroke("#ffbc36", 1.2);
+      }
+      dot(actor, 4.8, actor.role === "tail" ? "#bce9ff" : "#ff4d55");
     }
+  } else {
+    for (const hub of atlas.manifest.heroes) {
+      if (start?.name === hub.name || destination?.name === hub.name) continue;
+      dot(
+        hub,
+        radar ? 3.7 : 5.3,
+        (found ?? session?.found)?.has(hub.id) ? "#ffcf53" : "#ff6496",
+      );
+    }
+    if (radar || a > 0.32)
+      for (const club of nightlife) {
+        if (start?.name === club.name || destination?.name === club.name)
+          continue;
+        const [x1, z1, x2, z2] = club.edge;
+        const door = { x: (x1 + x2) / 2, z: (z1 + z2) / 2 };
+        dot(door, radar ? 3.5 : 5.7, "#b682ff");
+        if (!radar) hits.push({ ...project(door), w: 9, h: 9, place: club });
+      }
+  }
   if (radar && destination) dot(route?.end ?? destination, 6, "#ffbc36");
   if (car) {
     c.save();

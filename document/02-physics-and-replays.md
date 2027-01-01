@@ -37,7 +37,7 @@ Instead of clamping speed with an artificial `if (speed > maxSpeed)` wall, `vehi
 Each `1/120 s` sub-step executes this sequence:
 
 1. **Input & Steering Smoothing:**
-   - Asymmetric keyboard smoothing: crisp steer-in, faster return-to-center, and snappiest counter-steer.
+   - Smooth buttons and keyboard use a progressive curve with faster centering and counter-steering. Analog steering tracks input directly outside its dead zone.
    - Speed-sensitive steering lock (`lockAngle(kmh)`): wide `38°` lock for tight city U-turns, tapering smoothly down to `6.5°` at `260+ km/h` for highway stability.
    - Optional counter-steer self-alignment (`Easy: 75%`, `Balanced: 50%`, `Pro: 15%`).
 2. **Powertrain & 6-Speed Gearbox:**
@@ -47,12 +47,12 @@ Each `1/120 s` sub-step executes this sequence:
 3. **Dynamic Weight Transfer:**
    - Longitudinal acceleration (`aLong`) shifts normal load between front and rear axles (enabling trail braking and launch squat).
    - Lateral acceleration (`aLat`) shifts load onto outside tires with tire load sensitivity.
-   - Critically damped spring-dampers drive `bodyPitchRad`, `bodyRollRad`, and `suspensionCompression[4]` for the 3D chassis and camera.
+   - Near-critically damped springs drive `bodyPitchRad`, `bodyRollRad`, and `suspensionCompression[4]` for the 3D chassis and camera.
 4. **4-Wheel Pacejka Tire Curve + Friction Circle:**
-   - Computes front/rear slip angles and lateral grip via a Pacejka-style curve (`gripCurve(slip)`).
+   - Computes front/rear slip angles and lateral grip via a Pacejka-style curve in [handling.ts](../packages/shared/src/physics/handling.ts). Peak dry grip is near 10° of tyre slip.
    - Applies **ABS** (prevents front wheel lockup while braking so you can still steer), **TCS** (trims excess drive torque on wheelspin), **Handbrake** (drops rear lateral grip to initiate drifts), and the **Friction Circle** ($\sqrt{F_x^2 + F_y^2} \le F_{\max}$).
 5. **Surface Multipliers (`surfaces`):**
-   - `asphalt_dry` (`grip 1.00`), `asphalt_wet` (`0.78`), `gravel` (`0.74`), `curb` (`0.92` + rumble), `grass` (`0.58`).
+   - `asphalt_dry` (`grip 1.00`), `asphalt_wet` (`0.72`), `gravel` (`0.74`), `curb` (`0.92` + rumble), `grass` (`0.58`).
 6. **Tangential Wall-Sliding Collisions (`impact()`):**
    - Shallow impacts (`< 25°`) bleed `~8–20%` speed, preserve tangential flow, and align the nose along the wall instead of bouncing like a pinball or getting stuck.
 
@@ -68,7 +68,7 @@ Each `1/120 s` sub-step executes this sequence:
 ### Replay Codec & Server Verification (`packages/shared/src/replay/`)
 When a player finishes a ranked lap:
 1. Every 60 Hz tick's input is quantized (`quantize()`) and packed into a compact binary buffer encoded as Base64 (`codec.ts`).
-2. `capture()` produces a `Replay` object containing `physicsVersion` (currently `4`), `stageDate`, `seed`, `tickCount`, `claimedTimeMs`, `finalHash`, and `inputs`.
+2. `capture()` produces a `Replay` object containing `physicsVersion` (currently `5`), `stageDate`, `seed`, `tickCount`, `claimedTimeMs`, `finalHash`, and `inputs`.
 3. When submitted to `POST /api/laps`, the server runs `verifyReplay(r)` (`verifier.ts`):
    - Rejects mismatched `physicsVersion` or invalid stage seeds.
    - Re-simulates the entire lap from scratch on the server using `race(generate(stage))` with the locked `official` spec.

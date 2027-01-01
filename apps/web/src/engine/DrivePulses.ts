@@ -21,7 +21,8 @@ export class DrivePulses {
     const speed = Math.abs(v.speedMs);
     const pulling = v.gas > 0.62 && !v.isBraking;
     const sliding =
-      speed > 6 && v.driftIntensity > (this.sliding ? 0.19 : 0.44);
+      speed > 6 &&
+      Math.max(v.tireSlip, v.driftIntensity) > (this.sliding ? 0.19 : 0.44);
     const abs = v.absActive && speed > 3;
     const road =
       speed > 3 &&
