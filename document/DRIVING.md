@@ -1,4 +1,4 @@
-# GRAVELDAY.IO driving update
+# GRAVELDAY driving update
 
 ## Set up a car
 

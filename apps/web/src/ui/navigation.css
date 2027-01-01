@@ -1,0 +1,658 @@
+/* Navigation uses wider glyphs for street names. Race titles stay condensed. */
+:root {
+  --navigation: "Inter Variable", "Noto Sans Kannada", system-ui, sans-serif;
+}
+.route-field select,
+.route-summary,
+.gps-arrow,
+.current-place,
+.roam-progress [role="status"],
+.roam-hubs button {
+  font-family: var(--navigation);
+  font-weight: 600;
+  letter-spacing: normal;
+}
+.roam-map-screen {
+  background: linear-gradient(135deg, #101827, #0d101b 60%);
+  color: #f7f9ff;
+}
+.roam-map-screen aside {
+  background: #171e2b;
+  border-color: #ffffff24;
+  min-width: 0;
+}
+.roam-map-screen .route-field select {
+  background: #0e1421;
+  font-size: 14px;
+  font-weight: 550;
+}
+.roam-map-screen .route-field select:focus {
+  outline: 2px solid var(--marker);
+  outline-offset: 1px;
+}
+.roam-map-screen .route-field {
+  min-width: 0;
+}
+.route-inputs {
+  grid-template-columns: minmax(0, 1fr);
+}
+.roam-map-screen .route-summary {
+  font-size: 13px;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+}
+.route-summary span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.roam-map-screen .roam-hubs button {
+  font-size: 13px;
+  text-transform: none;
+  min-height: 38px;
+}
+.roam-map-screen .city-map {
+  border-color: #93cddd55;
+  box-shadow: 0 3px 20px #0003;
+}
+.roam-actions button.red {
+  border-radius: 8px;
+  letter-spacing: 0.055em;
+}
+.hud.roaming .current-place {
+  font-size: 15px;
+  line-height: 1.25;
+  font-weight: 650;
+}
+.hud.roaming .roam-progress {
+  width: fit-content;
+  max-width: min(52%, 440px);
+}
+.hud.roaming .roam-progress .gps-arrow {
+  background: linear-gradient(115deg, #0b3038fa, #0c1b2bf7);
+  border: 1px solid #68efd688;
+  min-width: 0;
+  height: auto;
+  letter-spacing: 0;
+  line-height: 1.28;
+  white-space: normal;
+}
+.hud.roaming .gps-arrow > svg {
+  color: #0b2633;
+  background: #70f5d9;
+  border-radius: 9px;
+  padding: 5px;
+  width: 37px;
+  height: 37px;
+  stroke-width: 3;
+}
+.gps-arrow svg path {
+  transform: rotate(var(--bearing, 0deg));
+  transform-origin: center;
+  transform-box: view-box;
+}
+.hud.roaming .gps-arrow strong {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  font-weight: 780;
+}
+.hud.roaming .gps-arrow div {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.hud.roaming .gps-arrow div div {
+  font-size: 12px;
+  font-weight: 550;
+  margin-top: 3px;
+}
+.roaming .roam-radar {
+  border-color: #bef6eb;
+  box-shadow: 0 3px 15px #02081977;
+}
+.roaming .roam-radar span {
+  display: none;
+}
+.hud.roaming .roam-progress [role="status"] {
+  font-size: 13px;
+  padding: 6px 10px;
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .home {
+    padding: clamp(5px, 2.4dvh, 14px) clamp(12px, 2.7vw, 32px);
+  }
+  .home .hero {
+    display: grid;
+    grid-template-columns: max-content max-content;
+    column-gap: 12px;
+    row-gap: clamp(3px, 1.4dvh, 9px);
+    align-items: center;
+    max-width: none;
+  }
+  .home .hero > :is(.flex, h1, .stats) {
+    grid-column: 1/-1;
+  }
+  .home .hero h1 {
+    font-size: min(11.5dvh, calc(82vw / var(--letters)));
+    line-height: 0.94;
+    margin: 0;
+  }
+  .home .hero .go,
+  .home .cruise-links .roam-link {
+    height: clamp(39px, 12dvh, 56px);
+    min-height: 0;
+    margin: 0;
+    transform: skew(-6deg);
+    border-radius: 5px;
+    box-shadow: 3px 4px #0b0c15aa;
+  }
+  .home .hero .go {
+    width: clamp(135px, 23vw, 220px);
+    padding: 0 13px;
+    font-size: clamp(19px, 6.5dvh, 30px);
+  }
+  .home .hero .go svg {
+    width: 21px;
+  }
+  .home .cruise-links .roam-link {
+    position: static;
+    display: flex;
+    padding: 0 14px;
+    background: #101b27f5;
+    border: 1.5px solid #65f2d5;
+    color: #87ffe8;
+    font-size: clamp(16px, 5dvh, 22px);
+    font-style: italic;
+    gap: 7px;
+  }
+  .home .cruise-links .pace-link:not(.roam-link) {
+    position: absolute;
+    right: 2.7vw;
+    bottom: calc(54px + 3dvh);
+    margin: 0;
+    min-height: 32px;
+    transform: none;
+  }
+  .home .hero > .moods {
+    right: 2.7vw;
+    top: calc(43px + 3dvh);
+  }
+  .home .hero .tag {
+    padding: 4px 10px;
+  }
+  .home .dock button {
+    min-height: 36px;
+  }
+  .home .bottom .dock {
+    padding-block: 1px;
+  }
+  .home .dock button svg {
+    width: 18px;
+    height: 18px;
+  }
+  .home .hero .stats {
+    max-width: 58vw;
+  }
+  .home .hero .stats .row {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .home .hero .stats .pb {
+    display: none;
+  }
+  .hud.roaming {
+    --edge: clamp(8px, 1.6vw, 18px);
+    --rail: clamp(157px, 27vw, 212px);
+    --nav-size: clamp(32px, 5.15vw, 39px);
+    --row: clamp(6px, 2dvh, 12px);
+  }
+  .hud.roaming .roam-nav {
+    right: var(--edge);
+    top: var(--row);
+    gap: 4px;
+  }
+  .hud.roaming .roam-nav button {
+    height: var(--nav-size);
+    min-height: 0;
+    width: var(--nav-size);
+    border-radius: 8px;
+    background: #111726f2;
+  }
+  .hud.roaming .roam-nav svg {
+    width: 19px;
+    height: 19px;
+  }
+  .hud.roaming .cruise-stats,
+  .hud.roaming .current-place {
+    left: var(--edge);
+    transform: none;
+    max-width: none;
+    width: var(--rail);
+    background: #0e1523f2;
+    justify-content: start;
+    text-align: left;
+    gap: 5px;
+    box-sizing: border-box;
+  }
+  .hud.roaming .current-place {
+    top: var(--row);
+    height: 34px;
+    font-size: 11px;
+    line-height: 1.13;
+    padding: 3px 7px 0;
+    border-bottom: none;
+    border-radius: 9px 9px 0 0;
+    overflow-wrap: anywhere;
+  }
+  .hud.roaming .current-place svg {
+    width: 15px;
+    height: 16px;
+  }
+  .hud.roaming .cruise-stats {
+    top: calc(var(--row) + 34px);
+    height: 22px;
+    border-top: none;
+    border-radius: 0 0 9px 9px;
+    padding: 0 8px 4px 27px;
+    font-size: 12px;
+    gap: 10px;
+    color: #dde3ef;
+  }
+  .hud.roaming .roam-progress {
+    left: calc(var(--rail) + var(--edge) + 7px);
+    right: calc(var(--edge) + 5 * var(--nav-size) + 23px);
+    top: var(--row);
+    transform: none;
+    max-width: none;
+    width: auto;
+    gap: 4px;
+  }
+  .hud.roaming .roam-progress .gps-arrow {
+    padding: 6px 9px;
+    gap: 8px;
+    min-height: 54px;
+    width: 100%;
+    justify-content: start;
+  }
+  .hud.roaming .gps-arrow > svg {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    padding: 4px;
+  }
+  .hud.roaming .gps-arrow strong {
+    font-size: clamp(12px, 1.95vw, 16px);
+  }
+  .hud.roaming .gps-arrow div div {
+    font-size: clamp(10px, 1.5vw, 12px);
+    margin-top: 2px;
+    text-wrap: balance;
+  }
+  .hud.roaming .roam-progress [role="status"] {
+    font-size: 11px;
+    line-height: 1.2;
+    min-height: 0;
+    padding: 4px 7px;
+  }
+  .hud.roaming > .moods {
+    top: calc(var(--row) + 62px);
+    right: auto;
+    left: var(--edge);
+    padding: 2px;
+    gap: 2px;
+  }
+  .hud.roaming > .moods button {
+    min-width: 36px;
+    min-height: 31px;
+    padding: 4px 8px;
+  }
+  .hud.roaming > .moods svg {
+    width: 17px;
+    height: 17px;
+  }
+  .hud.roaming > .moods button span {
+    display: none;
+  }
+  .hud.roaming .speed.instruments {
+    height: fit-content;
+    top: calc(var(--row) + var(--nav-size) + 9px);
+    bottom: auto;
+    right: var(--edge);
+    width: clamp(133px, 20vw, 159px);
+    transform: none;
+    padding: 6px 8px;
+    border: 1px solid #ffffff29;
+    border-radius: 9px;
+  }
+  .hud.roaming .speed.instruments .dial-line {
+    height: 4px;
+  }
+  .hud.roaming .speed.instruments .dial-main {
+    margin: 4px 0;
+    gap: 4px;
+  }
+  .hud.roaming .speed.instruments .dial-main span {
+    font-size: 28px;
+    line-height: 1;
+  }
+  .hud.roaming .speed.instruments .dial-main b {
+    font-size: 21px;
+    min-width: 20px;
+  }
+  .hud.roaming .speed.instruments .dial-main em {
+    font-size: 10px;
+  }
+  .hud.roaming .speed.instruments button.speed-mode {
+    margin: 0;
+    font-size: 13px;
+    height: 30px;
+    min-height: 30px;
+  }
+  .hud.roaming .speed.instruments .assist-lights i {
+    font-size: 10px;
+  }
+  .hud.roaming .roam-radar {
+    bottom: 24px;
+    left: var(--edge);
+    width: clamp(80px, 29dvh, 133px);
+    border-width: 2px;
+  }
+  .hud.roaming.touch .roam-radar {
+    bottom: var(--above);
+    max-width: none;
+    width: clamp(
+      65px,
+      min(29dvh, calc(100dvh - var(--above) - 120px - var(--st) - var(--sb))),
+      118px
+    );
+  }
+  .hud.roaming .osm-credit {
+    bottom: 4px;
+    font-size: 9px;
+    padding: 2px 5px;
+  }
+  .hud.roaming.touch {
+    --pad-height: clamp(44px, calc(74px * var(--scale)), 20dvh);
+    --above: calc(var(--pad-height) + 18px);
+    --pad-width: min(calc(74px * var(--scale)), 16vw);
+  }
+  .hud.roaming .pedals {
+    bottom: 9px;
+    left: var(--edge);
+    right: var(--edge);
+  }
+  .hud.roaming .pad-hb {
+    bottom: calc(100% + 6px);
+    height: 39px;
+    min-height: 39px;
+  }
+  .hud.roaming .swapped .pad-hb {
+    right: auto;
+    left: calc(100% + 6px);
+    bottom: 0;
+    height: var(--pad-height);
+  }
+  .hud.roaming.touch.left-handed .roam-radar {
+    left: auto;
+    right: var(--edge);
+  }
+  .hud.roaming.left-handed .speed.instruments {
+    left: var(--edge);
+    top: calc(var(--row) + 62px);
+    right: auto;
+  }
+  .hud.roaming.left-handed > .moods {
+    left: auto;
+    right: var(--edge);
+    top: calc(var(--row) + var(--nav-size) + 8px);
+  }
+  .hud.roaming.touch.left-handed .swapped .pad-hb {
+    left: auto;
+    right: 0;
+    bottom: calc(100% + 6px);
+    height: 38px;
+  }
+  .hud.roaming.manual .pedals .paddles {
+    bottom: calc(var(--pad-height) + 6px);
+    left: auto;
+    right: calc(2 * var(--pad-width) + 16px);
+    transform: none;
+  }
+  .hud.roaming.manual .swapped .paddles {
+    right: auto;
+    left: calc(2 * var(--pad-width) + 16px);
+  }
+  .hud.roaming.manual .pedals .paddles button {
+    height: 39px;
+    min-height: 39px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .roam-map-screen {
+    padding: calc(var(--st) + 5px) calc(var(--sr) + 9px) calc(var(--sb) + 6px)
+      calc(var(--sl) + 9px);
+    gap: 6px 9px;
+    grid-template-columns: minmax(0, 1fr) clamp(237px, 36vw, 336px);
+  }
+  .roam-map-top {
+    height: 34px;
+    gap: 11px;
+  }
+  .roam-map-top h2 {
+    font-size: 22px;
+  }
+  .roam-map-top span {
+    font: 600 11px var(--navigation);
+    color: #bdcbdc;
+  }
+  .roam-map-top button {
+    height: 33px;
+    min-height: 33px;
+  }
+  .roam-map-screen aside {
+    padding: 7px 9px;
+    gap: 5px;
+    scrollbar-width: thin;
+  }
+  .roam-map-screen aside > * {
+    flex-shrink: 0;
+  }
+  .roam-map-screen .route-title {
+    min-height: 30px;
+  }
+  .roam-map-screen .route-field {
+    gap: 7px;
+  }
+  .roam-map-screen .route-field label {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+  }
+  .roam-map-screen .route-field select {
+    height: 34px;
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+  .roam-map-screen .route-summary {
+    font-size: 11px;
+    min-height: 18px;
+  }
+  .roam-map-screen .route-summary b {
+    font-size: 12px;
+  }
+  .roam-map-screen .roam-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .roam-map-screen .roam-actions button {
+    min-height: 35px;
+    font-size: 13px;
+    flex: auto;
+  }
+  .roam-map-screen .roam-actions button.red {
+    flex-grow: 2;
+    font-size: 15px;
+  }
+  .roam-map-screen .roam-hubs {
+    min-height: 0;
+    flex: 1 0 0;
+    overflow: auto;
+  }
+  .roam-map-screen .roam-hubs button {
+    min-height: 33px;
+    font-size: 12px;
+  }
+  .roam-map-screen .roam-hubs {
+    display: flex;
+    gap: 6px;
+    overflow: auto;
+    align-items: center;
+    touch-action: pan-x;
+    scrollbar-width: none;
+    max-height: 40px;
+  }
+  .roam-map-screen .roam-hubs button {
+    touch-action: pan-x;
+    width: auto;
+    white-space: nowrap;
+    flex: none;
+    border: 1px solid #ffffff21;
+    background: #0c1620;
+    gap: 6px;
+  }
+  .roam-map-screen .roam-hubs button b {
+    display: none;
+  }
+  .city-map .osm-credit {
+    font-size: 9px;
+    padding: 2px 5px;
+  }
+  .roam-map-screen .zoom-city {
+    gap: 4px;
+    top: 6px;
+    right: 6px;
+  }
+  .roam-map-screen .zoom-city button {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+  }
+  .roam-map-screen .zoom-city svg {
+    width: 18px;
+  }
+}
+@media (orientation: landscape) and (max-height: 335px) {
+  .home .hero h1 {
+    font-size: min(9.8dvh, calc(74vw / var(--letters)));
+  }
+  .home .hero {
+    row-gap: 3px;
+  }
+  .home .hero .tag {
+    font-size: 12px;
+    padding: 3px 9px;
+  }
+  .home .hero .date {
+    font-size: 12px;
+  }
+  .home .hero .stats {
+    font-size: 13px;
+  }
+  .roam-map-screen aside {
+    gap: 4px;
+  }
+  .roam-map-screen .route-title {
+    position: absolute;
+    right: calc(57px + var(--sr));
+    top: calc(6px + var(--st));
+  }
+  .roam-map-screen .route-title h3 {
+    display: none;
+  }
+  .roam-map-screen .roam-hubs {
+    display: none;
+  }
+  .roam-map-screen .route-title button {
+    width: 36px;
+    height: 32px;
+  }
+  .roam-map-screen .route-field select {
+    height: 32px;
+  }
+  .roam-map-screen .route-summary {
+    font-size: 11px;
+  }
+  .hud.roaming.touch .pad-hb {
+    height: 36px;
+    min-height: 36px;
+  }
+  .hud.roaming .roam-radar {
+    bottom: 17px;
+  }
+}
+@media (orientation: landscape) and (max-width: 630px) {
+  .hud.roaming {
+    --rail: 26vw;
+    --nav-size: 32px;
+    --edge: 6px;
+  }
+  .hud.roaming .roam-nav {
+    gap: 2px;
+  }
+  .hud.roaming .roam-progress {
+    right: 180px;
+  }
+  .hud.roaming .current-place {
+    font-size: 10px;
+  }
+  .hud.roaming .cruise-stats {
+    padding-left: 8px;
+    gap: 6px;
+  }
+  .hud.roaming .roam-progress .gps-arrow {
+    padding: 5px;
+    gap: 4px;
+  }
+  .hud.roaming .gps-arrow > svg {
+    width: 24px;
+    height: 24px;
+  }
+  .home .hero .go,
+  .home .cruise-links .roam-link {
+    padding-inline: 8px;
+  }
+  .home .cruise-links .medal-dots {
+    display: none;
+  }
+  .home .dock button svg {
+    width: 14px;
+  }
+  .home .dock button {
+    padding: 3px;
+  }
+}
+@media (orientation: portrait) and (max-width: 660px) {
+  .hud.roaming .roam-progress {
+    max-width: 93%;
+    width: max-content;
+  }
+  .hud.roaming .current-place {
+    font-size: 12px;
+  }
+  .hud.roaming .gps-arrow strong {
+    font-size: 14px;
+  }
+  .hud.roaming .gps-arrow div div {
+    font-size: 11px;
+  }
+  .hud.roaming .cruise-stats {
+    font-size: 13px;
+  }
+  .hud.roaming .roam-nav button {
+    width: clamp(30px, 9vw, 39px);
+  }
+  .roam-map-screen .route-field select {
+    font-size: 13px;
+  }
+}

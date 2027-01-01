@@ -1,4 +1,4 @@
-# GRAVELDAY.IO local graphics
+# GRAVELDAY local graphics
 
 ## Photographed surfaces and reflection maps
 

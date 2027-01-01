@@ -38,6 +38,14 @@ export class StreetFurniture {
       });
     }),
   });
+  constructor() {
+    this.board.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        "diffuseColor*=texture2D(map,vec2(gl_FrontFacing?vMapUv.x:1.-vMapUv.x,vMapUv.y));",
+      );
+    };
+  }
   private pierMarker = new T.MeshBasicMaterial({
     map: texture(512, 512, (c) => {
       c.textAlign = "center";

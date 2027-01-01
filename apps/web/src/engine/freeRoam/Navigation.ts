@@ -288,14 +288,33 @@ function directions(path: Step[]) {
   return turns;
 }
 
+// Index of the first segment ending at or beyond a given distance.
+export function segmentAt(
+  points: readonly { meters: number }[],
+  meters: number,
+) {
+  let lo = 1,
+    hi = points.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (points[mid].meters < meters) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 export function track(route: Route, p: XY, progress: number) {
   let distance = Infinity,
     meters = progress,
     yaw = route.start.yaw;
-  for (let i = 1; i < route.points.length; i++) {
+  for (
+    let i = segmentAt(route.points, progress - 65);
+    i < route.points.length;
+    i++
+  ) {
     const a = route.points[i - 1],
       b = route.points[i];
-    if (b.meters < progress - 65 || a.meters > progress + 115) continue;
+    if (a.meters > progress + 115) break;
     const length = b.meters - a.meters,
       dx = b.x - a.x,
       dz = b.z - a.z;

@@ -16,6 +16,7 @@ export class AudioEngine {
   fx!: GainNode;
   music!: GainNode;
   car?: CarAudio;
+  private motor!: GainNode;
   next = 0;
   index = 0;
   constructor(public options: Settings) {}
@@ -38,7 +39,8 @@ export class AudioEngine {
       };
       this.fx = gain(this.output);
       this.music = gain(this.output);
-      this.car = new CarAudio(c, this.fx);
+      this.motor = gain(this.fx);
+      this.car = new CarAudio(c, this.motor);
       this.next = c.currentTime;
       this.update();
       if (c.state === "suspended") void c.resume().catch(() => {});
@@ -100,7 +102,7 @@ export class AudioEngine {
       sound.stop(time + duration);
     }
   }
-  update(car?: CarTelemetry) {
+  update(car?: CarTelemetry, stone = false, cockpit = false) {
     const c = this.ctx;
     if (!c) return;
     const a = this.options,
@@ -108,7 +110,8 @@ export class AudioEngine {
     this.output.gain.value = a.muted ? 0 : a.master;
     this.fx.gain.value = a.sfx;
     this.music.gain.value = a.music;
-    this.car?.update(car);
+    this.motor.gain.setTargetAtTime(a.carVolume, t, 0.018);
+    this.car?.update(car, stone, cockpit);
     if (this.next < t - 0.15) this.next = t;
     while (this.next < t + 0.1) {
       const k = this.index++,

@@ -24,6 +24,8 @@ export const defaults = {
   leftHanded: false,
   dedicatedHB: true,
   haptics: false,
+  pulseStrength: 0.7,
+  carVolume: 0.9,
   opacity: 90,
   strength: 5,
   smooth: true,

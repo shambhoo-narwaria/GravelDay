@@ -123,6 +123,9 @@ export class Renderer {
     gl.toneMapping = T.AgXToneMapping;
     setTextureLimit(gl);
     gl.shadowMap.type = T.PCFSoftShadowMap;
+    // The scene always stays at the origin. Rebuilding its local matrix
+    // forces Three to multiply every descendant matrix, even static tiles.
+    this.world.matrixAutoUpdate = false;
     this.world.fog = this.fog;
     this.world.add(this.hemisphere, this.sun, this.sun.target);
     this.sun.castShadow = true;

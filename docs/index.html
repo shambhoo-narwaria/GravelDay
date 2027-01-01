@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GRAVELDAY – Free Bengaluru Rally &amp; City Driving Game</title>
+    <meta
+      name="description"
+      content="Race a new Bengaluru rally stage every day or explore Church Street in Free Roam. Play GRAVELDAY free in your browser on mobile or desktop."
+    />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <meta name="theme-color" content="#0e1013" />
+    <link
+      rel="canonical"
+      href="https://shambhoo-narwaria.github.io/GravelDay/"
+    />
+    <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      href="./assets/barlow.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="./assets/pages.css" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="GRAVELDAY" />
+    <meta
+      property="og:url"
+      content="https://shambhoo-narwaria.github.io/GravelDay/"
+    />
+    <meta property="og:title" content="GRAVELDAY – Race the streets of Bengaluru" />
+    <meta
+      property="og:description"
+      content="Race the clock across 26 daily stages or drive Bengaluru your way. Free on mobile and desktop."
+    />
+    <meta
+      property="og:image"
+      content="https://shambhoo-narwaria.github.io/GravelDay/assets/og-rally.png"
+    />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="GRAVELDAY – red rally car on Church Street in the Bengaluru rain"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="GRAVELDAY – Race the streets of Bengaluru" />
+    <meta
+      name="twitter:description"
+      content="Play Daily Rally or Bengaluru Free Roam free in your browser."
+    />
+    <meta
+      name="twitter:image"
+      content="https://shambhoo-narwaria.github.io/GravelDay/assets/og-rally.png"
+    />
+    <meta
+      name="twitter:image:alt"
+      content="GRAVELDAY – red rally car on Church Street in the Bengaluru rain"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "VideoGame",
+        "name": "GRAVELDAY",
+        "url": "https://shambhoo-narwaria.github.io/GravelDay/",
+        "playMode": [
+          "https://schema.org/SinglePlayer",
+          "https://schema.org/MultiPlayer"
+        ],
+        "gamePlatform": "Web browser",
+        "genre": "Racing",
+        "description": "Free browser driving game featuring daily Bengaluru time trials and open city driving.",
+        "image": "https://shambhoo-narwaria.github.io/GravelDay/assets/og-rally.png",
+        "screenshot": [
+          "https://shambhoo-narwaria.github.io/GravelDay/assets/rally.webp",
+          "https://shambhoo-narwaria.github.io/GravelDay/assets/church.webp",
+          "https://shambhoo-narwaria.github.io/GravelDay/assets/cockpit.webp"
+        ],
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "INR",
+          "url": "https://gravelday.duckdns.org/"
+        },
+        "author": {
+          "@type": "Person",
+          "name": "Shambhoo Narwaria",
+          "url": "https://github.com/shambhoo-narwaria"
+        }
+      }
+    </script>
+    <script defer src="./assets/pages.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav class="wrap">
+        <a class="brand display" href="./" aria-label="GRAVELDAY home"
+          ><i></i>GRAVELDAY</a
+        >
+        <a class="desktop" href="#modes">Modes</a
+        ><a class="desktop" href="#gallery">Gallery</a
+        ><a class="desktop" href="#local">Local setup</a>
+        <div class="server">
+          <span class="pill" role="status" id="status">Live server</span
+          ><button
+            id="check"
+            title="Re-check server"
+            aria-label="Re-check server"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7" />
+            </svg>
+          </button>
+        </div>
+        <a
+          class="git desktop"
+          href="https://github.com/shambhoo-narwaria/GravelDay"
+          >GitHub ↗</a
+        >
+      </nav>
+    </header>
+    <main>
+      <section class="hero" aria-label="GRAVELDAY gameplay">
+        <img
+          class="cover"
+          id="scene"
+          src="./assets/monsoon.webp"
+          width="1050"
+          height="591"
+          alt="Red rally car in the rain on Church Street in Bengaluru"
+          fetchpriority="high"
+        />
+        <div class="wrap intro">
+          <div class="tag">
+            <span class="flag"></span>Bengaluru &nbsp; / &nbsp; India
+          </div>
+          <h1 class="display">Race the<br /><em>streets.</em></h1>
+          <p>
+            Chase the daily record or take the long way through Bengaluru. Free
+            3D driving in your browser.
+          </p>
+          <div class="actions">
+            <a class="primary" href="https://gravelday.duckdns.org/" id="play"
+              ><span id="action">Play Live Now</span>
+              <span aria-hidden="true">→</span></a
+            >
+            <a
+              class="secondary"
+              id="alternate"
+              aria-label="Play locally"
+              href="#local"
+              ><svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></svg
+              ><span id="altText">Play locally</span></a
+            >
+          </div>
+          <div class="under">
+            <button hidden id="launch" aria-pressed="false">
+              Auto-launch in 5s</button
+            ><a id="retryLink" hidden href="https://gravelday.duckdns.org/"
+              >Try the live site anyway ↗</a
+            >
+          </div>
+          <div class="slides">
+            <span class="count" id="count">01 / 03</span
+            ><span id="caption" aria-live="polite"
+              >Church Street · Monsoon Dusk</span
+            ><button id="prev" aria-label="Previous screenshot">←</button
+            ><button id="next" aria-label="Next screenshot">→</button>
+          </div>
+        </div>
+      </section>
+      <div hidden id="banner" role="status">
+        <div class="wrap">
+          <span aria-hidden="true">!</span>
+          <div>
+            <b>Live Server Currently Down</b>
+            <span
+              >This browser couldn’t reach the Oracle server. You can still play
+              from your computer.</span
+            >
+          </div>
+          <button id="again">Re-check ↻</button>
+        </div>
+      </div>
+      <section id="local">
+        <div class="wrap">
+          <div class="guideHead">
+            <div>
+              <div class="tag"><i></i>Local setup</div>
+              <h2 class="display">Play on your computer</h2>
+            </div>
+            <div role="tablist" aria-label="Local operating system">
+              <button
+                role="tab"
+                aria-selected="true"
+                id="win"
+                aria-controls="ps"
+              >
+                Windows</button
+              ><button
+                role="tab"
+                aria-selected="false"
+                tabindex="-1"
+                id="mac"
+                aria-controls="unix"
+              >
+                macOS &amp; Linux
+              </button>
+            </div>
+          </div>
+          <div class="steps">
+            <div class="step">
+              <span class="num">01</span>
+              <h3>Install the tools</h3>
+              <p>
+                Install
+                <a href="https://nodejs.org/en/download">Node.js 24 LTS ↗</a>
+                with npm. Node.js 22.12+ in the 22 series also works.
+              </p>
+              <div role="tabpanel" id="ps" aria-labelledby="win">
+                <p>
+                  Open PowerShell from the Start menu. Run this command to
+                  install pnpm.
+                </p>
+              </div>
+              <div role="tabpanel" id="unix" aria-labelledby="mac" hidden>
+                <p>Open Terminal and run this command to install pnpm.</p>
+              </div>
+              <div class="cmd">
+                <code id="tools">npm install -g pnpm@10.34.0</code
+                ><button data-copy="tools" aria-live="polite">Copy</button>
+              </div>
+              <p class="note">
+                Already have pnpm 10.34 or later? Skip this step. The first
+                setup needs internet access.
+              </p>
+            </div>
+            <div class="step">
+              <span class="num">02</span>
+              <h3>Get the game</h3>
+              <div role="tablist" aria-label="Get the source code">
+                <button
+                  role="tab"
+                  id="zip"
+                  aria-controls="download"
+                  aria-selected="true"
+                >
+                  Download ZIP</button
+                ><button
+                  role="tab"
+                  id="clone"
+                  aria-controls="repo"
+                  aria-selected="false"
+                  tabindex="-1"
+                >
+                  Git clone
+                </button>
+              </div>
+              <div role="tabpanel" id="download" aria-labelledby="zip">
+                <p>
+                  Download the project and extract the ZIP. Open the
+                  <b>GravelDay-main</b> folder containing
+                  <b>pnpm-workspace.yaml</b>.
+                </p>
+                <a
+                  class="download"
+                  href="https://github.com/shambhoo-narwaria/GravelDay/archive/refs/heads/main.zip"
+                  >Download ZIP ↓</a
+                >
+                <p id="folder">
+                  Click the folder’s address bar in File Explorer, type
+                  <b>powershell</b> and press Enter.
+                </p>
+              </div>
+              <div role="tabpanel" id="repo" aria-labelledby="clone" hidden>
+                <p>
+                  Install <a href="https://git-scm.com/downloads">Git ↗</a>,
+                  then open a terminal where you want to save the project. Run
+                  both lines.
+                </p>
+                <div class="cmd">
+                  <!-- prettier-ignore -->
+                  <code id="gitcmd">git clone https://github.com/shambhoo-narwaria/GravelDay.git
+cd GravelDay</code
+                  ><button data-copy="gitcmd" aria-live="polite">Copy</button>
+                </div>
+                <p>Stay in this terminal for step 3.</p>
+              </div>
+            </div>
+            <div class="step">
+              <span class="num">03</span>
+              <h3>Start the game</h3>
+              <p>
+                Run these lines in the project folder. Let the installation
+                finish before starting the game.
+              </p>
+              <div class="cmd">
+                <!-- prettier-ignore -->
+                <code id="run">pnpm install
+pnpm dev</code
+                ><button data-copy="run" aria-live="polite">Copy</button>
+              </div>
+              <p class="note">
+                <b>Before starting</b> · Make sure ports 4000 and 5173 are free.
+                The startup script stops any processes using them.
+              </p>
+              <p>
+                Wait for the Local address to appear. Keep the terminal open
+                while you play.
+              </p>
+            </div>
+          </div>
+          <div class="finish">
+            <span class="num">04</span>
+            <div>
+              <h3>Open your browser</h3>
+              <a id="url" href="http://127.0.0.1:5173/"
+                >http://127.0.0.1:5173/</a
+              ><button data-copy="url" aria-live="polite">Copy</button>
+            </div>
+            <a class="download" href="http://127.0.0.1:5173/"
+              >Open local game ↗</a
+            >
+          </div>
+          <details>
+            <summary>How do I play on my phone?</summary>
+            <p>
+              Start the game on your computer first. Connect both devices to the
+              same trusted Wi-Fi and open the Network URL printed by Vite in
+              your phone’s browser. The 127.0.0.1 address only works on the
+              computer running the game.
+            </p>
+          </details>
+          <details>
+            <summary>How do I stop or restart the game?</summary>
+            <p>
+              Press Ctrl+C in the terminal to stop. To play again, open the
+              project folder in a terminal and run <code>pnpm dev</code>. Your
+              local database is separate from the hosted game.
+            </p>
+          </details>
+          <details>
+            <summary>What if the game won’t open?</summary>
+            <p>
+              If a command is missing, reopen your terminal after installation
+              and check <code>node -v</code> and <code>pnpm -v</code>. On
+              Windows, try <code>npm.cmd</code> and <code>pnpm.cmd</code> if
+              PowerShell blocks scripts. Check that you extracted the ZIP and
+              ran the commands in the folder containing
+              <code>pnpm-workspace.yaml</code>. Wait for both the web and API
+              servers to start before opening the link.
+            </p>
+          </details>
+        </div>
+      </section>
+      <div class="wrap">
+        <section id="modes">
+          <div class="row">
+            <h2 class="display"><i></i>Game modes</h2>
+            <div role="tablist" aria-label="Game modes">
+              <button
+                role="tab"
+                id="daily"
+                aria-controls="race"
+                aria-selected="true"
+              >
+                Daily Rally</button
+              ><button
+                role="tab"
+                id="roam"
+                aria-controls="city"
+                aria-selected="false"
+                tabindex="-1"
+              >
+                Bengaluru Free Roam
+              </button>
+            </div>
+          </div>
+          <div role="tabpanel" tabindex="0" id="race" aria-labelledby="daily">
+            <p>
+              A new stage at midnight IST. Chase your best ghost and climb the
+              daily standings.
+            </p>
+            <strong>26 stages</strong>
+          </div>
+          <div
+            role="tabpanel"
+            tabindex="0"
+            id="city"
+            aria-labelledby="roam"
+            hidden
+          >
+            <p>
+              Pick a starting point and destination, follow the GPS or explore
+              the city at your own pace.
+            </p>
+            <strong>17 hubs</strong>
+          </div>
+          <dl>
+            <div>
+              <dt>Physics v3</dt>
+              <dd>120 Hz</dd>
+            </div>
+            <div>
+              <dt>Top speed</dt>
+              <dd>80–320 km/h</dd>
+            </div>
+            <div>
+              <dt>Lighting &amp; weather</dt>
+              <dd>3 moods</dd>
+            </div>
+            <div>
+              <dt>Gearbox</dt>
+              <dd>Auto / Manual</dd>
+            </div>
+          </dl>
+        </section>
+        <section id="gallery">
+          <h2 class="display"><i></i>In the game</h2>
+          <div class="grid">
+            <figure>
+              <a href="./assets/church.webp"
+                ><img
+                  src="./assets/church.webp"
+                  alt="Rear view of the car passing Church Street Social under the evening sky"
+                  width="960"
+                  height="540"
+                  loading="lazy"
+                />
+                <figcaption>
+                  <small>01 / Free Roam</small>Church Street ↗
+                </figcaption></a
+              >
+            </figure>
+            <figure>
+              <a href="./assets/rally.webp"
+                ><img
+                  src="./assets/rally.webp"
+                  alt="Daily Rally countdown ending at a chequered start line in Bengaluru"
+                  width="960"
+                  height="576"
+                  loading="lazy"
+                />
+                <figcaption>
+                  <small>02 / Daily Rally</small>At the start line ↗
+                </figcaption></a
+              >
+            </figure>
+            <figure>
+              <a href="./assets/cockpit.webp"
+                ><img
+                  src="./assets/cockpit.webp"
+                  alt="Dashboard and steering wheel framing the road from the driver’s seat"
+                  width="960"
+                  height="540"
+                  loading="lazy"
+                />
+                <figcaption>
+                  <small>03 / Cockpit view</small>Behind the wheel ↗
+                </figcaption></a
+              >
+            </figure>
+          </div>
+        </section>
+        <footer>
+          GRAVELDAY · Shambhoo Narwaria
+          <a href="https://www.openstreetmap.org/copyright"
+            >Map data © OpenStreetMap contributors</a
+          >
+        </footer>
+      </div>
+    </main>
+  </body>
+</html>

@@ -4,7 +4,13 @@ const urls = [
   "/",
   "/icon.svg",
   "/manifest.json",
-  ...readdirSync("dist/assets").map((f) => "/assets/" + f),
+  ...readdirSync("dist/assets")
+    .filter(
+      (f) =>
+        !f.endsWith(".woff") &&
+        (!f.startsWith("inter-") || f.startsWith("inter-latin-")),
+    )
+    .map((f) => "/assets/" + f),
 ];
 // Precache only the compact vehicle for offline runs, even on a desktop.
 const hash = createHash("sha256");
@@ -13,14 +19,18 @@ for (const name of [
   "models/cars/CREDITS.txt",
   "draco/draco_decoder.wasm",
   "draco/draco_wasm_wrapper.js",
-  "draco/draco_decoder.js",
 ]) {
   if (!existsSync("dist/" + name)) continue;
   urls.push("/" + name);
   hash.update(readFileSync("dist/" + name));
 }
 const cache =
-  "gravelday-" + hash.update(JSON.stringify(urls)).digest("hex").slice(0, 14);
+  "gravelday-" +
+  hash
+    .update(readFileSync("dist/index.html"))
+    .update(JSON.stringify(urls))
+    .digest("hex")
+    .slice(0, 14);
 writeFileSync(
   "dist/sw.js",
   `

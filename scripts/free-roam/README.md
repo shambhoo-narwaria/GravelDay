@@ -1,6 +1,6 @@
 # Bengaluru Free Roam map
 
-GRAVELDAY.IO includes the North and Central city tiles. The game streams local files from `apps/web/public/maps/bengaluru/` at play time. The data uses a flat, metre-scale projection. Flyovers and streets share a driving surface. Elevated rail runs above it. The route planner runs locally. Use this map for gameplay only. It has no live traffic, turn restriction relations, or current closures.
+GRAVELDAY includes the North and Central city tiles. The game streams local files from `apps/web/public/maps/bengaluru/` at play time. The data uses a flat, metre-scale projection. Flyovers and streets share a driving surface. Elevated rail runs above it. The route planner runs locally. Use this map for gameplay only. It has no live traffic, turn restriction relations, or current closures.
 
 ## Road directions
 

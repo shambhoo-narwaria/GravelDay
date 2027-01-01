@@ -104,11 +104,13 @@ export class FreeRoamPhysics {
     CityTile,
     { id: number; roads: CityTile["roads"]; parks: Line[] }
   >();
+  cobbles = false;
   private surface(loaded: Map<string, Loaded>, rain: boolean): Surface {
     const c = this.car,
       x = cell(c.x),
       z = cell(c.z),
       id = key(x, z);
+    this.cobbles = false;
     const paved = rain && this.spec.monsoon ? "asphalt_wet" : "asphalt_dry";
     let edge = Infinity,
       park = false;
@@ -133,7 +135,10 @@ export class FreeRoamPhysics {
       }
       for (const r of features.roads) {
         edge = Math.min(edge, nearest(r.p, c).distance - r.widthM / 2);
-        if (edge < -0.15) return paved;
+        if (edge < -0.15) {
+          this.cobbles = r.name === "Church Street";
+          return paved;
+        }
       }
       park ||= features.parks.some((p) => pointIn(p, c.x, c.z));
     }

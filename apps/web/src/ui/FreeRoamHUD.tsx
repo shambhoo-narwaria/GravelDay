@@ -97,8 +97,10 @@ function CityMap({
       right = Math.max(...xs),
       top = Math.min(...zs),
       bottom = Math.max(...zs);
-    const gap = el.clientHeight < 320 ? 100 : 160;
-    const size = plan.route ? 140 : Math.min(5100, b.maxZ - b.minZ);
+    // Leave room for endpoint flags, map tools and attribution on small phones.
+    const compact = el.clientHeight < 320;
+    const gap = compact ? Math.min(130, el.clientHeight * 0.59) : 154;
+    const size = plan.route ? 100 : Math.min(1150, b.maxZ - b.minZ);
     const factor = fitScale(el, atlas);
     const zoom = clamp(
       Math.min(
@@ -109,8 +111,8 @@ function CityMap({
       100,
     );
     view.current = {
-      x: (left + right) / 2 - 17 / (factor * zoom),
-      z: (top + bottom) / 2 - 9 / (factor * zoom),
+      x: (left + right) / 2 + 14 / (factor * zoom),
+      z: (top + bottom) / 2 - (compact ? 2 : 6) / (factor * zoom),
       zoom,
     };
     if (!plan.route) {
@@ -125,23 +127,31 @@ function CityMap({
   };
   useEffect(() => {
     if (!radar) fit();
+    const fonts = document.fonts.ready;
+    let alive = true;
+    void fonts.then(() => {
+      if (alive) draw();
+    });
     const obs = new ResizeObserver(() => {
-      if (!radar && plan?.route) fit();
+      if (!radar) fit();
       else draw();
     });
     if (ref.current) obs.observe(ref.current);
     if (radar) draw();
     const id = radar ? window.setInterval(draw, 100) : 0;
     return () => {
+      alive = false;
       obs.disconnect();
       clearInterval(id);
     };
   }, [atlas, radar, plan]);
-  const zoom = (factor: number, dx = 0, dz = 0) => {
+  const zoom = (factor: number, dx = 0, dz = 0, panX = 0, panZ = 0) => {
     const v = view.current,
       z = clamp(v.zoom * factor, 0.72, 100);
-    v.x += (dx * (1 - v.zoom / z)) / scale.current;
-    v.z += (dz * (1 - v.zoom / z)) / scale.current;
+    const metres = 1 / Math.max(0.00001, scale.current);
+    const ratio = v.zoom / z;
+    v.x = clamp(v.x + (dx - (dx + panX) * ratio) * metres, b.minX, b.maxX);
+    v.z = clamp(v.z + (dz - (dz + panZ) * ratio) * metres, b.minZ, b.maxZ);
     v.zoom = z;
     draw();
   };
@@ -165,7 +175,11 @@ function CityMap({
         dist(q, other) / Math.max(2, dist(p, other)),
         (p.x + other.x) / 2,
         (p.z + other.z) / 2,
+        (q.x - p.x) / 2,
+        (q.z - p.z) / 2,
       );
+      points.set(ev.pointerId, q);
+      return;
     } else {
       view.current.x = clamp(
         view.current.x - (q.x - p.x) / scale.current,
@@ -188,11 +202,17 @@ function CityMap({
       a = scale.current;
     const point = { x: q.x / a + v.x, z: q.z / a + v.z };
     const rect = ev.currentTarget.getBoundingClientRect();
-    const hit = hits.current.find(
-      (h) =>
-        Math.abs(ev.clientX - rect.x - h.x) < h.w &&
-        Math.abs(ev.clientY - rect.y - h.z) < h.h,
-    );
+    const hit = hits.current
+      .filter(
+        (h) =>
+          Math.abs(ev.clientX - rect.x - h.x) < h.w &&
+          Math.abs(ev.clientY - rect.y - h.z) < h.h,
+      )
+      .sort(
+        (a, b) =>
+          dist(a, { x: ev.clientX - rect.x, z: ev.clientY - rect.y }) -
+          dist(b, { x: ev.clientX - rect.x, z: ev.clientY - rect.y }),
+      )[0];
     if (hit) {
       onSelect?.(hit.place);
       return;
@@ -211,7 +231,7 @@ function CityMap({
         onClick={() => g.roam?.action("KeyM")}
       >
         <canvas ref={ref} />
-        <span>M</span>
+        <span aria-hidden="true">M</span>
       </button>
     );
   return (
@@ -346,8 +366,8 @@ export function MapScreen({
     const p = start ? from : to,
       label = start ? "Start" : "Destination";
     const options: Label[] = [...heroes];
-    const places: Label[] = [...options, ...nightlife];
     if (start && current) options.unshift(current);
+    const places: Label[] = [...options, ...nightlife];
     if (p && !places.some((h) => h.name === p.name)) options.unshift(p);
     return (
       <div className={"route-field " + role}>
@@ -410,7 +430,7 @@ export function MapScreen({
         </h2>
         <span>
           {region === "north"
-            ? "North Bengaluru · 1:1"
+            ? "Bengaluru · 1:1"
             : region === "quick"
               ? "Hebbal · 1:1"
               : "Custom region · 1:1"}
@@ -477,7 +497,7 @@ export function MapScreen({
           )}
         </div>
         <div className="roam-actions">
-          <button className="red" onClick={drive} disabled={blocked}>
+          <button className="red" onClick={drive} disabled={blocked || same}>
             <Navigation size={17} />
             {driving
               ? to
@@ -529,7 +549,7 @@ export function MapScreen({
 function Guidance({ session: r }: { session: FreeRoam }) {
   const { route, gps, progress, car } = r;
   if (!gps) return null;
-  const left = route ? route.length - progress : dist(car, gps);
+  const left = route ? Math.max(0, route.length - progress) : dist(car, gps);
   const turn = route?.turns.find((t) => t.meters > progress + 3);
   const rejoin = r.offRoute || !route;
   const action = rejoin
@@ -556,15 +576,21 @@ function Guidance({ session: r }: { session: FreeRoam }) {
       ) : r.wrongWay && !rejoin ? (
         <Undo2 />
       ) : (
-        <ArrowUp style={{ transform: "rotate(" + angle + "rad)" }} />
+        <ArrowUp
+          style={{ "--bearing": angle + "rad" } as React.CSSProperties}
+        />
       )}
       <div>
         <strong>
           {action} {r.wrongWay && !rejoin ? "" : " · " + metersText(distance)}
         </strong>
         <div>
-          {turn?.street && !rejoin ? turn.street + " · " : ""}
-          {metersText(left)} to {gps.name}
+          {turn?.street && !rejoin && !r.wrongWay && turn.street !== gps.name
+            ? turn.street + " · "
+            : ""}
+          <bdi>
+            {metersText(left)} to {gps.name}
+          </bdi>
         </div>
       </div>
     </button>

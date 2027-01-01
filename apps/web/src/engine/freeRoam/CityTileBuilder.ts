@@ -120,11 +120,15 @@ function instances(
 function cleanRing(p: Line) {
   return p[0] === p.at(-2) && p[1] === p.at(-1) ? p.slice(0, -2) : p;
 }
-export function readableOnBothSides(material: T.MeshBasicMaterial) {
+export function readableOnBothSides(material: T.MeshBasicMaterial, columns = 1) {
+  // Mirror inside the selected atlas cell, never across adjacent shops.
+  material.customProgramCacheKey = () => "two-sided-sign-" + columns;
+  const count = columns.toFixed(1);
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <map_fragment>",
-      "diffuseColor*=texture2D(map,vec2(gl_FrontFacing?vMapUv.x:1.-vMapUv.x,vMapUv.y));",
+      `float mirroredU = (2.0 * floor(vMapUv.x * ${count}) + 1.0) / ${count} - vMapUv.x;
+       diffuseColor *= texture2D(map, vec2(gl_FrontFacing ? vMapUv.x : mirroredU, vMapUv.y));`,
     );
   };
 }
@@ -202,7 +206,7 @@ export class CityTileBuilder {
     private hubs: Hub[],
     private tileSize: number,
   ) {
-    readableOnBothSides(this.storefront);
+    readableOnBothSides(this.storefront, 2);
   }
   build(data: CityTile, g: Graphics) {
     const root = new T.Group(),
@@ -862,7 +866,7 @@ export class CityTileBuilder {
           side: T.DoubleSide,
         });
         this.bookshops.name = "Church Street shops";
-        readableOnBothSides(this.bookshops);
+        readableOnBothSides(this.bookshops, 4);
       }
       stone.add(root, this.paving);
       const readers: Items[] = [[], [], []];
@@ -928,7 +932,7 @@ export class CityTileBuilder {
             side: T.DoubleSide,
           });
           this.pubs.name = "Church Street nightlife";
-          readableOnBothSides(this.pubs);
+          readableOnBothSides(this.pubs, 2);
         }
         night.add(root, this.pubs);
         instances(root, new T.BoxGeometry(), this.party, bulbs);

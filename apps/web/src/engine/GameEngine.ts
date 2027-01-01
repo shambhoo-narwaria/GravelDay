@@ -1,3 +1,4 @@
+import { DrivePulses, pulse } from "./DrivePulses";
 import {
   type Tuning,
   FIXED_DT,
@@ -65,8 +66,8 @@ export class GameEngine {
   scenery!: ReturnType<typeof buildTrack>;
   settings = loadSettings();
   drive = readDrive();
-  private lastCurb = -1;
-  private lastImpact = -1;
+  private pulses = new DrivePulses();
+
   get manual() {
     return (
       (this.mode === "free" || (this.mode === "race" && this.tuning)) &&
@@ -99,24 +100,12 @@ export class GameEngine {
     this.input.shift = undefined;
     this.update();
   }
-  feedback(c: Vehicle) {
+  feedback(c: Vehicle, stone = false) {
     const data = telemetry(c);
     this.audio.car?.event(data);
-    if (this.replay || !this.input.mobile || !this.settings.haptics) return;
-    if (data.impactIntensity > 0.07 && c.phase - this.lastImpact > 0.21) {
-      this.vibrate(Math.round(15 + 30 * data.impactIntensity));
-      this.lastImpact = c.phase;
-    } else if (data.justShifted === "up" && data.rpm > 5750) this.vibrate(10);
-    else if (
-      data.surface === "curb" &&
-      data.speedMs > 3 &&
-      c.phase - this.lastCurb > 0.17
-    ) {
-      this.vibrate(8);
-      this.lastCurb = c.phase;
-    }
-    if (this.lastImpact > c.phase) this.lastImpact = -1;
-    if (this.lastCurb > c.phase) this.lastCurb = -1;
+    if (this.replay || !this.settings.haptics) return;
+    const ms = this.pulses.sample(data, c.phase, stone);
+    if (ms) this.vibrate(ms);
   }
   mood = new MoodTransition(this.settings.mood);
   get headlights() {
@@ -153,10 +142,8 @@ export class GameEngine {
   acc = 0;
   raf = 0;
   private vibrate(ms: number) {
-    if (this.settings.haptics && !this.replay && this.input.mobile)
-      try {
-        navigator.vibrate?.(ms);
-      } catch {}
+    if (this.settings.haptics && !this.replay)
+      pulse(ms, this.settings.pulseStrength, this.input.mobile);
   }
   constructor(
     public canvas: HTMLCanvasElement,
@@ -227,7 +214,7 @@ export class GameEngine {
     if (meta.date !== this.track.date) this.load(generate(meta));
     this.stats = new LapStats();
     this.input.clear();
-    this.lastImpact = this.lastCurb = -1;
+    this.pulses.reset();
     this.driveOpen = false;
     this.mode = replay ? "replay" : "race";
     this.replay = replay;
@@ -506,6 +493,8 @@ export class GameEngine {
     );
     this.audio.update(
       id < 0 || this.paused || this.mode === "finish" ? undefined : c,
+      false,
+      this.cam === 3,
     );
     const mood = this.mood.sample(this.settings.mood, now);
     this.renderer.applyMood(

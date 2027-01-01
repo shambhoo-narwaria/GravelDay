@@ -22,7 +22,7 @@ import { lapTime } from "@gravelday/shared";
 import { game, modal, ui } from "../store";
 import { best } from "../engine/GhostManager";
 import { PaceButton } from "./Challenge";
-import { Music } from "./Settings";
+import { Music } from "./Music";
 import { MapPath } from "./common";
 const menu = [
   ["Standings", Trophy],
@@ -69,7 +69,7 @@ export function Landing() {
       <div className="top">
         <div className="logo" dir="ltr">
           <span className="slashes" />
-          GRAVELDAY<span>.IO</span>
+          GRAVELDAY
         </div>
         <nav>
           <Music />

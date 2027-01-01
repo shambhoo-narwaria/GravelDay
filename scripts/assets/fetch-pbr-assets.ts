@@ -24,7 +24,7 @@ const env = {
 };
 const root = resolve("apps/web/public");
 const headers = {
-  "User-Agent": "GRAVELDAY.IO/1.0 (Bengaluru driving game local PBR build)",
+  "User-Agent": "GRAVELDAY/1.0 (Bengaluru driving game local PBR build)",
 };
 type FileInfo = { url: string; size: number; md5: string };
 const manifest: Record<string, string> = {};

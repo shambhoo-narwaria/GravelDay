@@ -6,11 +6,7 @@ import { bind, game, toast, ui } from "./store";
 import { MyClips, ReplayControls } from "./ui/ReplayControls";
 import { online } from "./api/online";
 import { invite } from "./api/online";
-import { Online, Position } from "./ui/Online";
-import { PaceCars } from "./ui/Challenge";
-import { Settings } from "./ui/Settings";
-import { Economy } from "./ui/Economy";
-import { Account, Archive, Standings } from "./ui/Accounts";
+const Menus = lazy(() => import("./ui/Menus"));
 import { api, refresh, report } from "./api/client";
 import { Landing } from "./ui/LandingOverlay";
 import { PhotoMode } from "./ui/PhotoMode";
@@ -20,6 +16,7 @@ const Roam = lazy(() => import("./ui/FreeRoamUI"));
 export function App() {
   const ref = useRef<HTMLCanvasElement>(null),
     [ready, set] = useState(false);
+  const racing = online((s) => s.racing);
   const { modal, notice, offline } = ui();
   useWakeLock(
     ready && (game.mode === "race" || game.mode === "free") && !game.paused,
@@ -42,17 +39,6 @@ export function App() {
         Date.now() - lastCheck > 30000
       )
         check();
-    const params = new URLSearchParams(location.search);
-    const verifyToken = params.get("verifyToken");
-    if (verifyToken) {
-      params.delete("verifyToken");
-      const qs = params.toString();
-      history.replaceState(null, "", location.pathname + (qs ? "?" + qs : ""));
-      void api("auth/verify-email", "POST", { token: verifyToken })
-        .then(() => refresh())
-        .then(() => toast("Email verified"))
-        .catch(report);
-    }
     }, 1000);
     const suspend = () => {
       g.input.suspend();
@@ -119,18 +105,13 @@ export function App() {
             ) : (
               <RaceHUD />
             )}
-            {["Garage", "Shop", "Crates", "Streak", "Nations Cup"].includes(
-              modal,
-            ) && <Economy key={game.track.date} page={modal} />}
-            <Position />
-            {(modal === "Friends" || modal === "Online") && (
-              <Online quick={modal === "Online"} />
+            {(racing ||
+              (modal &&
+                !["Free Roam", "My clips", "How to play"].includes(modal))) && (
+              <Suspense fallback={<div className="shade">Loading…</div>}>
+                <Menus modal={modal} racing={racing} />
+              </Suspense>
             )}
-            {modal === "Pace cars" && <PaceCars />}
-            {modal === "Settings" && <Settings />}
-            {modal === "Account" && <Account />}
-            {modal === "Archive" && <Archive />}
-            {modal === "Standings" && <Standings key={game.track.date} />}
             {modal === "My clips" && <MyClips />}
             {modal === "How to play" && <HowTo />}
             {offline && (

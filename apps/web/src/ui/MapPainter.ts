@@ -44,8 +44,17 @@ export function paintMap(
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   const b = atlas.manifest.boundsM,
     car = session?.car;
-  const v = radar && car ? car : view;
-  const a = radar ? w / 365 : fitScale(el, atlas) * view.zoom;
+  // Lead the radar along the car's heading and zoom out with speed.
+  const span =
+    radar && car ? 218 + Math.min(245, Math.abs(car.speedMs) * 5.5) : 365;
+  const v =
+    radar && car
+      ? {
+          x: car.x + Math.sin(car.yaw) * span * 0.13,
+          z: car.z - Math.cos(car.yaw) * span * 0.13,
+        }
+      : view;
+  const a = radar ? w / span : fitScale(el, atlas) * view.zoom;
   const { streets, overview } = atlas;
   const route = plan ? plan.route : session?.route;
   const progress = radar ? (session?.progress ?? 0) : 0;
@@ -172,9 +181,9 @@ export function paintMap(
           z = nz;
         }
       }
-      const width = Math.max([0.55, 1, 1.7][k], [5.2, 8, 12][k] * a);
+      const width = Math.max([0.92, 1.35, 2.1][k], [5.2, 8, 12][k] * a);
       if (a > 0.14 || k === 2) stroke("#11202e", width + 1.6);
-      stroke(["#45596c", "#708297", "#adb3b9"][k], width);
+      stroke(["#516982", "#7992aa", "#abbdd0"][k], width);
     }
   } else {
     c.beginPath();
@@ -202,9 +211,9 @@ export function paintMap(
       }
       c.lineTo(q.x, q.z);
     }
-    stroke("#062033", radar ? 8 : 9);
-    stroke("#09bad7", radar ? 5 : 6);
-    stroke("#70fff2", radar ? 2 : 2.6);
+    stroke("#071627", radar ? 8 : 10);
+    stroke("#008dd1", radar ? 5 : 7);
+    stroke("#57ffe0", radar ? 2.6 : 3.4);
     c.beginPath();
     const every = (radar ? 37 : 59) / a;
     let next = progress + every * 0.65;
@@ -225,7 +234,33 @@ export function paintMap(
         next += every;
       }
     }
-    stroke("#002943", 2);
+    stroke("#00364b", 2.1);
+    // Mark upcoming junctions without covering the route or its end pins.
+    let lastTurn = -Infinity;
+    let index = 1;
+    for (const turn of route.turns) {
+      if (
+        turn.meters <= progress + 3 ||
+        (turn.meters - progress) * a < 17 ||
+        (route.length - turn.meters) * a < 17 ||
+        (turn.meters - lastTurn) * a < 29
+      )
+        continue;
+      while (
+        index < route.points.length - 1 &&
+        route.points[index].meters < turn.meters
+      )
+        index++;
+      const p = route.points[index];
+      if (!p) break;
+      c.beginPath();
+      c.arc(p.x, p.z, (radar ? 3.1 : 4.6) / a, 0, Math.PI * 2);
+      c.fillStyle = "#edfffc";
+      c.fill();
+      stroke("#057080", 1.6);
+      lastTurn = turn.meters;
+      if (radar) break;
+    }
   }
   const dot = (p: XY, r: number, fill: string) => {
     c.beginPath();
@@ -292,6 +327,7 @@ export function paintMap(
     { x: w - 34, z: 100, w: 35, h: 105 },
     { x: w / 2, z: h - 12, w: 114, h: 14 },
     { x: 101, z: 28, w: 102, h: 25 },
+    { x: 56, z: h - 26, w: 58, h: 28 },
   ];
   function vacant(x: number, z: number, half: number, height: number) {
     return (
@@ -314,7 +350,7 @@ export function paintMap(
   ) {
     const name = place.name;
     const { x, z } = project(p);
-    c.font = "bold 12px Arial";
+    c.font = '700 12px "Inter Variable", Arial';
     const width = Math.min(w * 0.45, c.measureText(name).width + 18);
     const y = z + (below ? 1 : -1) * 16;
     const tz = below ? y + 23 : y - 23;
@@ -390,7 +426,7 @@ export function paintMap(
   ) {
     const { x, z } = project(p),
       y = z + offset;
-    c.font = "600 " + size + "px Arial";
+    c.font = "600 " + size + 'px "Inter Variable", Arial';
     const half = Math.min(85, c.measureText(name).width / 2) + 5,
       wide = half * Math.abs(Math.cos(rotation)) + 6,
       high = half * Math.abs(Math.sin(rotation)) + 11;

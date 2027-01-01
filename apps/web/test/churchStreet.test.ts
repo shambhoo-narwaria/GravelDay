@@ -68,27 +68,49 @@ test("Church Street keeps the driving corridor and junctions clear on both tiles
 
 import { nightlife } from "../src/engine/freeRoam/nightlife";
 import { pubFronts } from "../src/engine/freeRoam/PubFronts";
+import { TrafficFlow } from "../src/engine/freeRoam/TrafficFlow";
 import { Streets } from "../src/engine/freeRoam/Navigation";
-test("Friday Night venues are attached to mapped walls and accessible from Church Street",()=>{
- const streets=new Streets(JSON.parse(readFileSync(dir+"routes.json","utf8")));
- const signs=new Set<number>();
- for(const tile of [0,1]){
- const data:CityTile=JSON.parse(readFileSync(dir+"tiles/t_"+tile+"_14.json","utf8"));
- const guests:Items[]=[[],[],[]];
- pubFronts(data,[],[],[],guests,(_a,_b,height,_h,id,blade)=>{
- if(!blade&&id<nightlife.length){
- expect(height).toBeCloseTo(nightlife[id].floor*3.65);
- signs.add(id);
- }
- });
- for(const [x,,z] of guests.flat()){
- const nearestRoad=Math.min(...data.roads.map(r=>nearest(r.p,{x,z}).distance-r.widthM/2));
- expect(nearestRoad).toBeGreaterThan(.15);
- }
- for(const venue of nightlife.filter(v=>Math.floor(v.x/tileSize)===tile)){
- expect(Math.min(...data.roads.filter(isChurch).map(r=>nearest(r.p,venue).distance))).toBeLessThan(.7);
- expect(streets.route(heroes[0],venue)).toBeDefined();
- }
- }
- expect(signs.size).toBe(nightlife.length);
+test("Friday Night venues are attached to mapped walls and accessible from Church Street", () => {
+  const streets = new Streets(
+    JSON.parse(readFileSync(dir + "routes.json", "utf8")),
+  );
+  const traffic = new TrafficFlow(streets);
+  traffic.step(nightlife[0], -1.33, 0.04, 19);
+  expect(
+    traffic.lights.some((j) => Math.hypot(j.x - 302.2, j.z - 7132.8) < 1),
+  ).toBe(false);
+  const signs = new Set<number>();
+  for (const tile of [0, 1]) {
+    const data: CityTile = JSON.parse(
+      readFileSync(dir + "tiles/t_" + tile + "_14.json", "utf8"),
+    );
+    const guests: Items[] = [[], [], []];
+    pubFronts(data, [], [], [], guests, (_a, _b, height, _h, id, blade) => {
+      if (!blade && id < nightlife.length) {
+        expect(height).toBeCloseTo(nightlife[id].floor * 3.65);
+        signs.add(id);
+      }
+    });
+    for (const [x, , z] of guests.flat()) {
+      const nearestRoad = Math.min(
+        ...data.roads.map(
+          (r) => nearest(r.p, { x, z }).distance - r.widthM / 2,
+        ),
+      );
+      expect(nearestRoad).toBeGreaterThan(0.15);
+    }
+    for (const venue of nightlife.filter(
+      (v) => Math.floor(v.x / tileSize) === tile,
+    )) {
+      expect(
+        Math.min(
+          ...data.roads
+            .filter(isChurch)
+            .map((r) => nearest(r.p, venue).distance),
+        ),
+      ).toBeLessThan(0.7);
+      expect(streets.route(heroes[0], venue)).toBeDefined();
+    }
+  }
+  expect(signs.size).toBe(nightlife.length);
 });

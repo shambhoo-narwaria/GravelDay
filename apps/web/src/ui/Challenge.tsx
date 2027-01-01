@@ -208,7 +208,7 @@ export function Results() {
   const medal = level ? t(medals[level - 1]) : "";
   const share = async () => {
     const text = [
-      "GRAVELDAY.IO · " + track.name + " · " + track.date,
+      "GRAVELDAY · " + track.name + " · " + track.date,
       lapTime(ms) + (level ? " · " + medal : ""),
       stats.cleanCount +
         "/" +

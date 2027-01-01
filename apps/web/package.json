@@ -9,6 +9,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^6.0.2",
     "@fontsource/barlow-condensed": "^5.2.0",
     "@fontsource/noto-sans-kannada": "^6.0.0",
     "@gravelday/shared": "workspace:*",

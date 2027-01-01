@@ -62,8 +62,8 @@ for (const [width, height, hasTouch] of [
       });
     }
     await photo("home");
-    assert.equal(await p.title(), "GRAVELDAY.IO • Daily Rally");
-    assert.equal(await p.locator(".logo").textContent(), "GRAVELDAY.IO");
+    assert.equal(await p.title(), "GRAVELDAY • Daily Rally");
+    assert.equal(await p.locator(".logo").textContent(), "GRAVELDAY");
     const manifest = await (
       await p.request.get(new URL("/manifest.json", p.url()).href)
     ).json();

@@ -1,4 +1,4 @@
-# GRAVELDAY.IO graphics upgrade
+# GRAVELDAY graphics upgrade
 
 ## Playing and tuning
 

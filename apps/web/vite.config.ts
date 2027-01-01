@@ -18,6 +18,20 @@ function installedAssets() {
   }
 }
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      output: {
+        onlyExplicitManualChunks: true,
+        manualChunks(id) {
+          if (id.endsWith("/three/build/three.core.js")) return "three-core";
+          if (id.endsWith("/three/build/three.module.js"))
+            return "three-renderer";
+          if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id))
+            return "react";
+        },
+      },
+    },
+  },
   plugins: [react(), tailwindcss()],
   define: {
     __PBR_FILES__: JSON.stringify(installedAssets()),

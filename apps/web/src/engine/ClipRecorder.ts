@@ -16,7 +16,7 @@ export class ClipRecorder {
     const file = this.pending;
     if (!file) return;
     try {
-      await navigator.share({ files: [file], title: "GRAVELDAY.IO" });
+      await navigator.share({ files: [file], title: "GRAVELDAY" });
       this.pending = undefined;
     } catch (err) {
       if (!(err instanceof DOMException && err.name === "AbortError"))
@@ -129,7 +129,7 @@ export class ClipRecorder {
     ctx.fillStyle = "#fff7ef";
     ctx.textAlign = "center";
     ctx.fillText(
-      "GRAVELDAY.IO  ·  " +
+      "GRAVELDAY  ·  " +
         lapTime(g.sim.lapTimeMs) +
         "  ·  " +
         g.track.name.toUpperCase(),

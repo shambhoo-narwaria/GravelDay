@@ -9,7 +9,7 @@ let reported = false;
 function fallback() {
   if (!reported)
     console.info(
-      "GRAVELDAY.IO uses local procedural materials. Run pnpm assets:fetch:pbr for Poly Haven photographs.",
+      "GRAVELDAY uses local procedural materials. Run pnpm assets:fetch:pbr for Poly Haven photographs.",
     );
   reported = true;
 }

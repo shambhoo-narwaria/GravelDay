@@ -100,6 +100,7 @@ export class FreeRoam {
         continue;
       this.hidden.add(obj);
     }
+    this.root.matrixAutoUpdate = false;
     this.root.name = "Free Roam";
     r.world.add(this.root);
     r.camera.far = 3200;
@@ -303,7 +304,8 @@ export class FreeRoam {
       }
       this.ribbon.update(
         this.progress,
-        this.game.settings.reducedMotion ? 0 : now * 0.002,
+        this.game.settings.reducedMotion ? 0 : now * 0.003,
+        car.speedMs,
       );
     }
     const end = route?.end ?? gps;
@@ -433,7 +435,7 @@ export class FreeRoam {
           g.settings.mood === "Monsoon Dusk",
           this.traffic?.flow,
         );
-        g.feedback(c);
+        g.feedback(c, this.physics.cobbles);
         if (q !== "Potato") g.effects.update(c, 0.072);
       }
       if (now > this.sampleTime) this.locationUpdate(now);
@@ -473,7 +475,7 @@ export class FreeRoam {
       if (!paused) this.traffic?.update(c, c.yaw, dt, q, g.input.mobile);
       g.renderer.draw(g.model.root.position, this.city.lighting, true);
     }
-    g.audio.update(paused ? undefined : c);
+    g.audio.update(paused ? undefined : c, this.physics.cobbles, g.cam === 3);
     if (now - g.uiLast >= 55) {
       g.uiLast = now;
       g.update();

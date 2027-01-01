@@ -526,11 +526,6 @@ html[lang="kn"] :is(button, .tag, h2, h3, .section, label, .line) {
   .home .hero {
     gap: 3px;
   }
-  .home .pace-link {
-    position: absolute;
-    right: 20px;
-    bottom: 68px;
-  }
   .hud .mini {
     width: 54px;
   }

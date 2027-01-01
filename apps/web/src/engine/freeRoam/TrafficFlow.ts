@@ -19,8 +19,11 @@ export type Driver = XY & {
   yaw: number;
   brake: boolean;
 };
+function crosses(yaw: number, axis: number) {
+  return Math.abs(Math.cos(yaw - axis)) < 0.71;
+}
 export function phase(j: Junction, yaw: number, t: number) {
-  const group = Math.abs(Math.cos(yaw - j.arms[0].yaw)) < 0.71 ? 1 : 0;
+  const group = crosses(yaw, j.arms[0].yaw) ? 1 : 0;
   const seconds = (t + (j.id % 24) + group * 12) % 24;
   return seconds < 9 ? "green" : seconds < 11 ? "amber" : "red";
 }
@@ -105,7 +108,13 @@ export class TrafficFlow {
     this.lights.length = 0;
     this.nodes.clear();
     for (const [id, branches] of arms) {
-      if (branches.length < 3) continue;
+      // A shallow fork has no conflicting phase. Its inner kerb can
+      // overlap the adjacent lane, so do not put a signal there.
+      if (
+        branches.length < 3 ||
+        !branches.some((a) => crosses(a.yaw, branches[0].yaw))
+      )
+        continue;
       const width = Math.max(...branches.map((a) => a.width));
       const j = {
         x: r.x(id),

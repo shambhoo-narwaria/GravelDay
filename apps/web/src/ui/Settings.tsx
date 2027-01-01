@@ -1,34 +1,11 @@
 import { DrivePanel } from "./DrivePanel";
 import { MoodSelector } from "./MoodSelector";
-import { SkipForward, Volume2, VolumeX } from "lucide-react";
 import { game as g, settings, toast, modal } from "../store";
 import { songs } from "../engine/AudioEngine";
 import { cameras } from "../engine/CameraRig";
 import { languages, t } from "../i18n";
 import { Modal } from "./common";
 import { trackSchema, validateTrack } from "@gravelday/shared";
-export function Music() {
-  const s = g.settings;
-  return (
-    <div className="music">
-      <button
-        title="Toggle audio"
-        onClick={() => settings({ muted: !s.muted })}
-      >
-        {s.muted ? <VolumeX /> : <Volume2 />}
-        <span>
-          {s.song + 1}/6 · {songs[s.song]}
-        </span>
-      </button>
-      <button
-        title="Next song"
-        onClick={() => settings({ song: (s.song + 1) % 6 })}
-      >
-        <SkipForward />
-      </button>
-    </div>
-  );
-}
 async function requestTilt() {
   try {
     if (!window.isSecureContext) {
@@ -60,7 +37,15 @@ async function custom(file: File) {
 export function Settings() {
   const s = g.settings;
   function range(
-    k: "master" | "sfx" | "music" | "size" | "opacity" | "strength",
+    k:
+      | "master"
+      | "carVolume"
+      | "pulseStrength"
+      | "sfx"
+      | "music"
+      | "size"
+      | "opacity"
+      | "strength",
     name: string,
     min = 0,
     max = 1,
@@ -182,6 +167,7 @@ export function Settings() {
       </div>
       {range("master", "Master")}
       {range("sfx", "Effects")}
+      {range("carVolume", "Car sound")}
       {range("music", "Music")}
       <label>
         {t("Soundtrack")}
@@ -266,6 +252,7 @@ export function Settings() {
           </label>
         ))}
       </div>
+      {s.haptics && range("pulseStrength", "Vibration strength")}
       {range("size", "Button size", 75, 150, 5)}
       {range("opacity", "Button opacity", 30, 100, 5)}
       <label>

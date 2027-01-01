@@ -1,4 +1,4 @@
-GRAVELDAY.IO Bengaluru map database
+GRAVELDAY Bengaluru map database
 
 Map data © OpenStreetMap contributors
 https://www.openstreetmap.org/copyright
