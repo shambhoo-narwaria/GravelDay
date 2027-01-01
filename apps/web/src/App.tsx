@@ -72,10 +72,16 @@ export function App() {
     };
     const visibility = () => (document.hidden ? suspend() : g.input.resume());
     const onNetwork = () => check();
+    const blockContextMenu = (e: MouseEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("input, textarea, a")) return;
+      e.preventDefault();
+    };
     document.addEventListener("visibilitychange", visibility);
     addEventListener("blur", suspend);
     addEventListener("offline", onNetwork);
     addEventListener("online", onNetwork);
+    addEventListener("contextmenu", blockContextMenu);
     check(true);
     const params = new URLSearchParams(location.search);
     const verifyToken = params.get("verifyToken");
@@ -96,12 +102,13 @@ export function App() {
       clearInterval(interval);
       removeEventListener("online", onNetwork);
       removeEventListener("offline", onNetwork);
+      removeEventListener("contextmenu", blockContextMenu);
       g.dispose();
     };
   }, []);
   return (
     <>
-      <canvas ref={ref} id="world" />
+      <canvas ref={ref} id="world" onContextMenu={(e) => e.preventDefault()} />
       {ready && game.photo ? (
         <PhotoMode />
       ) : (

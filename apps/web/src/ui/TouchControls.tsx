@@ -56,6 +56,7 @@ function PadButton({ control, label }: { control: Control; label: string }) {
       className={"pad-" + control}
       aria-label={t(label)}
       aria-pressed={touch.held(control)}
+      onContextMenu={(e) => e.preventDefault()}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.preventDefault();
@@ -94,6 +95,7 @@ export function TouchControls() {
       className={"pedals" + (s.leftHanded ? " swapped" : "")}
       dir="ltr"
       style={{ opacity: s.opacity / 100 }}
+      onContextMenu={(e) => e.preventDefault()}
     >
       <div className="steering-pad">
         {s.steering === "drag" ? (
