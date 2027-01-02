@@ -273,3 +273,90 @@ test("only a nearby resident on the same street answers a wave, with cooldown", 
   expect(city.neighbor({ x: 0, z: 0 })).toBe(b);
   expect(city.neighbor({ x: 10, z: 0 })).toBeUndefined();
 });
+
+test("police pursuit builds bust progress when boxed in at low speed and fires onBusted", () => {
+  const heat = new Heat();
+  heat.enabled = true;
+  heat.raise();
+  const busted = vi.fn();
+  const cop = { v: { x: 4, z: 0, y: 0, yaw: 0, speed: 0 }, at: 0, next: 999 };
+  const city = Object.assign(Object.create(CityLife.prototype), {
+    heat,
+    police: [cop],
+    flow: { cars: [], special: [cop.v], roads: { route: () => undefined } },
+    time: 0,
+    siren: 0,
+    bustProgress: 0,
+    onBusted: busted,
+    danger: { clear: () => {} },
+    endConversation: () => {},
+  }) as CityLife & {
+    pursuit: (
+      p: { x: number; z: number; y?: number },
+      dt: number,
+      tiles: Map<string, never>,
+      speedMs?: number,
+    ) => boolean;
+  };
+  const tiles = new Map<string, never>();
+  // Moving fast prevents busting
+  city.pursuit({ x: 0, z: 0, y: 0 }, 1.5, tiles, 12);
+  expect(city.bustProgress).toBe(0);
+  // Stopped within 11m of a patrol SUV builds bust progress and busts after 3.5s
+  city.pursuit({ x: 0, z: 0, y: 0 }, 1.75, tiles, 0);
+  expect(city.bustProgress).toBeCloseTo(0.5, 2);
+  expect(busted).not.toHaveBeenCalled();
+  city.pursuit({ x: 0, z: 0, y: 0 }, 1.8, tiles, 0);
+  expect(busted).toHaveBeenCalledOnce();
+  expect(heat.stars).toBe(0);
+  expect(city.bustProgress).toBe(0);
+});
+
+test("GTA carjack pull-out ejects the seated driver stumbling and fleeing away from the door", () => {
+  const city = Object.assign(Object.create(CityLife.prototype), {
+    walkers: [],
+    walkersVisible: 0,
+    nextWalker: 1,
+    time: 10,
+  }) as CityLife & {
+    walkers: {
+      id: number;
+      x: number;
+      z: number;
+      hitUntil: number;
+      fleeUntil: number;
+    }[];
+  };
+  city.ejectDriver({ x: 100, z: 200, yaw: 0, seed: 42, side: -1 });
+  expect(city.walkers).toHaveLength(1);
+  const npc = city.walkers[0];
+  expect(npc.id).toBe(42);
+  expect(npc.x).toBeLessThan(99);
+  expect(npc.hitUntil).toBeGreaterThan(10.3);
+  expect(npc.fleeUntil).toBeGreaterThan(15);
+
+  const { c, step } = walk();
+  const order: string[] = [];
+  c.onPullOut = () => order.push("pull");
+  c.onApproach = () => order.push("approach");
+  c.onBoard = () => order.push("board");
+  c.nearbyCar = {
+    kind: "traffic",
+    slot: "supercar",
+    driver: {
+      x: -2,
+      z: 0,
+      yaw: 0,
+      speed: 0,
+      brake: false,
+    } as import("../src/engine/freeRoam/TrafficFlow").Driver,
+    x: -2,
+    z: 0,
+    yaw: 0,
+    distance: 1.5,
+    label: "Street Supercar",
+  };
+  c.enterCar();
+  step(180);
+  expect(order).toEqual(["pull", "approach", "board"]);
+});

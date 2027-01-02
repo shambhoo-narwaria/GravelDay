@@ -76,6 +76,8 @@ type Cop = { v: Driver; route?: Route; at: number; next: number };
 export class CityLife {
   readonly heat = new Heat();
   ambient = true;
+  bustProgress = 0;
+  onBusted?: () => void;
   private nextWalker = 0;
   onContact?: (speed:number)=>void;
   private contactAfter=0;
@@ -169,6 +171,58 @@ export class CityLife {
   witnessCrash(s: XY & { power: number }, y: number) {
     this.danger.crash({ x: s.x, z: s.z, y }, s.power, this.time);
   }
+  // GTA carjack pull-out: spawn the exact seated NPC driver stumbling out the driver-side
+  // door and sprinting away in panic while Dante & Layla take over the vehicle.
+  ejectDriver(opts: {
+    x: number;
+    z: number;
+    yaw: number;
+    seed: number;
+    side?: -1 | 1;
+  }) {
+    const side = opts.side ?? -1;
+    const cos = Math.cos(opts.yaw);
+    const sin = Math.sin(opts.yaw);
+    const outX = cos * side;
+    const outZ = sin * side;
+    const start = {
+      x: opts.x + outX * 1.18,
+      z: opts.z + outZ * 1.18,
+    };
+    const end = {
+      x: start.x + outX * 18 - sin * 12,
+      z: start.z + outZ * 18 + cos * 12,
+    };
+    const fleeYaw = Math.atan2(end.x - start.x, -(end.z - start.z));
+    const ejected: Walker = {
+      a: start,
+      b: end,
+      x: start.x,
+      z: start.z,
+      along: 0.02,
+      dir: 1,
+      wait: 0,
+      dodge: 0,
+      id: Math.abs(opts.seed) || this.nextWalker++,
+      yaw: fleeYaw,
+      traveled: 0,
+      greetUntil: -1,
+      nextLook: this.time + 12,
+      passing: 0,
+      outside: side,
+      alertUntil: this.time + 8.5,
+      fleeUntil: this.time + 7.5,
+      hitUntil: this.time + 0.52,
+      lookX: opts.x,
+      lookZ: opts.z,
+    };
+    // Insert at front so the pushed-out driver is always visible even at pedestrian cap
+    this.walkers.unshift(ejected);
+    this.walkersVisible = Math.min(
+      this.walkers.length,
+      Math.max(this.walkersVisible, 1),
+    );
+  }
   horn(p: XY) {
     this.hornTime = this.time;
     for (const v of this.flow?.cars ?? [])
@@ -189,6 +243,7 @@ export class CityLife {
     this.danger.clear();
     this.endConversation();
     this.siren = 0;
+    this.bustProgress = 0;
     this.heat.clear();
     this.police.length = 0;
     if (this.flow) this.flow.special.length = 0;
@@ -376,10 +431,16 @@ export class CityLife {
     m.setMatrixAt(m.count, o.matrix);
     m.setColorAt(m.count++, this.color.setHex(color));
   }
-  private pursuit(p: XY, dt: number, tiles: Map<string, Loaded>) {
+  private pursuit(
+    p: XY,
+    dt: number,
+    tiles: Map<string, Loaded>,
+    playerSpeedMs = Infinity,
+  ) {
     const flow = this.flow;
     if (!flow) return false;
     let seen = false;
+    let closeCop = false;
     if (this.police.length < this.heat.stars) {
       const src = flow.cars.find(
         (v) =>
@@ -407,6 +468,7 @@ export class CityLife {
       const v = cop.v,
         d = dist(p, v);
       this.siren = Math.max(this.siren, Math.max(0, 1 - d / 170) * 2.6);
+      if (d < 11 && Math.abs((p.y ?? 0) - (v.y ?? 0)) < 2.2) closeCop = true;
       if (d < 105 && Math.abs((p.y ?? 0) - (v.y ?? 0)) < 3 && !seen) {
         seen = true;
         for (let i = 1; i < 8 && seen; i++)
@@ -446,29 +508,16 @@ export class CityLife {
         v.y = q.y;
         v.yaw = q.yaw;
       } else v.speed = 0;
-      for (const s of [-1, 1])
-        this.box(
-          v.x + Math.cos(v.yaw) * s * 0.91,
-          (v.y ?? 0) + 0.7,
-          v.z + Math.sin(v.yaw) * s * 0.91,
-          0.05,
-          0.28,
-          2.8,
-          0x122848,
-          v.yaw,
-        );
-      const flash = Math.floor(this.time * 6) % 2;
-      for (const s of [-1, 1])
-        this.box(
-          v.x + Math.cos(v.yaw) * s * 0.31,
-          (v.y ?? 0) + 1.6,
-          v.z + Math.sin(v.yaw) * s * 0.31,
-          0.6,
-          0.18,
-          0.26,
-          s > 0 === !!flash ? 0xff1728 : 0x156aff,
-          v.yaw,
-        );
+    }
+    if (this.heat.stars > 0 && closeCop && playerSpeedMs < 1.8) {
+      this.bustProgress = Math.min(1, this.bustProgress + dt / 3.5);
+      if (this.bustProgress >= 1) {
+        this.clear();
+        this.onBusted?.();
+        return false;
+      }
+    } else {
+      this.bustProgress = Math.max(0, this.bustProgress - dt * 1.5);
     }
     if (this.heat.tick(dt, seen)) {
       this.clear();
@@ -633,6 +682,43 @@ export class CityLife {
           blocked = true;
           break;
         }
+      if (!blocked && this.flow) {
+        const hitParkedCar = (car: {
+          x: number;
+          z: number;
+          y?: number;
+          yaw: number;
+          kind: string;
+          length?: number;
+          radius?: number;
+        }) => {
+          if (Math.abs((car.y ?? 0) - (p.y ?? 0)) > 2) return false;
+          const halfLen =
+            (car.length ?? (car.kind === "bus" ? 9.4 : car.kind === "auto" ? 2.5 : car.kind === "bike" ? 1.9 : 4.2)) *
+              0.5 +
+            0.35;
+          const halfW =
+            (car.radius ?? (car.kind === "bus" ? 1.3 : car.kind === "bike" ? 0.55 : 0.96)) +
+            0.35;
+          const dxCar = x - car.x;
+          const dzCar = z - car.z;
+          const sinCar = Math.sin(car.yaw);
+          const cosCar = Math.cos(car.yaw);
+          const alongCar = dxCar * sinCar - dzCar * cosCar;
+          const sideCar = dxCar * cosCar + dzCar * sinCar;
+          return Math.abs(alongCar) < halfLen && Math.abs(sideCar) < halfW;
+        };
+        if (this.flow.parkedPlayerCar && hitParkedCar(this.flow.parkedPlayerCar)) {
+          blocked = true;
+        } else {
+          for (const ep of this.flow.extraParked) {
+            if (hitParkedCar(ep)) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+      }
       if (blocked) {
         // Keep the character visible at their last safe position. Run along
         // the pavement if a shop wall prevents the sideways step.
@@ -722,7 +808,12 @@ export class CityLife {
           0xcbfff2,
         );
     }
-    const escaped = this.pursuit(p, dt, tiles);
+    const playerSpeedMs = vehicle
+      ? Math.hypot(vehicle.vx, vehicle.vz)
+      : sprinting
+        ? 6
+        : 0;
+    const escaped = this.pursuit(p, dt, tiles, playerSpeedMs);
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     return escaped;

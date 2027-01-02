@@ -62,13 +62,20 @@ import {
   heroFile,
   originalPaint,
   keepOriginal,
+  applyHeroVariantFromPool,
 } from "../engine/car/HeroCarBuilder";
+import {
+  buyHeroPaint,
+  equipHeroPaint,
+  getHeroPaints,
+} from "../engine/freeRoam/registry/HeroPaintStore";
 import { save, factors } from "../engine/story/SaveManager";
 import { modes } from "../engine/story/GameModeManager";
 function Garage({ items }: { items: Item[] }) {
   const [car, C] = useState(game.car),
     [paint, P] = useState(game.paint),
     [tab, T] = useState(0),
+    [heroFinishes, setHeroFinishes] = useState(() => getHeroPaints()),
     [, setStoryTick] = useState(0);
   useEffect(() => save.subscribe(() => setStoryTick((v) => v + 1)), []);
   const owned = (type: string, id: number) =>
@@ -101,14 +108,97 @@ function Garage({ items }: { items: Item[] }) {
         {cars[car]} · {paints[paint][0]}
       </p>
       {heroFile && car === 0 ? (
-        <label>
-          <input
-            type="checkbox"
-            defaultChecked={originalPaint()}
-            onChange={(e) => keepOriginal(e.target.checked)}
-          />{" "}
-          Keep Original
-        </label>
+        <>
+          <label>
+            <input
+              type="checkbox"
+              defaultChecked={originalPaint()}
+              onChange={(e) => keepOriginal(e.target.checked)}
+            />{" "}
+            Keep Original
+          </label>
+          <div
+            style={{
+              padding: "8px 10px",
+              borderRadius: 8,
+              background: "rgba(15, 23, 42, 0.72)",
+              border: "1px solid rgba(148, 163, 184, 0.24)",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                color: "#cbd5e1",
+                marginBottom: 6,
+                display: "flex",
+                justifyContent: "space-between",
+              }}
+            >
+              <span>Hero Finishes (5)</span>
+              <span style={{ color: "#94a3b8", fontWeight: 500 }}>
+                {heroFinishes.find((f) => f.equipped)?.label}
+              </span>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {heroFinishes.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  title={`${f.label}${f.owned ? " (Owned)" : ` — ${f.cost ?? 0} coins`}`}
+                  onClick={() => {
+                    if (f.owned) {
+                      equipHeroPaint(f.id);
+                    } else {
+                      const coins = ui.getState().me?.coins;
+                      const res = buyHeroPaint(f.id, coins);
+                      if (!res.ok) {
+                        toast(`Need ${res.cost} coins to unlock ${f.label}`);
+                        return;
+                      }
+                      toast(`Unlocked ${f.label}`);
+                    }
+                    keepOriginal(false);
+                    applyHeroVariantFromPool(game.model.root, f.id);
+                    setHeroFinishes(getHeroPaints());
+                  }}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "4px 7px",
+                    borderRadius: 7,
+                    fontSize: 11,
+                    border: f.equipped
+                      ? "1.5px solid #38bdf8"
+                      : "1px solid rgba(148,163,184,0.3)",
+                    background: f.equipped
+                      ? "rgba(14, 116, 144, 0.42)"
+                      : "rgba(30, 41, 59, 0.72)",
+                    color: "#f8fafc",
+                    cursor: "pointer",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 14,
+                      height: 14,
+                      borderRadius: 4,
+                      background: f.primary,
+                      border: `2px solid ${f.accent ?? "#e2e8f0"}`,
+                      display: "inline-block",
+                    }}
+                  />
+                  {!f.owned && (
+                    <span style={{ fontSize: 10, color: "#fbbf24" }}>
+                      {f.cost}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
       ) : heroFile ? null : (
         <small style={{ fontSize: 13, color: "#c3bdca" }}>
           Add a custom model at /models/cars/hero-car.glb

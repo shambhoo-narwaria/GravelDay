@@ -34,6 +34,10 @@ const SHARED_ANIM_URLS: Record<string, string> = {
 };
 
 const loadCache = new Map<CharacterRole, Promise<LoadedTemplate>>();
+const cityLoadCache = new Map<
+  CharacterRole,
+  Promise<{ scene: T.Group; sharedMaterial: T.Material; animations: T.AnimationClip[] }>
+>();
 let sharedAnimsCache: Promise<T.AnimationClip[]> | undefined;
 
 export function makeInPlaceClip(clip: T.AnimationClip): T.AnimationClip {
@@ -134,35 +138,70 @@ export async function loadCharacterGltf(
   return task;
 }
 
-export async function cloneCharacterScene(
-  role: CharacterRole,
-  crowd = false,
-): Promise<LoadedTemplate> {
-  const [{ clone }, template] = await Promise.all([
-    import("three/examples/jsm/utils/SkeletonUtils.js"),
-    loadCharacterGltf(role),
-  ]);
-  if (crowd) {
-    const { GLTFLoader } = await import(
-      "three/examples/jsm/loaders/GLTFLoader.js"
-    );
+// Deduplicated loader for lightweight city-boy.glb / city-girl.glb sharing the
+// exact cached GPU diffuse material from boy.glb / girl.glb across Crowd, TrafficDrivers,
+// and DriverModelRegistry with zero duplicate fetches or texture allocations.
+export async function loadCityCharacterGltf(role: CharacterRole): Promise<{
+  scene: T.Group;
+  sharedMaterial: T.Material;
+  animations: T.AnimationClip[];
+}> {
+  const existing = cityLoadCache.get(role);
+  if (existing) return existing;
+  const task = (async () => {
+    const [{ GLTFLoader }, template] = await Promise.all([
+      import("three/examples/jsm/loaders/GLTFLoader.js"),
+      loadCharacterGltf(role),
+    ]);
     const low = await new GLTFLoader().loadAsync(
       "/models/characters/city-" + role + ".glb",
     );
     const source = template.scene.getObjectByProperty(
       "isSkinnedMesh",
       true,
-    ) as T.SkinnedMesh;
+    ) as T.SkinnedMesh | undefined;
     const actor = low.scene.getObjectByProperty(
       "isSkinnedMesh",
       true,
-    ) as T.SkinnedMesh;
-    actor.material = source.material;
+    ) as T.SkinnedMesh | undefined;
+    const sharedMaterial =
+      source?.material instanceof T.Material
+        ? source.material
+        : new T.MeshStandardMaterial({ color: 0xc99c7a, roughness: 0.72 });
+    if (actor) {
+      actor.material = sharedMaterial;
+      actor.castShadow = false;
+      actor.receiveShadow = true;
+      actor.frustumCulled = false;
+    }
     return {
-      scene: clone(low.scene) as T.Group,
-      animations: template.animations,
+      scene: low.scene,
+      sharedMaterial,
+      animations: (low.animations ?? []).length
+        ? low.animations.map(makeInPlaceClip)
+        : template.animations,
+    };
+  })().catch((e) => {
+    cityLoadCache.delete(role);
+    throw e;
+  });
+  cityLoadCache.set(role, task);
+  return task;
+}
+
+export async function cloneCharacterScene(
+  role: CharacterRole,
+  crowd = false,
+): Promise<LoadedTemplate> {
+  const { clone } = await import("three/examples/jsm/utils/SkeletonUtils.js");
+  if (crowd) {
+    const city = await loadCityCharacterGltf(role);
+    return {
+      scene: clone(city.scene) as T.Group,
+      animations: city.animations,
     };
   }
+  const template = await loadCharacterGltf(role);
   return {
     scene: clone(template.scene) as T.Group,
     animations: template.animations,

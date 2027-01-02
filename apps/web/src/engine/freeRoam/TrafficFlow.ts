@@ -10,6 +10,12 @@ import {
 } from "./TrafficDynamics";
 import { dist, type XY } from "./mapData";
 import type { Streets } from "./Navigation";
+import {
+  VEHICLE_CONFIGS,
+  pickTrafficVariant,
+  type AmbientVehicleTypeId,
+  type DriverTypeId,
+} from "./registry";
 export const kinds = ["car", "bike", "auto", "bus"] as const;
 export type Kind = (typeof kinds)[number];
 export const sizes = { car: 4.1, bike: 1.85, auto: 2.48, bus: 9.4 };
@@ -20,6 +26,10 @@ type Edge = { a: number; b: number; way: number; len: number; yaw: number };
 export type Driver = XY & {
   kind: Kind;
   paint: number;
+  variantId?: string;
+  driverGender?: DriverTypeId;
+  driverSeed?: number;
+  driverEjected?: boolean;
   boarding?: boolean;
   speed: number;
   cruise: number;
@@ -93,6 +103,7 @@ export class TrafficFlow {
   private cursor = 0;
   private serial = 0;
   private next = 0;
+  private recentVariants: Partial<Record<AmbientVehicleTypeId, string[]>> = {};
   constructor(readonly roads: Streets) {}
   private edge(a: number, b: number, way: number) {
     const r = this.roads,
@@ -290,6 +301,30 @@ export class TrafficFlow {
         ({ car: 10.3, bike: 11.7, auto: 8, bus: 8.7 }[kind] +
           (this.serial % 4) * 0.65) *
         (f?.speedScale ?? 1);
+      const paint = this.serial % 28;
+      const regType: AmbientVehicleTypeId =
+        kind === "bus"
+          ? "bus"
+          : kind === "auto"
+            ? "auto"
+            : kind === "bike"
+              ? paint % 2 === 0
+                ? "bike"
+                : "scooter"
+              : "car";
+      const zoneId = a.z < -8500 ? "airport_corridor" : undefined;
+      const recent = (this.recentVariants[regType] ??= []);
+      const picked = pickTrafficVariant(regType, {
+        zoneId,
+        recentVariantIds: recent,
+      });
+      recent.push(picked.id);
+      if (recent.length > 4) recent.shift();
+      const genderWeights = VEHICLE_CONFIGS[regType].driverGenderWeights;
+      const driverGender: DriverTypeId =
+        ((this.serial * 29) % 100) < genderWeights.city_girl
+          ? "city_girl"
+          : "city_boy";
       const car: Driver = {
         ...a,
         path,
@@ -297,7 +332,10 @@ export class TrafficFlow {
         kind,
         yaw: e.yaw,
         at: along,
-        paint: this.serial % 15,
+        paint,
+        variantId: picked.id,
+        driverGender,
+        driverSeed: this.serial + 1,
         cruise,
         speed: cruise * 0.66,
         brake: false,
@@ -311,6 +349,8 @@ export class TrafficFlow {
     this.serial++;
   }
   readonly parked: Driver[] = [];
+  readonly extraParked: Driver[] = [];
+  parkedPlayerCar?: Driver & { length?: number; radius?: number };
   onImpact?: ContactHook;
   onPass?: (strength: number, side: number, kind: Kind, combo: number) => void;
   combo = 0;
@@ -333,6 +373,8 @@ export class TrafficFlow {
         this.parked.push(v);
       }
     }
+    for (const v of this.extraParked) moveParked(v, dt);
+    if (this.parkedPlayerCar) moveParked(this.parkedPlayerCar, dt);
     let draft = 0;
     if (this.time - this.lastPass > feel.comboTime) this.combo = 0;
     const sin = Math.sin(c.yaw),
@@ -427,6 +469,16 @@ export class TrafficFlow {
         this.onImpact,
         this.playerShape?.radius,
       );
+    for (const v of this.extraParked)
+      collide(
+        c,
+        v,
+        this.playerShape?.mass ?? mass,
+        this.playerShape?.length ?? 4.08,
+        sizes[v.kind],
+        this.onImpact,
+        this.playerShape?.radius,
+      );
     if (c.hit) this.combo = 0;
   }
   step(p: XY, yaw: number, dt: number, cap: number, wet = false) {
@@ -459,7 +511,7 @@ export class TrafficFlow {
         this.spawn(p, moved > 125);
     }
     for (const v of this.cars) {
-      if (v.boarding) {
+      if (v.boarding || v.driverEjected) {
         v.speed = 0;
         v.brake = true;
         continue;
@@ -503,6 +555,29 @@ export class TrafficFlow {
           );
       };
       yieldTo(p, 4.08, spec.radius + 1.1);
+      if (this.parkedPlayerCar) {
+        const pc = this.parkedPlayerCar;
+        yieldTo(
+          pc,
+          pc.length ?? sizes[pc.kind],
+          spec.radius + (pc.radius ?? dynamics[pc.kind].radius) + 0.28,
+        );
+      }
+      for (const ep of this.extraParked) {
+        yieldTo(
+          ep,
+          sizes[ep.kind],
+          spec.radius + dynamics[ep.kind].radius + 0.24,
+        );
+      }
+      for (const pk of this.parked) {
+        if (pk.detach) continue;
+        yieldTo(
+          pk,
+          sizes[pk.kind],
+          spec.radius + dynamics[pk.kind].radius + 0.14,
+        );
+      }
       for (const other of this.cars)
         if (other !== v)
           yieldTo(
@@ -543,6 +618,18 @@ export class TrafficFlow {
     }
     for (let i = 0; i < this.cars.length; i++) {
       const a = this.cars[i];
+      if (this.parkedPlayerCar) {
+        const pc = this.parkedPlayerCar;
+        collide(
+          a,
+          pc,
+          dynamics[a.kind].mass,
+          sizes[a.kind],
+          pc.length ?? sizes[pc.kind],
+        );
+      }
+      for (const b of this.extraParked)
+        collide(a, b, dynamics[a.kind].mass, sizes[a.kind], sizes[b.kind]);
       for (const b of this.parked)
         if (!b.detach || Math.abs(a.x - b.x) < 6)
           collide(a, b, dynamics[a.kind].mass, sizes[a.kind], sizes[b.kind]);

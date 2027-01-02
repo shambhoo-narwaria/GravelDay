@@ -841,9 +841,11 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
               }
             >
               {"★".repeat(r.life.heat.stars)}{" "}
-              {r.life.heat.unseen > 0
-                ? Math.ceil(18 - r.life.heat.unseen) + "s"
-                : ""}
+              {r.life.bustProgress > 0.05
+                ? "BUSTING " + Math.round(r.life.bustProgress * 100) + "%"
+                : r.life.heat.unseen > 0
+                  ? Math.ceil(18 - r.life.heat.unseen) + "s"
+                  : ""}
             </div>
           )}
         </>

@@ -20,14 +20,27 @@ import * as T from "three";
 import { FIXED_DT, clamp, interpolate, paints } from "@gravelday/shared";
 import type { GameEngine } from "../GameEngine";
 import { buildCar } from "../CarBuilder";
-import { parkedHeroModel } from "../car/HeroCarBuilder";
+import { parkedHeroModel, type Wheels } from "../car/HeroCarBuilder";
+import { syncVehicleWheels } from "../car/wheelSync";
+import {
+  isFourWheelSlot,
+  wheelSteerLimitForSlot,
+} from "./WheelRigSplitter";
 import { dispose, texture } from "../Renderer";
 import {
   Traffic,
   TRAFFIC_VEHICLE_SPECS,
   createBorrowedVehicleMesh,
+  trafficPaintTint,
   type TrafficGlbSlot,
 } from "./Traffic";
+import {
+  VEHICLE_CONFIGS,
+  vehicleMaterialPool,
+  vehicleModelRegistry,
+} from "./registry";
+import { driverSeedOf } from "./TrafficDrivers";
+import type { Driver, Kind } from "./TrafficFlow";
 import {
   BORROWED_CABINS,
   HERO_CABIN,
@@ -63,22 +76,28 @@ export class FreeRoam {
   story?: StoryRun;
   onFoot?: OnFootController;
   life?: CityLife;
-  personal?: XY & { yaw: number; car: number; paint: number };
+  personal?: XY & { yaw: number; car: number; paint: number; driver?: Driver };
   borrowedSlot?: TrafficGlbSlot;
   private borrowedPaint = 0;
+  private borrowedVariantId?: string;
   private parkedPersonal?: { group: T.Group; release: () => void };
   private personalBuildId = 0;
   private abandoned: {
     id: number;
     slot: TrafficGlbSlot;
     paint: number;
+    variantId?: string;
     x: number;
     y: number;
     z: number;
     yaw: number;
+    driver: Driver;
     group?: T.Group;
     release?: () => void;
   }[] = [];
+  get abandonedSpots(): readonly XY[] {
+    return this.abandoned;
+  }
   private abandonedSeq = 0;
   private disposed = false;
   private borrowedShell?: T.Group;
@@ -91,10 +110,17 @@ export class FreeRoam {
   private cockpit?: ReturnType<typeof cabinView>;
   private eye = new T.Object3D();
   private releaseShell(shell: T.Group) {
+    const releaseHero = shell.userData.releaseHero as (() => void) | undefined;
+    if (releaseHero) {
+      releaseHero();
+      shell.userData.releaseHero = undefined;
+    }
     shell.removeFromParent();
     shell.traverse((o) => {
       if (!(o instanceof T.Mesh)) return;
+      if (o.userData.sharedHeroGeometry) return;
       if (!o.userData.sharedFleetGeometry) o.geometry.dispose();
+      if (o.userData.sharedPoolMaterial) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
         if (!o.userData.sharedFleetGeometry) m.map?.dispose();
         m.dispose();
@@ -121,6 +147,7 @@ export class FreeRoam {
     for (const part of this.hiddenCarParts) part.visible = true;
     this.hiddenCarParts.length = 0;
     this.borrowedSlot = undefined;
+    this.borrowedVariantId = undefined;
     const occ = this.game.model.root.userData.occupants as
       | CabinOccupants
       | undefined;
@@ -132,10 +159,68 @@ export class FreeRoam {
       this.onFoot.playerVehicleReach = 3.7;
     }
   }
+  private makeCollisionProxy(
+    kind: Kind,
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    paint = 0,
+  ): Driver {
+    return {
+      x,
+      y,
+      z,
+      yaw,
+      kind,
+      paint,
+      at: 0,
+      index: 0,
+      speed: 0,
+      cruise: 0,
+      brake: false,
+      path: [],
+      parked: true,
+    };
+  }
+  private syncExtraParked(pullPhysics = false) {
+    if (pullPhysics) {
+      if (this.personal?.driver) {
+        const d = this.personal.driver;
+        this.personal.x = d.x;
+        this.personal.z = d.z;
+        this.personal.yaw = d.yaw;
+        if (this.parkedPersonal) {
+          this.parkedPersonal.group.position.set(
+            d.x,
+            (d.y ?? this.personal.y ?? 0) + 0.05,
+            d.z,
+          );
+          this.parkedPersonal.group.rotation.y = -d.yaw;
+        }
+      }
+      for (const a of this.abandoned) {
+        a.x = a.driver.x;
+        a.z = a.driver.z;
+        a.yaw = a.driver.yaw;
+        if (a.group) {
+          a.group.position.set(a.x, a.y + 0.03, a.z);
+          a.group.rotation.y = -a.yaw;
+        }
+      }
+      return;
+    }
+    const list = this.traffic?.flow.extraParked;
+    if (!list) return;
+    list.length = 0;
+    if (this.personal?.driver) list.push(this.personal.driver);
+    for (const a of this.abandoned) list.push(a.driver);
+  }
   private clearPersonalProxy() {
     this.personalBuildId++;
     this.parkedPersonal?.release();
     this.parkedPersonal = undefined;
+    this.syncExtraParked();
   }
   private spawnPersonalProxy(saved: NonNullable<FreeRoam["personal"]>) {
     this.clearPersonalProxy();
@@ -177,29 +262,42 @@ export class FreeRoam {
     y: number,
     z: number,
     yaw: number,
+    variantId?: string,
   ) {
     while (this.abandoned.length >= 2) {
       const oldest = this.abandoned.shift();
       oldest?.release?.();
     }
+    const kind: Kind =
+      slot === "bus"
+        ? "bus"
+        : slot === "auto"
+          ? "auto"
+          : slot === "bike" || slot === "scooter"
+            ? "bike"
+            : "car";
     const entry: (typeof this.abandoned)[number] = {
       id: ++this.abandonedSeq,
       slot,
       paint,
+      variantId,
       x,
       y,
       z,
       yaw,
+      driver: this.makeCollisionProxy(kind, x, y, z, yaw, paint),
     };
+    entry.driver.variantId = variantId;
     this.abandoned.push(entry);
-    void createBorrowedVehicleMesh(slot, paint).then((shell) => {
+    this.syncExtraParked();
+    void createBorrowedVehicleMesh(slot, paint, variantId).then((shell) => {
       if (!shell) return;
       if (this.disposed || !this.abandoned.includes(entry)) {
         this.releaseShell(shell);
         return;
       }
-      shell.position.set(x, y + 0.03, z);
-      shell.rotation.y = -yaw;
+      shell.position.set(entry.x, entry.y + 0.03, entry.z);
+      shell.rotation.y = -entry.yaw;
       this.root.add(shell);
       entry.group = shell;
       entry.release = () => this.releaseShell(shell);
@@ -210,10 +308,12 @@ export class FreeRoam {
     if (idx < 0) return;
     const [entry] = this.abandoned.splice(idx, 1);
     entry.release?.();
+    this.syncExtraParked();
   }
   private clearAllAbandoned() {
     for (const entry of this.abandoned) entry.release?.();
     this.abandoned.length = 0;
+    this.syncExtraParked();
   }
   private extraWorldVehicles(): ParkedWorldVehicle[] {
     const list: ParkedWorldVehicle[] = [];
@@ -241,11 +341,16 @@ export class FreeRoam {
     }
     return list;
   }
-  private async mountBorrowedShell(slot: TrafficGlbSlot, paint = 0) {
+  private async mountBorrowedShell(
+    slot: TrafficGlbSlot,
+    paint = 0,
+    variantId?: string,
+  ) {
     this.clearBorrowedShell();
     const request = this.shellVersion;
     this.borrowedSlot = slot;
     this.borrowedPaint = paint;
+    this.borrowedVariantId = variantId;
     if (this.onFoot) this.onFoot.slot = slot;
     if (this.traffic) this.traffic.flow.playerShape = fleet[slot];
     const spec = TRAFFIC_VEHICLE_SPECS[slot];
@@ -253,10 +358,13 @@ export class FreeRoam {
       this.onFoot.playerVehicleLabel = spec.label;
       this.onFoot.playerVehicleReach = spec.doorRadius;
     }
-    const shell = await createBorrowedVehicleMesh(slot, paint);
+    const shell = await createBorrowedVehicleMesh(slot, paint, variantId);
     if (request !== this.shellVersion) {
       if (shell) this.releaseShell(shell);
       return;
+    }
+    if (shell?.userData.variantId) {
+      this.borrowedVariantId = shell.userData.variantId as string;
     }
     if (!shell) {
       this.callCar();
@@ -303,8 +411,58 @@ export class FreeRoam {
     if (!this.service || !this.life) return;
     this.life.repair(() => this.crashes.reset());
     this.game.effects.burst(this.car.x, this.car.z, 0.55, this.car.y);
-    this.resprayed = true;
-    this.game.equip(this.game.car, (this.game.paint + 1) % 12);
+    if (this.borrowedSlot) {
+      this.borrowedPaint = (this.borrowedPaint + 1) % 15;
+      const regType =
+        this.borrowedSlot === "suv"
+          ? "car"
+          : this.borrowedSlot === "bus" ||
+              this.borrowedSlot === "auto" ||
+              this.borrowedSlot === "bike" ||
+              this.borrowedSlot === "scooter"
+            ? this.borrowedSlot
+            : null;
+      const bodyMesh = this.borrowedShell?.userData.bodyMesh as
+        | T.Mesh
+        | undefined;
+      if (regType && bodyMesh) {
+        const variants = VEHICLE_CONFIGS[regType].variants;
+        const curIdx = variants.findIndex(
+          (v) => v.id === this.borrowedVariantId,
+        );
+        const nextVar = variants[(curIdx + 1) % variants.length];
+        this.borrowedVariantId = nextVar.id;
+        vehicleMaterialPool.buildAll(vehicleModelRegistry);
+        const cached = vehicleMaterialPool.get(regType, nextVar.id);
+        if (cached?.primary) {
+          bodyMesh.material = cached.primary;
+          bodyMesh.userData.sharedPoolMaterial = true;
+          if (this.borrowedShell) {
+            this.borrowedShell.userData.bodyMat = cached.primary;
+            this.borrowedShell.userData.variantId = nextVar.id;
+          }
+        }
+      } else {
+        const mat = this.borrowedShell?.userData.bodyMat as
+          | T.MeshStandardMaterial
+          | undefined;
+        if (mat) {
+          const customSpray = [
+            0xffffff, 0xffd2cc, 0xd8f0ff, 0xfff0c8, 0xdbe8d8, 0xffe4d4,
+            0xd6d2e4,
+          ];
+          const tint = trafficPaintTint(this.borrowedSlot, this.borrowedPaint);
+          mat.color.setHex(
+            tint !== 0xffffff
+              ? tint
+              : customSpray[this.borrowedPaint % customSpray.length],
+          );
+        }
+      }
+    } else {
+      this.resprayed = true;
+      this.game.equip(this.game.car, (this.game.paint + 1) % 12);
+    }
     this.game.audio.spray();
     this.say("SN Customs · Repaired & resprayed");
   }
@@ -326,6 +484,7 @@ export class FreeRoam {
         this.car.y,
         this.car.z,
         this.car.yaw,
+        this.borrowedVariantId,
       );
     }
     this.clearPersonalProxy();
@@ -577,13 +736,40 @@ export class FreeRoam {
     else {
       this.onFoot = new OnFootController(this.root, b);
       this.life = new CityLife(this.root, this.traffic?.flow);
-      this.life.onContact=speed=>{
-        game.audio.car?.bump(Math.min(15,speed));
-        tap(Math.min(24,Math.round(7+speed)));
+      this.life.onContact = (speed) => {
+        game.audio.car?.bump(Math.min(15, speed));
+        tap(Math.min(24, Math.round(7 + speed)));
+        if (speed > 5) {
+          this.life?.heat.raise();
+          this.say("Watch the pedestrians!");
+        }
+      };
+      this.life.onBusted = () => {
+        game.audio.horn(true);
+        this.callCar();
+        this.say("BUSTED · Heat cleared · Back in your car");
       };
       const foot = this.onFoot;
       foot.avoid = this.life.avoid;
       foot.onChirp = () => game.audio.horn(true);
+      foot.onPullOut = (v) => {
+        if (v.kind !== "traffic" || v.driver.driverEjected) return;
+        v.driver.driverEjected = true;
+        const side: -1 | 1 = fleet[v.slot].doors[0] < 0 ? -1 : 1;
+        this.life?.ejectDriver({
+          x: v.x,
+          z: v.z,
+          yaw: v.yaw,
+          seed: v.driver.driverSeed ?? driverSeedOf(v.driver),
+          side,
+        });
+        game.audio.car?.bump(5.5);
+        game.audio.horn(true);
+        this.life?.witnessCrash(
+          { x: v.x, z: v.z, power: 0.45 },
+          v.driver.y ?? this.onFoot?.ground ?? 0,
+        );
+      };
       foot.onApproach = (v) => this.borrow(v);
       foot.onBoard = (v) => this.board(v);
       foot.onLand = () => {
@@ -664,6 +850,7 @@ export class FreeRoam {
           this.car.y,
           this.car.z,
           this.car.yaw,
+          this.borrowedVariantId,
         );
       }
       const saved = this.personal;
@@ -697,6 +884,7 @@ export class FreeRoam {
           this.car.y,
           this.car.z,
           this.car.yaw,
+          this.borrowedVariantId,
         );
       } else if (!this.personal) {
         this.personal = {
@@ -706,19 +894,31 @@ export class FreeRoam {
           yaw: this.car.yaw,
           car: g.car,
           paint: g.paint,
+          driver: this.makeCollisionProxy(
+            "car",
+            this.car.x,
+            this.car.y,
+            this.car.z,
+            this.car.yaw,
+            g.paint,
+          ),
         };
         this.spawnPersonalProxy(this.personal);
+        this.syncExtraParked();
       }
 
       let paint = 0;
+      let variantId: string | undefined;
       let targetY = this.onFoot?.ground ?? 0;
       if (entered.kind === "abandoned") {
         const found = this.abandoned.find((a) => a.id === entered.id);
         paint = found?.paint ?? 0;
+        variantId = found?.variantId;
         targetY = entered.y;
         this.removeAbandonedVehicle(entered.id);
       } else if (entered.kind === "parked") {
         paint = entered.driver.paint;
+        variantId = entered.driver.variantId;
         targetY = entered.driver.y ?? targetY;
         entered.driver.detach?.();
         entered.driver.detach = undefined;
@@ -729,6 +929,7 @@ export class FreeRoam {
         }
       } else {
         paint = entered.driver.paint;
+        variantId = entered.driver.variantId;
         targetY = entered.driver.y ?? targetY;
         const flow = this.traffic?.flow;
         if (flow) {
@@ -739,6 +940,19 @@ export class FreeRoam {
         }
       }
       this.original ??= [g.car, g.paint];
+      if (entered.kind === "parked" || entered.kind === "traffic") {
+        if (!entered.driver.driverEjected) {
+          g.audio.horn(true);
+          this.life?.witnessCrash(
+            { x: entered.x, z: entered.z, power: 0.45 },
+            targetY,
+          );
+        }
+        if (entered.kind === "traffic") {
+          this.life?.heat.raise();
+          if (entered.slot === "patrol") this.life?.heat.raise();
+        }
+      }
       this.physics.configure(g.car, g.drive, entered.slot);
       this.physics.reset({
         y: targetY,
@@ -747,7 +961,7 @@ export class FreeRoam {
         yaw: entered.yaw,
       });
       this.crashes.reset();
-      void this.mountBorrowedShell(entered.slot, paint);
+      void this.mountBorrowedShell(entered.slot, paint, variantId);
     }
   }
   private board(entered: NearbyVehicle) {
@@ -1240,6 +1454,44 @@ export class FreeRoam {
             new CustomEvent("slipstream", { detail: draft }),
           );
         }
+        if (this.traffic) {
+          if (this.onFoot?.active) {
+            const slot = this.borrowedSlot;
+            const kind: Kind =
+              slot === "bus"
+                ? "bus"
+                : slot === "auto"
+                  ? "auto"
+                  : slot === "bike" || slot === "scooter"
+                    ? "bike"
+                    : "car";
+            const shape = slot ? fleet[slot] : undefined;
+            const existing = this.traffic.flow.parkedPlayerCar;
+            if (existing && existing.kind === kind) {
+              existing.x = c.x;
+              existing.y = c.y;
+              existing.z = c.z;
+              existing.yaw = c.yaw;
+              existing.length = shape?.length ?? 4.45;
+              existing.radius = shape?.radius ?? 0.96;
+            } else {
+              const proxy = this.makeCollisionProxy(
+                kind,
+                c.x,
+                c.y,
+                c.z,
+                c.yaw,
+                this.borrowedPaint,
+              );
+              this.traffic.flow.parkedPlayerCar = Object.assign(proxy, {
+                length: shape?.length ?? 4.45,
+                radius: shape?.radius ?? 0.96,
+              });
+            }
+          } else {
+            this.traffic.flow.parkedPlayerCar = undefined;
+          }
+        }
         this.traffic?.step(
           this.playerPos,
           this.playerYaw,
@@ -1248,6 +1500,25 @@ export class FreeRoam {
           g.input.mobile,
           rain && this.physics.spec.monsoon,
         );
+        if (this.onFoot?.active && this.traffic?.flow.parkedPlayerCar) {
+          const pc = this.traffic.flow.parkedPlayerCar;
+          if (
+            Math.abs(pc.x - c.x) > 1e-4 ||
+            Math.abs(pc.z - c.z) > 1e-4 ||
+            Math.abs(pc.yaw - c.yaw) > 1e-4
+          ) {
+            c.x = pc.x;
+            c.z = pc.z;
+            c.yaw = pc.yaw;
+            this.physics.previous = {
+              ...this.physics.previous,
+              x: c.x,
+              z: c.z,
+              yaw: c.yaw,
+            };
+          }
+          this.syncExtraParked(true);
+        }
         if (this.onFoot?.active) {
           const keys = g.input.keys;
           const k = (...names: string[]) =>
@@ -1281,6 +1552,7 @@ export class FreeRoam {
             rain,
             this.traffic?.flow,
           );
+          this.syncExtraParked(true);
           frameImpact = Math.max(frameImpact, c.impactIntensity);
           g.feedback(c, this.physics.cobbles);
           this.story?.step(FIXED_DT);
@@ -1347,17 +1619,40 @@ export class FreeRoam {
       if (this.borrowedHost) {
         const shell = this.borrowedShell,
           slot = this.borrowedSlot;
-        if (shell && slot && slot !== "bike" && slot !== "scooter") {
-          const firstPerson = !walking && g.cam === 3;
-          if (firstPerson && !this.cockpit) {
-            this.cockpit = cabinView(slot);
-            shell.add(this.cockpit.group);
+        if (shell && slot) {
+          const borrowedWheels = shell.userData.wheels as Wheels | undefined;
+          if (borrowedWheels?.length) {
+            syncVehicleWheels(borrowedWheels, visual, {
+              maxSteerRad: wheelSteerLimitForSlot(slot),
+              compensatePitchRoll:
+                !walking &&
+                !paused &&
+                !g.settings.reducedMotion &&
+                isFourWheelSlot(slot),
+            });
           }
-          if (this.cockpit) {
-            this.cockpit.wheel.rotation.z = -visual.steerAngle * 2.7;
-            for (const part of shell.children)
-              part.visible =
-                part === this.cockpit.group ? firstPerson : !firstPerson;
+          const firstPerson =
+            !walking && g.cam === 3 && slot !== "bike" && slot !== "scooter";
+          const headLights = shell.userData.headLights as T.Group | undefined;
+          const brakeLights = shell.userData.brakeLights as T.Group | undefined;
+          if (headLights)
+            headLights.visible =
+              !firstPerson && !walking && (g.headlights > 0.05 || s.lamps > 0.25);
+          if (brakeLights)
+            brakeLights.visible = !firstPerson && !walking && visual.braking;
+          if (slot !== "bike" && slot !== "scooter") {
+            if (firstPerson && !this.cockpit) {
+              this.cockpit = cabinView(slot);
+              shell.add(this.cockpit.group);
+            }
+            if (this.cockpit) {
+              this.cockpit.wheel.rotation.z = -visual.steerAngle * 2.7;
+              for (const part of shell.children) {
+                if (part === headLights || part === brakeLights) continue;
+                part.visible =
+                  part === this.cockpit.group ? firstPerson : !firstPerson;
+              }
+            }
           }
         }
       }

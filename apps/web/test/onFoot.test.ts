@@ -762,7 +762,7 @@ describe("GTA-style On-Foot Mode & Companion AI", () => {
     expect(ctrl.nearbyCar?.kind).toBe("traffic");
     if (ctrl.nearbyCar?.kind === "traffic") {
       expect(ctrl.nearbyCar.slot).toBe("bike");
-      expect(ctrl.nearbyCar.label).toBe("Commuter Bike");
+      expect(ctrl.nearbyCar.label).toBe("Superbike");
     }
 
     ctrl.enterCar(loaded);

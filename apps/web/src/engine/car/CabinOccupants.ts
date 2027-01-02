@@ -8,6 +8,9 @@ import {
   findMixamoBone,
   solveTwoBoneArmIK,
 } from "../freeRoam/CharacterActor";
+import { collectMixamoBones, type FullMixamoBones } from "./mixamoIK";
+import { CouplePoseSystem } from "./CouplePoseSystem";
+import { AUTO_COUPLE_CONFIG, BIKE_COUPLE_CONFIG } from "./couplePoseConfig";
 
 export type CabinLayout = {
   seatX: number;
@@ -49,16 +52,16 @@ export const BORROWED_CABINS: Record<string, CabinLayout> = {
   bike: {
     seatX: 0,
     driverX: 0,
-    seatY: 0.94,
-    seatZ: 0.22,
+    seatY: BIKE_COUPLE_CONFIG.driverSaddle[1],
+    seatZ: BIKE_COUPLE_CONFIG.driverSaddle[2],
     passengerX: 0,
-    passengerY: 0.97,
-    passengerZ: 0.63,
-    wheelY: 1.16,
-    wheelZ: -0.36,
-    scale: 0.95,
+    passengerY: BIKE_COUPLE_CONFIG.passengerPillion[1],
+    passengerZ: BIKE_COUPLE_CONFIG.passengerPillion[2],
+    wheelY: BIKE_COUPLE_CONFIG.handlebarCenter[1],
+    wheelZ: BIKE_COUPLE_CONFIG.handlebarCenter[2],
+    scale: BIKE_COUPLE_CONFIG.driverScale,
     straddle: true,
-    handleWidth: 0.34,
+    handleWidth: 0.324,
   },
   scooter: {
     seatX: 0,
@@ -77,15 +80,15 @@ export const BORROWED_CABINS: Record<string, CabinLayout> = {
   auto: {
     seatX: 0,
     driverX: 0,
-    seatY: 0.68,
-    seatZ: -0.26,
-    passengerX: 0,
-    passengerY: 0.74,
-    passengerZ: 0.44,
-    wheelY: 0.96,
-    wheelZ: -0.74,
-    scale: 0.9,
-    handleWidth: 0.24,
+    seatY: AUTO_COUPLE_CONFIG.driverSaddle[1],
+    seatZ: AUTO_COUPLE_CONFIG.driverSaddle[2],
+    passengerX: AUTO_COUPLE_CONFIG.passengerBenchFast[0],
+    passengerY: AUTO_COUPLE_CONFIG.passengerBenchFast[1],
+    passengerZ: AUTO_COUPLE_CONFIG.passengerBenchFast[2],
+    wheelY: AUTO_COUPLE_CONFIG.leftWristTarget[1],
+    wheelZ: AUTO_COUPLE_CONFIG.leftWristTarget[2] - 0.06,
+    scale: AUTO_COUPLE_CONFIG.driverScale,
+    handleWidth: 0.21,
   },
   bus: {
     seatX: 0.68,
@@ -100,14 +103,6 @@ export const BORROWED_CABINS: Record<string, CabinLayout> = {
     scale: 0.96,
     handleWidth: 0.22,
   },
-  hatch: {
-    seatX: 0.36,
-    seatY: 0.72,
-    seatZ: 0.25,
-    wheelY: 1.06,
-    wheelZ: -0.26,
-    scale: 0.92,
-  },
   suv: {
     seatX: 0.38,
     seatY: 0.84,
@@ -115,14 +110,6 @@ export const BORROWED_CABINS: Record<string, CabinLayout> = {
     wheelY: 1.18,
     wheelZ: -0.3,
     scale: 0.94,
-  },
-  sedan: {
-    seatX: 0.36,
-    seatY: 0.5,
-    seatZ: 0.18,
-    wheelY: 0.84,
-    wheelZ: -0.32,
-    scale: 0.88,
   },
   patrol: {
     seatX: 0.39,
@@ -132,6 +119,7 @@ export const BORROWED_CABINS: Record<string, CabinLayout> = {
     wheelZ: -0.3,
     scale: 0.95,
   },
+  supercar: { ...HERO_CABIN },
 };
 
 function fabricTexture(base: string, stripe: string, grain = 18) {
@@ -780,6 +768,7 @@ function holderDirToWorld(holder: T.Object3D, x: number, y: number, z: number, o
 export type SeatedGlbRig = {
   holder: T.Group;
   scene: T.Group;
+  bones: FullMixamoBones;
   isDriver: boolean;
   restPose: Map<T.Object3D, T.Quaternion>;
   straddleApplied: boolean;
@@ -964,6 +953,7 @@ export function poseSeatedGlb(
   const rig: SeatedGlbRig = {
     holder,
     scene,
+    bones: collectMixamoBones(scene, isDriver ? 0.115 : 0.1),
     isDriver,
     restPose,
     straddleApplied: false,
@@ -1087,6 +1077,9 @@ export class CabinOccupants {
   private boyGlb?: SeatedGlbRig;
   private girlGlb?: SeatedGlbRig;
   private glbRequested = false;
+  private readonly couplePose = new CouplePoseSystem();
+  private lastSpeedMs = 0;
+  private lastUpdateNow = 0;
   private readonly toTorso = new T.Matrix4();
   private layout: CabinLayout;
 
@@ -1254,6 +1247,22 @@ export class CabinOccupants {
       this.girlGlb.holder.scale.setScalar(layout.scale);
       applySeatedPosture(this.girlGlb, layout);
     }
+    this.couplePose.reset();
+    if (
+      (layout === BORROWED_CABINS.bike || layout === BORROWED_CABINS.auto) &&
+      (this.boyGlb || this.girlGlb)
+    ) {
+      this.couplePose.update(this.group, this.boyGlb, this.girlGlb, {
+        vehicleKind: layout === BORROWED_CABINS.bike ? "bike" : "auto",
+        speedMs: 0,
+        steerAngle: 0,
+        accelMs2: 0,
+        bodyRollRad: 0,
+        bodyPitchRad: 0,
+        dt: 1 / 60,
+        reducedMotion: false,
+      });
+    }
   }
 
   private poseDriverArms(steerAngle: number) {
@@ -1303,6 +1312,39 @@ export class CabinOccupants {
     const look = (delay: number) =>
       idle * Math.max(0, Math.sin((v.phase - delay) * 0.76)) ** 4;
     const reply = look(0.25);
+
+    const isCoupleRide =
+      this.layout === BORROWED_CABINS.bike ||
+      this.layout === BORROWED_CABINS.auto;
+    if (isCoupleRide && (this.boyGlb || this.girlGlb)) {
+      const now = performance.now();
+      const dt =
+        this.lastUpdateNow > 0
+          ? T.MathUtils.clamp((now - this.lastUpdateNow) * 0.001, 0.004, 0.05)
+          : 1 / 60;
+      this.lastUpdateNow = now;
+      const accelMs2 = (speed - this.lastSpeedMs) / dt;
+      this.lastSpeedMs = speed;
+      if (this.boyGlb) {
+        this.boy.root.visible = false;
+        this.boyGlb.holder.visible = cam !== 3;
+      }
+      if (this.girlGlb) {
+        this.girl.root.visible = false;
+        this.girlGlb.holder.visible = true;
+      }
+      this.couplePose.update(this.group, this.boyGlb, this.girlGlb, {
+        vehicleKind: this.layout === BORROWED_CABINS.bike ? "bike" : "auto",
+        speedMs: speed,
+        steerAngle: steer,
+        accelMs2,
+        bodyRollRad: v.bodyRollRad,
+        bodyPitchRad: v.bodyPitchRad,
+        dt,
+        reducedMotion: reduced,
+      });
+      return;
+    }
 
     // Photoreal GLB couple seated inside the car (matches On-Foot Mode characters 1:1)
     if (this.boyGlb) {

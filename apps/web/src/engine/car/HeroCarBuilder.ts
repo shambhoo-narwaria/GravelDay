@@ -1,18 +1,17 @@
 import * as T from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { berlinettaDoors } from "./Doors";
 import { fitBerlinetta, tuneBerlinetta } from "./Berlinetta";
 import { dispose } from "../Renderer";
+import { vehicleMaterialPool } from "../freeRoam/registry/VehicleMaterialPool";
+import { getVariantSpec } from "../freeRoam/registry/vehicleRegistryConfig";
+import type { Wheels } from "./wheelSync";
+export type { Wheels } from "./wheelSync";
 declare const __CAR_FILES__: string[];
 const assets = typeof __CAR_FILES__ === "undefined" ? [] : __CAR_FILES__;
 export const heroFile =
   assets.find((n) => n === "hero-car.glb") ??
   assets.find((n) => n === "player-car.glb");
-export type Wheels = {
-  hub: T.Group;
-  spin?: T.Group;
-  front: boolean;
-  radius?: number;
-}[];
 type V = [number, number, number];
 type Corner = "fl" | "fr" | "rl" | "rr";
 type Config = {
@@ -36,11 +35,15 @@ export type Kit = {
   bounce: T.PointLight;
   reflect: Set<T.MeshStandardMaterial>;
 };
-let preservePaint = localStorage.getItem("gd.originalPaint") === "true";
+let preservePaint =
+  typeof localStorage !== "undefined" &&
+  localStorage.getItem("gd.originalPaint") === "true";
 export const originalPaint = () => preservePaint;
 export function keepOriginal(value: boolean) {
   preservePaint = value;
-  localStorage.setItem("gd.originalPaint", String(value));
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem("gd.originalPaint", String(value));
+  }
 }
 async function readModel(name: string) {
   const [{ GLTFLoader }, { DRACOLoader }, { MeshoptDecoder }] =
@@ -70,23 +73,26 @@ async function readModel(name: string) {
     draco.dispose();
   }
 }
-// Keep a single unrigged template for garage previews. A clone has its own
-// pivots and materials. Loading a paint option doesn't run Draco a second time.
-let sourceModel: { file: string; task: Promise<T.Group> } | undefined;
+// Deduplicated per-file GLB cache shared across Garage previews, parked hero clones,
+// traffic hero layers, and VehicleModelRegistry (preserves mobile vs desktop file choice
+// without ever double-fetching or re-decoding the same GLB).
+const sharedCarGlbCache = new Map<string, Promise<T.Group>>();
+
+export function loadSharedCarGlb(file: string): Promise<T.Group> {
+  const existing = sharedCarGlbCache.get(file);
+  if (existing) return existing;
+  const task = readModel(file).catch((e) => {
+    sharedCarGlbCache.delete(file);
+    throw e;
+  });
+  sharedCarGlbCache.set(file, task);
+  return task;
+}
+
 async function playerModel(file: string) {
-  if (sourceModel?.file !== file) {
-    sourceModel = {
-      file,
-      task: readModel(file).catch((e) => {
-        sourceModel = undefined;
-        throw e;
-      }),
-    };
-  }
-  const scene = await sourceModel.task;
+  const scene = await loadSharedCarGlb(file);
   if (scene.userData.profile === "gd458") return scene.clone(true);
-  sourceModel = undefined;
-  return scene;
+  return scene.clone(true);
 }
 export function ambientModel(kind: "auto" | "sedan") {
   const file = "ambient-" + kind + ".glb";
@@ -95,13 +101,14 @@ export function ambientModel(kind: "auto" | "sedan") {
     : undefined;
 }
 
-// Build a lightweight parked visual clone of the player's hero coupe (no lights,
-// no occupants, no door rig) so the red Ferrari remains physically parked on the
-// street whenever Dante & Layla borrow another vehicle.
+// Build a lightweight parked (or drivable with rigged wheels) visual clone of the
+// hero coupe so parked personal cars persist and stolen supercars have full rotating
+// and steering wheels without re-decoding the cached GLB template.
 export async function parkedHeroModel(
   paintHex: string,
   matte = false,
-): Promise<{ group: T.Group; release: () => void } | null> {
+  drivable = false,
+): Promise<{ group: T.Group; wheels: Wheels; release: () => void } | null> {
   if (!heroFile) return null;
   const compact =
     heroFile === "hero-car.glb" &&
@@ -144,6 +151,8 @@ export async function parkedHeroModel(
       config.scale ?? Math.min(2.1 / size.x, (2 * 2.12) / size.z),
     );
     anchor.updateMatrixWorld(true);
+    const wheels: Wheels = [];
+    if (drivable) rig(scene, anchor, wheels, config);
 
     const createdMaterials = new Set<T.Material>();
     const changed = new Map<T.Material, T.Material>();
@@ -226,10 +235,243 @@ export async function parkedHeroModel(
       for (const m of createdMaterials) m.dispose();
       createdMaterials.clear();
     };
-    return { group: anchor, release };
+    return { group: anchor, wheels, release };
   } catch {
     return null;
   }
+}
+
+export type TrafficHeroLayers = {
+  paintGeo: T.BufferGeometry;
+  glassGeo: T.BufferGeometry;
+  trimGeo: T.BufferGeometry;
+  paintMat: T.MeshPhysicalMaterial;
+  glassMat: T.MeshPhysicalMaterial;
+  trimMat: T.MeshStandardMaterial;
+};
+
+let trafficHeroTask: Promise<TrafficHeroLayers | null> | undefined;
+let trafficHeroLoaded: TrafficHeroLayers | undefined;
+
+export function getLoadedTrafficHero(): TrafficHeroLayers | undefined {
+  return trafficHeroLoaded;
+}
+
+// Apply any of the 5 locked hero_car finishes directly from the shared VehicleMaterialPool
+// (primary body + accent trim) without allocating new materials or touching tires, glass,
+// lights, or interior.
+export function applyHeroVariantFromPool(
+  root: T.Object3D,
+  variantId: string,
+): boolean {
+  vehicleMaterialPool.buildAll();
+  const cached = vehicleMaterialPool.get("hero_car", variantId);
+  const spec = getVariantSpec("hero_car", variantId);
+  if (!cached || !spec) return false;
+  const srcPrimary = cached.primary as T.MeshPhysicalMaterial;
+  const srcAccent = cached.accent as T.MeshPhysicalMaterial | undefined;
+  root.userData.activeHeroVariantId = variantId;
+  root.traverse((o) => {
+    if (!(o instanceof T.Mesh)) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!(m instanceof T.MeshStandardMaterial)) continue;
+      if (m.userData.bodyPaint || m.name === "Body_Color") {
+        m.color.copy(srcPrimary.color);
+        m.metalness = srcPrimary.metalness;
+        m.roughness = srcPrimary.roughness;
+        if (m instanceof T.MeshPhysicalMaterial) {
+          m.clearcoat = srcPrimary.clearcoat;
+          m.clearcoatRoughness = srcPrimary.clearcoatRoughness;
+          m.envMapIntensity = srcPrimary.envMapIntensity;
+        }
+      } else if (srcAccent && m.name === "Ferrari_Yellow") {
+        m.color.copy(srcAccent.color);
+        m.metalness = srcAccent.metalness;
+        m.roughness = srcAccent.roughness;
+      }
+    }
+  });
+  return true;
+}
+
+export function applyHeroFinish(
+  root: T.Object3D,
+  finish: {
+    id?: string;
+    primary: string;
+    accent?: string;
+    metalness: number;
+    roughness: number;
+  },
+) {
+  if (finish.id && applyHeroVariantFromPool(root, finish.id)) return;
+  const primaryCol = new T.Color(finish.primary);
+  const accentCol = finish.accent ? new T.Color(finish.accent) : null;
+  root.traverse((o) => {
+    if (!(o instanceof T.Mesh)) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!(m instanceof T.MeshStandardMaterial)) continue;
+      if (m.userData.bodyPaint || m.name === "Body_Color") {
+        m.color.copy(primaryCol);
+        m.metalness = finish.metalness;
+        m.roughness = finish.roughness;
+        if (m instanceof T.MeshPhysicalMaterial) {
+          m.clearcoat = finish.roughness > 0.5 ? 0.15 : 1;
+          m.clearcoatRoughness = Math.max(0.05, finish.roughness * 0.35);
+        }
+      } else if (accentCol && m.name === "Ferrari_Yellow") {
+        m.color.copy(accentCol);
+      }
+    }
+  });
+}
+
+// Build 3 ultra-light merged instancing layers (clearcoat paint, transparent glass,
+// vertex-colored wheels/interior/trim) from hero-car-mobile.glb so dozens of multi-color
+// Ferrari 458s cruise Bengaluru roads in only 3 GPU draw calls total.
+export function loadTrafficHero(): Promise<TrafficHeroLayers | null> {
+  if (trafficHeroTask) return trafficHeroTask;
+  const file = assets.includes("hero-car-mobile.glb")
+    ? "hero-car-mobile.glb"
+    : heroFile;
+  if (!file) return Promise.resolve(null);
+  trafficHeroTask = (async () => {
+    try {
+      if (
+        !navigator.onLine &&
+        !(await globalThis.caches?.match("/models/cars/" + file))
+      )
+        return null;
+      const scene = (await loadSharedCarGlb(file)).clone(true);
+      const anchor = new T.Group(),
+        orient = new T.Group();
+      orient.add(scene);
+      anchor.add(orient);
+      const box = new T.Box3().setFromObject(orient, true);
+      const size = box.getSize(new T.Vector3());
+      if (
+        !Number.isFinite(size.length()) ||
+        Math.min(size.x, size.y, size.z) < 0.01
+      ) {
+        dispose(scene);
+        return null;
+      }
+      const center = box.getCenter(new T.Vector3());
+      orient.position.set(-center.x, -box.min.y, -center.z);
+      anchor.scale.setScalar(Math.min(2.1 / size.x, (2 * 2.12) / size.z));
+      anchor.updateMatrixWorld(true);
+
+      const paintParts: T.BufferGeometry[] = [];
+      const glassParts: T.BufferGeometry[] = [];
+      const trimParts: T.BufferGeometry[] = [];
+      const color = new T.Color();
+
+      const extract = (
+        srcGeo: T.BufferGeometry,
+        worldMat: T.Matrix4,
+        vertexCol?: T.Color,
+      ) => {
+        const g = srcGeo.index ? srcGeo.toNonIndexed() : srcGeo.clone();
+        const pos = g.getAttribute("position");
+        if (!pos) {
+          g.dispose();
+          return null;
+        }
+        if (!g.getAttribute("normal")) g.computeVertexNormals();
+        const out = new T.BufferGeometry();
+        out.setAttribute("position", pos.clone());
+        out.setAttribute("normal", g.getAttribute("normal").clone());
+        out.applyMatrix4(worldMat);
+        if (vertexCol) {
+          const data = new Float32Array(pos.count * 3);
+          for (let i = 0; i < pos.count; i++) vertexCol.toArray(data, i * 3);
+          out.setAttribute("color", new T.BufferAttribute(data, 3));
+        }
+        g.dispose();
+        return out;
+      };
+
+      anchor.traverse((o) => {
+        if (!(o instanceof T.Mesh)) return;
+        const srcMat = Array.isArray(o.material) ? o.material[0] : o.material;
+        const mName = (srcMat?.name ?? "") + " " + o.name;
+        if (/Body_Color|paint|body|chassis|exterior/i.test(mName) && !/interior|glass|tire|tyre|wheel|caliper|brake|tail|headlight/i.test(mName)) {
+          const part = extract(o.geometry, o.matrixWorld);
+          if (part) paintParts.push(part);
+        } else if (/Glass_Gray|glass|window|windscreen|windshield/i.test(mName) && !/Projector_Glass/i.test(mName)) {
+          const part = extract(o.geometry, o.matrixWorld);
+          if (part) glassParts.push(part);
+        } else {
+          if (srcMat instanceof T.MeshStandardMaterial) {
+            color.copy(srcMat.color);
+            if (/Leather_red/.test(srcMat.name)) color.setHex(0x7c2219);
+            else if (/Tires|rubber/i.test(mName)) color.setHex(0x1b1c1f);
+            else if (/brake.*light|tail.*light/i.test(mName)) color.setHex(0x9a1014);
+            else if (/headlight|Projector_Glass/i.test(mName)) color.setHex(0xd6dce2);
+            else if (/metal_gray|chrome|alloy|rim/i.test(mName)) color.setHex(0xc8cdd4);
+            else if (/Interior|Carpet|plastic|Carbon/i.test(mName)) color.setHex(0x28292e);
+          } else {
+            color.setHex(0x28292e);
+          }
+          const part = extract(o.geometry, o.matrixWorld, color);
+          if (part) trimParts.push(part);
+        }
+      });
+
+      dispose(scene);
+      if (!paintParts.length || !trimParts.length) {
+        for (const p of [...paintParts, ...glassParts, ...trimParts]) p.dispose();
+        return null;
+      }
+
+      const paintGeo = mergeGeometries(paintParts);
+      const glassGeo = glassParts.length
+        ? mergeGeometries(glassParts)
+        : new T.BufferGeometry();
+      const trimGeo = mergeGeometries(trimParts);
+      for (const p of [...paintParts, ...glassParts, ...trimParts]) p.dispose();
+
+      const paintMat = new T.MeshPhysicalMaterial({
+        color: 0xffffff,
+        metalness: 0.62,
+        roughness: 0.22,
+        clearcoat: 1,
+        clearcoatRoughness: 0.065,
+        envMapIntensity: 1.4,
+      });
+      const glassMat = new T.MeshPhysicalMaterial({
+        color: 0x091017,
+        metalness: 0.1,
+        roughness: 0.04,
+        clearcoat: 1,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+        envMapIntensity: 1.1,
+      });
+      const trimMat = new T.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.44,
+        metalness: 0.32,
+      });
+      const layers: TrafficHeroLayers = {
+        paintGeo,
+        glassGeo,
+        trimGeo,
+        paintMat,
+        glassMat,
+        trimMat,
+      };
+      trafficHeroLoaded = layers;
+      return layers;
+    } catch {
+      trafficHeroTask = undefined;
+      return null;
+    }
+  })();
+  return trafficHeroTask;
 }
 function corner(o: T.Object3D) {
   const name = o.name.toLowerCase().replace(/[ .-]/g, "_");
@@ -239,6 +481,15 @@ function corner(o: T.Object3D) {
   );
   return m ? ((m[1] ?? m[2]) as Corner) : undefined;
 }
+export function rigHeroWheels(
+  scene: T.Group,
+  anchor: T.Group,
+  wheels: Wheels,
+  config: Config = {},
+) {
+  rig(scene, anchor, wheels, config);
+}
+
 function rig(scene: T.Group, anchor: T.Group, wheels: Wheels, config: Config) {
   const groups = new Map<Corner, T.Object3D[]>();
   scene.traverse((o) => {
@@ -473,6 +724,7 @@ export async function playerSlot(
         material.emissiveIntensity = source.emissiveIntensity;
       }
       const original = originalPaint();
+      if (root.userData.activeHeroVariantId && !original) return;
       if (original === lastPaint) return;
       lastPaint = original;
       for (const x of paints)

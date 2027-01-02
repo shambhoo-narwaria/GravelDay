@@ -6,6 +6,7 @@ import { mesh } from "./geometry";
 import { texture } from "./Renderer";
 import { stockDoors } from "./car/Doors";
 import { playerSlot, type Wheels } from "./car/HeroCarBuilder";
+import { syncVehicleWheels } from "./car/wheelSync";
 import { CabinOccupants, STOCK_CABIN } from "./car/CabinOccupants";
 
 export type ModelFactory = (
@@ -1006,19 +1007,9 @@ export function buildCar(id = 0, paint = 1, ghost = false, player = false) {
     // The solver already includes sprung pitch and roll. Counter the chassis
     // motion at the hubs so the wheels remain planted over load changes.
     body.position.y = reduced || frozen ? 0 : c.heave;
-    for (const { hub, spin, front, radius } of wheels) {
-      const side = hub.position.x > 0 ? 1 : 0;
-      const index = (front ? 0 : 2) + side;
-      hub.userData.restHeight ??= hub.position.y;
-      hub.position.y =
-        hub.userData.restHeight +
-        (c.bodyPitchRad * hub.position.z - c.bodyRollRad * hub.position.x) *
-          0.86;
-      hub.rotation.y = front ? -c.steerAngle : 0;
-      (spin ?? hub).rotation.x =
-        (-(c.phase ? c.wheelSpinRad[index] : c.wheelSpin) * 0.34) /
-        Math.max(0.05, radius ?? 0.34);
-    }
+    syncVehicleWheels(wheels, c, {
+      compensatePitchRoll: !(reduced || frozen),
+    });
     steer.rotation.z = -c.steerAngle * 2;
     cabin.visible = cam !== 3;
     glass.opacity = freeRoam ? 0.42 : 0.72;

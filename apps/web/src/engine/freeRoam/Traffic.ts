@@ -5,6 +5,23 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { texture, graphicsProfile, type Graphics } from "../Renderer";
 import {
+  loadTrafficHero,
+  parkedHeroModel,
+} from "../car/HeroCarBuilder";
+import { TrafficDrivers } from "./TrafficDrivers";
+import {
+  DRIVER_LOD_CONFIG,
+  VEHICLE_CONFIGS,
+  getVariantSpec,
+  vehicleMaterialPool,
+  vehicleModelRegistry,
+  type VehicleTypeId,
+} from "./registry";
+import {
+  attachSplitWheelMeshes,
+  splitVehicleWheels,
+} from "./WheelRigSplitter";
+import {
   kinds,
   phase,
   TrafficFlow,
@@ -19,19 +36,19 @@ export type TrafficGlbSlot =
   | "bus"
   | "bike"
   | "scooter"
-  | "hatch"
   | "suv"
-  | "sedan"
-  | "patrol";
+  | "patrol"
+  | "supercar";
 
-export const TRAFFIC_GLB_FILES: Record<TrafficGlbSlot, string> = {
+export const TRAFFIC_GLB_FILES: Record<
+  Exclude<TrafficGlbSlot, "supercar">,
+  string
+> = {
   auto: "/models/cars/traffic-auto.glb",
   bus: "/models/cars/traffic-bus.glb",
-  bike: "/models/cars/traffic-bike.glb",
-  scooter: "/models/cars/traffic-scooter.glb",
-  hatch: "/models/cars/traffic-hatch.glb",
+  bike: "/models/cars/ride-bike.glb",
+  scooter: "/models/cars/ride-scooter.glb",
   suv: "/models/cars/traffic-suv.glb",
-  sedan: "/models/cars/traffic-sedan.glb",
   patrol: "/models/cars/traffic-patrol.glb",
 };
 
@@ -45,49 +62,123 @@ export type LoadedTrafficAsset = {
   material: T.MeshStandardMaterial;
 };
 
-const RIDE_EMPTY_URLS: Partial<Record<TrafficGlbSlot, string>> = {
-  bike: "/models/cars/ride-bike.glb",
-  scooter: "/models/cars/ride-scooter.glb",
-};
-const modelCache = new Map<string, Promise<LoadedTrafficAsset | null>>();
+const patrolCache = new Map<string, Promise<LoadedTrafficAsset | null>>();
 const loadedAssets = new Map<string, LoadedTrafficAsset>();
 
-function trafficAssetUrl(slot: TrafficGlbSlot, emptyRide = false) {
-  return (emptyRide && RIDE_EMPTY_URLS[slot]) || TRAFFIC_GLB_FILES[slot];
+function slotToRegistryType(slot: TrafficGlbSlot): VehicleTypeId | null {
+  if (slot === "suv") return "car";
+  if (
+    slot === "auto" ||
+    slot === "bus" ||
+    slot === "bike" ||
+    slot === "scooter"
+  )
+    return slot;
+  if (slot === "supercar") return "hero_car";
+  return null;
+}
+
+function trafficAssetUrl(slot: TrafficGlbSlot) {
+  if (slot === "supercar") return "/models/cars/hero-car-mobile.glb";
+  return TRAFFIC_GLB_FILES[slot];
 }
 
 export function getLoadedTrafficAsset(
   slot: TrafficGlbSlot,
-  emptyRide = false,
+  _emptyRide = false,
 ): LoadedTrafficAsset | undefined {
-  return loadedAssets.get(trafficAssetUrl(slot, emptyRide));
+  return loadedAssets.get(trafficAssetUrl(slot));
 }
 
 export function loadTrafficAsset(
   slot: TrafficGlbSlot,
-  emptyRide = false,
+  _emptyRide = false,
 ): Promise<LoadedTrafficAsset | null> {
-  return loadAsset(trafficAssetUrl(slot, emptyRide));
+  if (slot === "supercar") return Promise.resolve(null);
+  const regType = slotToRegistryType(slot);
+  if (regType && regType !== "hero_car") {
+    return loadFromRegistry(slot, regType);
+  }
+  return loadPatrolAsset(trafficAssetUrl(slot));
 }
 
-// Tasteful bright tint multipliers for multi-color street car variety while keeping
-// iconic Bengaluru autos, BMTC buses, patrol SUVs, and two-wheelers in true colors.
-const STREET_CAR_TINTS: Record<"hatch" | "suv" | "sedan", readonly number[]> = {
-  hatch: [0xffffff, 0xffd2cc, 0xd8f0ff, 0xfff0c8, 0xdbe8d8],
-  suv: [0xffffff, 0xffe4d4, 0xdce4ee, 0xe8e2d0, 0xcfdce8],
-  sedan: [0xffffff, 0xd4e2ff, 0xffe2d6, 0xeee8d8, 0xd6d2e4],
-};
+function loadFromRegistry(
+  slot: TrafficGlbSlot,
+  regType: VehicleTypeId,
+): Promise<LoadedTrafficAsset | null> {
+  const url = trafficAssetUrl(slot);
+  const existing = loadedAssets.get(url);
+  if (existing) return Promise.resolve(existing);
+  return vehicleModelRegistry
+    .load(regType)
+    .then((template) => {
+      vehicleMaterialPool.refreshForType(regType, template);
+      const mesh = template.meshList[0];
+      if (!mesh) return null;
+      const srcMat = Array.isArray(mesh.material)
+        ? mesh.material[0]
+        : mesh.material;
+      const material = new T.MeshPhysicalMaterial({
+        roughness: 0.36,
+        metalness: 0.25,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.14,
+        envMapIntensity: 1.25,
+      });
+      if (srcMat instanceof T.MeshStandardMaterial) {
+        material.roughness = Math.min(0.75, Math.max(0.24, srcMat.roughness));
+        material.metalness = Math.min(0.58, Math.max(0.14, srcMat.metalness));
+        material.map = srcMat.map;
+        material.metalnessMap = srcMat.metalnessMap;
+        material.roughnessMap = srcMat.roughnessMap;
+      }
+      const asset: LoadedTrafficAsset = { geometry: mesh.geometry, material };
+      loadedAssets.set(url, asset);
+      return asset;
+    })
+    .catch(() => null);
+}
+
+// 7 vivid non-red clearcoat finishes for road/parked Ferrari 458 copies (keeping player's Rosso Corsa iconic!)
+export const SUPERCAR_COLORS = [
+  0xf2c400, // Giallo Modena Yellow
+  0x1a56db, // Cobalt Blue
+  0xf2f4f8, // Pearl White
+  0x1a1e26, // Obsidian Black
+  0xa8b2be, // Grigio Silver
+  0xe85a1b, // Sunset Orange
+  0x167a4b, // British Emerald
+] as const;
+
+// 3 distinct street colors for our consolidated Compact SUV fleet (Original Navy, Warm Bronze, Cool Glacier)
+export const SUV_COLORS = [0xffffff, 0xffd6b0, 0xc8e4ff] as const;
+
+// 5 vivid racing colors applied cleanly over the neutral white superbike base
+export const BIKE_COLORS = [
+  0xffffff, // Pearl Racing White
+  0xff3b3b, // Ducati Corsa Red
+  0x3288ff, // Yamaha Racing Blue
+  0x28d870, // Kawasaki Emerald
+  0xffcc28, // Giallo Racing Yellow
+] as const;
 
 export function trafficPaintTint(slot: TrafficGlbSlot, paintIndex: number) {
-  if (slot === "hatch" || slot === "suv" || slot === "sedan") {
-    const palette = STREET_CAR_TINTS[slot];
-    return palette[Math.abs(paintIndex || 0) % palette.length];
+  const idx = Math.abs(paintIndex || 0);
+  if (slot === "supercar") {
+    return SUPERCAR_COLORS[Math.floor(idx / 4) % SUPERCAR_COLORS.length];
+  }
+  if (slot === "suv") {
+    return SUV_COLORS[idx % SUV_COLORS.length];
+  }
+  if (slot === "bike") {
+    return BIKE_COLORS[Math.floor(idx / 2) % BIKE_COLORS.length];
   }
   return 0xffffff;
 }
 
-function loadAsset(url: string): Promise<LoadedTrafficAsset | null> {
-  const cached = modelCache.get(url);
+// Dedicated fallback loader strictly for non-registry patrol GLB
+function loadPatrolAsset(url: string): Promise<LoadedTrafficAsset | null> {
+  const cached = patrolCache.get(url);
   if (cached) return cached;
   const task = (async () => {
     try {
@@ -103,13 +194,16 @@ function loadAsset(url: string): Promise<LoadedTrafficAsset | null> {
       const srcMat = Array.isArray(mesh.material)
         ? mesh.material[0]
         : mesh.material;
-      const material = new T.MeshStandardMaterial({
-        roughness: 0.45,
+      const material = new T.MeshPhysicalMaterial({
+        roughness: 0.36,
         metalness: 0.25,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.14,
+        envMapIntensity: 1.25,
       });
       if (srcMat instanceof T.MeshStandardMaterial) {
-        material.roughness = Math.min(0.85, Math.max(0.32, srcMat.roughness));
-        material.metalness = Math.min(0.55, Math.max(0.12, srcMat.metalness));
+        material.roughness = Math.min(0.75, Math.max(0.24, srcMat.roughness));
+        material.metalness = Math.min(0.58, Math.max(0.14, srcMat.metalness));
         material.map = srcMat.map;
         material.metalnessMap = srcMat.metalnessMap;
         material.roughnessMap = srcMat.roughnessMap;
@@ -121,9 +215,9 @@ function loadAsset(url: string): Promise<LoadedTrafficAsset | null> {
       return null;
     }
   })();
-  modelCache.set(url, task);
+  patrolCache.set(url, task);
   void task.then((asset) => {
-    if (!asset) modelCache.delete(url);
+    if (!asset) patrolCache.delete(url);
   });
   return task;
 }
@@ -133,9 +227,7 @@ function loadAsset(url: string): Promise<LoadedTrafficAsset | null> {
 const WINDOW_BANDS: Partial<Record<TrafficGlbSlot, [number, number]>> = {
   auto: [1.02, 1.58],
   bus: [1.55, 2.66],
-  hatch: [1.04, 1.425],
   suv: [1.085, 1.59],
-  sedan: [0.91, 1.225],
   patrol: [1.14, 1.66],
 };
 
@@ -150,10 +242,9 @@ function applyTintedGlassWindow(
   const [front, rear, topFront, topRear, divider] = {
     bus: [-4.78, 4.78, -4.78, 4.78, 1.5],
     auto: [-1.09, 1.2, -0.88, 1.13, 0],
-    hatch: [-1.04, 1.63, -0.21, 1.21, 0.4],
-    sedan: [-1.07, 1.53, -0.22, 0.87, 0.36],
     suv: [-1.12, 1.74, -0.38, 1.39, 0.41],
     patrol: [-1.16, 1.8, -0.4, 1.46, 0.43],
+    supercar: [-1.05, 1.5, -0.2, 0.9, 0.35],
     bike: [0, 0, 0, 0, 0],
     scooter: [0, 0, 0, 0, 0],
   }[slot].map((n) => n.toFixed(3));
@@ -191,30 +282,178 @@ function applyTintedGlassWindow(
 export async function createBorrowedVehicleMesh(
   slot: TrafficGlbSlot,
   paintIndex = 0,
+  variantId?: string,
 ): Promise<T.Group | null> {
-  // Bikes & scooters use dedicated empty rider-free GLBs so Dante & Layla themselves ride them!
-  const emptyUrl = RIDE_EMPTY_URLS[slot];
-  // Never fall back to the baked-in courier under two mounted players.
-  const asset = await loadAsset(emptyUrl ?? TRAFFIC_GLB_FILES[slot]);
+  if (slot === "supercar") {
+    const hex = "#" + trafficPaintTint("supercar", paintIndex).toString(16).padStart(6, "0");
+    const built = await parkedHeroModel(hex, false, true);
+    if (!built) return null;
+    const group = new T.Group();
+    group.name = "BorrowedVehicle-supercar";
+    group.add(built.group);
+    group.userData.releaseHero = built.release;
+    group.userData.wheels = built.wheels;
+    built.group.traverse((o) => {
+      if (!(o instanceof T.Mesh)) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (m instanceof T.MeshPhysicalMaterial && /Body_Color/i.test(m.name)) {
+          group.userData.bodyMat = m;
+        }
+      }
+    });
+    const headMat = new T.MeshBasicMaterial({ color: 0xfff5d6, toneMapped: false });
+    const brakeMat = new T.MeshBasicMaterial({ color: 0xff261b, toneMapped: false });
+    const headGroup = new T.Group();
+    const brakeGroup = new T.Group();
+    for (const s of [-1, 1]) {
+      const h = new T.Mesh(new T.BoxGeometry(0.26, 0.1, 0.05), headMat);
+      h.position.set(s * 0.65, 0.6, -2.06);
+      headGroup.add(h);
+      const b = new T.Mesh(new T.BoxGeometry(0.28, 0.12, 0.05), brakeMat);
+      b.position.set(s * 0.66, 0.78, 2.09);
+      brakeGroup.add(b);
+    }
+    headGroup.visible = false;
+    brakeGroup.visible = false;
+    group.add(headGroup, brakeGroup);
+    group.userData.headLights = headGroup;
+    group.userData.brakeLights = brakeGroup;
+    return group;
+  }
+  const asset = await loadTrafficAsset(slot);
   if (!asset) return null;
   const group = new T.Group();
   group.name = "BorrowedVehicle-" + slot;
-  const mat = new T.MeshStandardMaterial({
-    color: trafficPaintTint(slot, paintIndex),
-    map: asset.material.map,
-    metalnessMap: asset.material.metalnessMap,
-    roughnessMap: asset.material.roughnessMap,
-    roughness: asset.material.roughness,
-    metalness: asset.material.metalness,
-  });
+  const regType = slotToRegistryType(slot);
   const band = WINDOW_BANDS[slot];
-  if (band) applyTintedGlassWindow(mat, slot, band[0], band[1]);
-  const mesh = new T.Mesh(asset.geometry, mat);
-  mesh.userData.sharedFleetGeometry = true;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  if (band) mesh.renderOrder = 2;
-  group.add(mesh);
+  let mat: T.Material;
+  let sharedPoolMat = false;
+  let resolvedVariantId = variantId;
+
+  if (regType && regType !== "hero_car") {
+    const variants = VEHICLE_CONFIGS[regType].variants;
+    resolvedVariantId =
+      variantId && variants.some((v) => v.id === variantId)
+        ? variantId
+        : variants[Math.abs(paintIndex || 0) % variants.length].id;
+    vehicleMaterialPool.buildAll(vehicleModelRegistry);
+    const cached = vehicleMaterialPool.get(regType, resolvedVariantId);
+    if (cached?.primary) {
+      mat = cached.primary;
+      sharedPoolMat = true;
+    } else {
+      const fallback = new T.MeshStandardMaterial({
+        color: trafficPaintTint(slot, paintIndex),
+        map: asset.material.map,
+        metalnessMap: asset.material.metalnessMap,
+        roughnessMap: asset.material.roughnessMap,
+        roughness: asset.material.roughness,
+        metalness: asset.material.metalness,
+      });
+      if (band) applyTintedGlassWindow(fallback, slot, band[0], band[1]);
+      mat = fallback;
+    }
+  } else {
+    const fallback = new T.MeshStandardMaterial({
+      color: trafficPaintTint(slot, paintIndex),
+      map: asset.material.map,
+      metalnessMap: asset.material.metalnessMap,
+      roughnessMap: asset.material.roughnessMap,
+      roughness: asset.material.roughness,
+      metalness: asset.material.metalness,
+    });
+    if (band) applyTintedGlassWindow(fallback, slot, band[0], band[1]);
+    mat = fallback;
+  }
+
+  // Split wheels ONCE per vehicle slot (cached, never mutating asset.geometry)
+  // and bind unmodified base GLB material `asset.material` to extracted wheels so
+  // tires & rims stay 100% untinted with zero GLSL body-paint shader clash.
+  const split = splitVehicleWheels(slot, asset.geometry);
+  const { chassisMesh, wheels } = attachSplitWheelMeshes(
+    group,
+    split,
+    mat,
+    asset.material,
+    {
+      scale: 1,
+      sharedChassisMaterial: sharedPoolMat,
+      renderOrder:
+        band || (mat instanceof T.MeshPhysicalMaterial && mat.transparent)
+          ? 2
+          : undefined,
+    },
+  );
+  group.userData.bodyMat = mat;
+  group.userData.bodyMesh = chassisMesh;
+  group.userData.wheels = wheels;
+  group.userData.variantId = resolvedVariantId;
+
+  // Working front LED headlights & rear brake lights on every player-driven borrowed vehicle
+  const bus = slot === "bus";
+  const bike = slot === "bike" || slot === "scooter";
+  const auto = slot === "auto";
+  const backZ = bus
+    ? 4.67
+    : bike
+      ? 0.94
+      : auto
+        ? 1.24
+        : slot === "patrol"
+          ? 2.16
+          : 2.1;
+  const frontZ = bus ? -4.65 : bike ? -0.83 : auto ? -1.16 : -(backZ - 0.045);
+  const headY = bus
+    ? 0.72
+    : bike
+      ? slot === "scooter"
+        ? 0.84
+        : 0.78
+      : auto
+        ? 0.72
+        : 0.76;
+  const brakeY = bus ? 1.08 : bike ? 0.76 : auto ? 0.62 : 0.78;
+
+  const headMat = new T.MeshBasicMaterial({
+    color: 0xfff5d6,
+    toneMapped: false,
+  });
+  const brakeMat = new T.MeshBasicMaterial({
+    color: 0xff261b,
+    toneMapped: false,
+  });
+  const headGroup = new T.Group();
+  const brakeGroup = new T.Group();
+  if (bike) {
+    const h = new T.Mesh(new T.BoxGeometry(0.16, 0.14, 0.05), headMat);
+    h.position.set(0, headY, frontZ);
+    headGroup.add(h);
+    const b = new T.Mesh(new T.BoxGeometry(0.14, 0.11, 0.05), brakeMat);
+    b.position.set(0, brakeY, backZ);
+    brakeGroup.add(b);
+  } else {
+    const hSide = bus ? 0.94 : auto ? 0.42 : 0.66;
+    const bSide = bus ? 1.02 : auto ? 0.46 : 0.64;
+    for (const s of [-1, 1]) {
+      const h = new T.Mesh(
+        new T.BoxGeometry(bus ? 0.28 : auto ? 0.16 : 0.3, 0.12, 0.05),
+        headMat,
+      );
+      h.position.set(s * hSide, headY, frontZ);
+      headGroup.add(h);
+      const b = new T.Mesh(
+        new T.BoxGeometry(bus || auto ? 0.16 : 0.38, 0.13, 0.05),
+        brakeMat,
+      );
+      b.position.set(s * bSide, brakeY, backZ);
+      brakeGroup.add(b);
+    }
+  }
+  headGroup.visible = false;
+  brakeGroup.visible = false;
+  group.add(headGroup, brakeGroup);
+  group.userData.headLights = headGroup;
+  group.userData.brakeLights = brakeGroup;
 
   if (slot === "bus") {
     const boardTex = texture(512, 128, (c) => {
@@ -258,15 +497,15 @@ export async function createBorrowedVehicleMesh(
 
 export function selectTrafficGlbSlot(v: Driver): TrafficGlbSlot {
   if (v.role === "patrol") return "patrol";
-  if (v.role === "boss" || v.role === "escort") return "suv";
-  if (v.role === "rival") return "hatch";
-  if (v.role === "tail") return "sedan";
+  if (v.role === "rival") return "supercar";
+  if (v.role === "boss" || v.role === "escort" || v.role === "tail")
+    return "suv";
   if (v.kind === "bus") return "bus";
   if (v.kind === "auto") return "auto";
   const paintIdx = Math.abs(v.paint || 0);
   if (v.kind === "bike") return paintIdx % 2 === 0 ? "bike" : "scooter";
-  const carSlots: TrafficGlbSlot[] = ["hatch", "suv", "sedan"];
-  return carSlots[paintIdx % carSlots.length];
+  // 3 colored SUV variants (0, 1, 2) + 7-color primary supercar copies (3)
+  return paintIdx % 4 === 3 ? "supercar" : "suv";
 }
 
 export function upcomingTurnSide(v: Driver): -1 | 0 | 1 {
@@ -509,11 +748,18 @@ export class Traffic {
   readonly root = new T.Group();
   private models: T.InstancedMesh[] = [];
   private glbModels: Partial<Record<string, T.InstancedMesh>> = {};
+  private supercarBatches?: {
+    paint: T.InstancedMesh;
+    glass: T.InstancedMesh;
+    trim: T.InstancedMesh;
+  };
   private pending = new Set<string>();
   private retries = new Map<string, number>();
+  private drivers: TrafficDrivers;
   private live = true;
   stopLoading() {
     this.live = false;
+    this.drivers.dispose();
   }
   private batches: T.InstancedMesh[] = [];
   private bulbs: T.InstancedMesh;
@@ -531,6 +777,7 @@ export class Traffic {
     this.flow = new TrafficFlow(roads);
     this.root.name = "Bengaluru traffic";
     parent.add(this.root);
+    this.drivers = new TrafficDrivers(this.root);
     const make = (
       name: string,
       geometry: T.BufferGeometry,
@@ -629,7 +876,12 @@ export class Traffic {
       max * 2,
     );
     this.requestModel = (slot, emptyRide = false) => {
-      const key = emptyRide ? "empty-" + slot : slot;
+      const key =
+        slot === "supercar"
+          ? "supercar"
+          : emptyRide
+            ? "empty-" + slot
+            : slot;
       if (
         !this.live ||
         this.pending.size >= 4 ||
@@ -638,6 +890,55 @@ export class Traffic {
       )
         return;
       this.pending.add(key);
+      if (slot === "supercar") {
+        void loadTrafficHero().then((layers) => {
+          this.pending.delete(key);
+          if (!this.live) return;
+          if (!layers) {
+            this.retries.set(key, this.flow.time + 20);
+            return;
+          }
+          const wrap = (
+            name: string,
+            srcGeo: T.BufferGeometry,
+            srcMat: T.Material,
+          ) => {
+            const geo = srcGeo.clone();
+            geo.setAttribute(
+              "gdHit",
+              new T.InstancedBufferAttribute(
+                new Float32Array(max * 8),
+                4,
+              ).setUsage(T.DynamicDrawUsage),
+            );
+            const mat = srcMat.clone();
+            damageMaterial(mat as T.MeshStandardMaterial);
+            return make(name, geo, mat, max * 2);
+          };
+          const paintBatch = wrap(
+            "glb-supercar-paint",
+            layers.paintGeo,
+            layers.paintMat,
+          );
+          const glassBatch = wrap(
+            "glb-supercar-glass",
+            layers.glassGeo,
+            layers.glassMat,
+          );
+          glassBatch.renderOrder = 2;
+          const trimBatch = wrap(
+            "glb-supercar-trim",
+            layers.trimGeo,
+            layers.trimMat,
+          );
+          this.supercarBatches = {
+            paint: paintBatch,
+            glass: glassBatch,
+            trim: trimBatch,
+          };
+        });
+        return;
+      }
       void loadTrafficAsset(slot, emptyRide).then((asset) => {
         this.pending.delete(key);
         if (!this.live) return;
@@ -654,7 +955,11 @@ export class Traffic {
         );
         const mat = asset.material.clone();
         damageMaterial(mat);
-        this.glbModels[key] = make("glb-" + key, geo, mat, max * 2);
+        const band = WINDOW_BANDS[slot];
+        if (band) applyTintedGlassWindow(mat, slot, band[0], band[1]);
+        const mesh = make("glb-" + key, geo, mat, max * 2);
+        if (band) mesh.renderOrder = 2;
+        this.glbModels[key] = mesh;
       });
     };
   }
@@ -686,59 +991,140 @@ export class Traffic {
     if (col !== undefined) m.setColorAt(m.count, this.colour.setHex(col));
     m.setMatrixAt(m.count++, mat);
   }
-  private drawCar(v: Driver, useGlb: boolean) {
+  private drawCar(v: Driver, useGlb: boolean, distToPlayer = 0) {
     const { x, z, yaw, kind } = v;
     const glbSlot = selectTrafficGlbSlot(v);
-    const emptyRide =
-      !!v.parked && (glbSlot === "bike" || glbSlot === "scooter");
-    const glbKey = emptyRide ? "empty-" + glbSlot : glbSlot;
-    const glbMesh = useGlb ? this.glbModels[glbKey] : undefined;
-    if (useGlb && !glbMesh) this.requestModel(glbSlot, emptyRide);
-    const idx =
-      v.role === "patrol"
-        ? 0
-        : v.role && v.role !== "pace"
-          ? v.role === "tail"
-            ? 8
-            : v.role === "rival"
-              ? 7
-              : 9
-          : v.parked && kind === "auto"
-            ? 6
-            : kind === "car"
-              ? [0, 4, 5][v.paint % 3]
-              : kinds.indexOf(kind);
-    const targetMesh = glbMesh ?? this.models[idx];
     const lean = (v.motion?.lean ?? 0) + (v.motion?.fall ?? 0);
-    const dents = targetMesh.geometry.getAttribute("gdHit");
     const d = v.dent;
-    dents.setXYZW(
-      targetMesh.count,
-      d?.x ?? 0,
-      d?.z ?? 0,
-      d?.level ?? 0,
+    const dentScale =
       kind === "bus"
         ? 2.15
         : kind === "bike"
           ? 0
           : kind === "auto"
             ? 1.27
-            : 1.17,
-    );
-    dents.needsUpdate = true;
-    this.push(
-      targetMesh,
-      x,
-      (v.y ?? 0) + (glbMesh ? 0.03 : 0.046),
-      z,
-      yaw,
-      1,
-      1,
-      1,
-      glbMesh ? trafficPaintTint(glbSlot, v.paint) : undefined,
-      lean,
-      v.pitch,
-    );
+            : 1.17;
+    let usedGlb = false;
+
+    if (useGlb && glbSlot === "supercar") {
+      const sc = this.supercarBatches;
+      if (sc) {
+        usedGlb = true;
+        const paintHex = trafficPaintTint("supercar", v.paint);
+        for (const [layer, col] of [
+          [sc.paint, paintHex],
+          [sc.glass, undefined],
+          [sc.trim, undefined],
+        ] as const) {
+          const dents = layer.geometry.getAttribute("gdHit");
+          dents.setXYZW(
+            layer.count,
+            d?.x ?? 0,
+            d?.z ?? 0,
+            d?.level ?? 0,
+            dentScale,
+          );
+          dents.needsUpdate = true;
+          this.push(
+            layer,
+            x,
+            (v.y ?? 0) + 0.03,
+            z,
+            yaw,
+            1,
+            1,
+            1,
+            col,
+            lean,
+            v.pitch,
+          );
+        }
+      } else {
+        this.requestModel("supercar", false);
+      }
+    }
+
+    if (!usedGlb) {
+      const emptyRide =
+        glbSlot === "bike" || glbSlot === "scooter";
+      const glbKey = emptyRide ? "empty-" + glbSlot : glbSlot;
+      const glbMesh =
+        useGlb && glbSlot !== "supercar" ? this.glbModels[glbKey] : undefined;
+      if (useGlb && glbSlot !== "supercar" && !glbMesh)
+        this.requestModel(glbSlot, emptyRide);
+      const idx =
+        v.role === "patrol"
+          ? 0
+          : v.role && v.role !== "pace"
+            ? v.role === "tail"
+              ? 8
+              : v.role === "rival"
+                ? 7
+                : 9
+            : v.parked && kind === "auto"
+              ? 6
+              : kind === "car"
+                ? [0, 4, 5][v.paint % 3]
+                : kinds.indexOf(kind);
+      const targetMesh = glbMesh ?? this.models[idx];
+      usedGlb = !!glbMesh;
+      const dents = targetMesh.geometry.getAttribute("gdHit");
+      dents.setXYZW(
+        targetMesh.count,
+        d?.x ?? 0,
+        d?.z ?? 0,
+        d?.level ?? 0,
+        dentScale,
+      );
+      dents.needsUpdate = true;
+      const regType: VehicleTypeId | undefined =
+        glbSlot === "suv"
+          ? "car"
+          : glbSlot === "bus" ||
+              glbSlot === "auto" ||
+              glbSlot === "bike" ||
+              glbSlot === "scooter"
+            ? glbSlot
+            : undefined;
+      const regVariant =
+        regType && v.variantId
+          ? getVariantSpec(regType, v.variantId)
+          : undefined;
+      const instTint = glbMesh
+        ? regVariant &&
+          regVariant.textureModeOverride !== "preserve_original" &&
+          (glbSlot === "bike" || glbSlot === "scooter" || glbSlot === "suv")
+          ? new T.Color(regVariant.primary).getHex()
+          : trafficPaintTint(glbSlot, v.paint)
+        : undefined;
+      this.push(
+        targetMesh,
+        x,
+        (v.y ?? 0) + (glbMesh ? 0.03 : 0.046),
+        z,
+        yaw,
+        1,
+        1,
+        1,
+        instTint,
+        lean,
+        v.pitch,
+      );
+    }
+    const glbMesh = usedGlb;
+    const openVehicle =
+      glbSlot === "bike" || glbSlot === "scooter" || glbSlot === "auto";
+    const driverCullDist = openVehicle
+      ? DRIVER_LOD_CONFIG.openCullMeters
+      : DRIVER_LOD_CONFIG.enclosedCullMeters;
+    if (
+      glbMesh &&
+      !v.parked &&
+      !v.driverEjected &&
+      distToPlayer <= driverCullDist
+    ) {
+      this.drivers.add(v, glbSlot, lean);
+    }
     const bus = kind === "bus",
       bike = kind === "bike",
       auto = kind === "auto";
@@ -748,11 +1134,9 @@ export class Traffic {
         ? 0.94
         : auto
           ? 1.24
-          : glbSlot === "hatch"
-            ? 1.98
-            : glbSlot === "patrol"
-              ? 2.16
-              : 2.1;
+          : glbSlot === "patrol"
+            ? 2.16
+            : 2.1;
     const front = bus ? 4.65 : bike ? 0.83 : auto ? 1.16 : back - 0.045;
     const sin = Math.sin(yaw),
       cos = Math.cos(yaw);
@@ -787,14 +1171,12 @@ export class Traffic {
           : bike
             ? glbSlot === "scooter"
               ? 0.84
-              : 0.94
+              : 0.78
             : auto
               ? 0.72
-              : glbSlot === "sedan"
-                ? 0.56
-                : glbSlot === "hatch"
-                  ? 0.63
-                  : 0.76);
+              : glbSlot === "supercar"
+                ? 0.58
+                : 0.76);
       if (bike) {
         this.push(
           this.brake,
@@ -920,17 +1302,19 @@ export class Traffic {
           : q === "Medium"
             ? 175
             : 240;
+    if (lodRange > 0) this.drivers.begin();
     for (const v of this.flow.cars) {
       const d = dist(v, p);
-      if (d < range) this.drawCar(v, d < lodRange);
+      if (d < range) this.drawCar(v, d < lodRange, d);
     }
     for (const v of this.flow.special) {
       const d = dist(v, p);
-      if (d < 220) this.drawCar(v, lodRange > 0 && d < Math.max(lodRange, 130));
+      if (d < 220)
+        this.drawCar(v, lodRange > 0 && d < Math.max(lodRange, 130), d);
     }
     for (const v of this.flow.parked) {
-      if (!v.detach && dist(v, p) < range)
-        this.drawCar(v, dist(v, p) < lodRange);
+      const d = dist(v, p);
+      if (!v.detach && d < range) this.drawCar(v, d < lodRange, d);
     }
     for (const j of this.flow.lights) {
       if (dist(j, p) > (low ? 117 : 195)) continue;
@@ -959,6 +1343,7 @@ export class Traffic {
         }
       }
     }
+    if (lodRange > 0) this.drivers.end();
     for (const m of this.batches) {
       m.visible = m.count > 0;
       if (!m.visible) continue;

@@ -319,6 +319,7 @@ export function paintMap(
   if (radar && destination) dot(route?.end ?? destination, 6, "#ffbc36");
   if (session?.life) {
     if (session.personal) dot(session.personal, 5, "#58faff");
+    for (const ab of session.abandonedSpots) dot(ab, 4, "#ffd580");
     for (const cop of session.traffic?.flow.special ?? [])
       if (cop.role === "patrol")
         dot(

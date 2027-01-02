@@ -1,6 +1,11 @@
 import * as T from "three";
 import type { Driver } from "../freeRoam/TrafficFlow";
 import {
+  getLoadedTrafficHero,
+  loadTrafficHero,
+  type TrafficHeroLayers,
+} from "./HeroCarBuilder";
+import {
   getLoadedTrafficAsset,
   loadTrafficAsset,
   selectTrafficGlbSlot,
@@ -29,11 +34,10 @@ const HIDDEN_MATRIX = new T.Matrix4().makeScale(0, 0, 0);
 
 // Warm up parked vehicle GLBs once in the browser so first-loaded tiles attach real models immediately.
 if (typeof window !== "undefined" && navigator.onLine) {
+  void loadTrafficHero();
   for (const [slot, emptyRide] of [
     ["auto", false],
-    ["hatch", false],
     ["suv", false],
-    ["sedan", false],
     ["bus", false],
     ["bike", true],
     ["scooter", true],
@@ -62,7 +66,7 @@ export function createParkedDriver(
     z,
     yaw: -yaw - Math.PI,
     kind: driverKind,
-    paint: Math.abs(seed) % 15,
+    paint: Math.abs(seed) % 28,
     at: 0,
     index: 0,
     speed: 0,
@@ -144,6 +148,51 @@ export class ParkedCars {
         mesh.castShadow = mesh.receiveShadow = true;
         root.add(mesh);
       };
+
+      if (batch.slot === "supercar") {
+        const mountHero = (layers: TrafficHeroLayers, isAsync: boolean) => {
+          if (isAsync && !root.parent) return;
+          const meshes: T.InstancedMesh[] = [];
+          const color = new T.Color();
+          for (const [name, geo, mat, tinted] of [
+            ["paint", layers.paintGeo, layers.paintMat, true],
+            ["glass", layers.glassGeo, layers.glassMat, false],
+            ["trim", layers.trimGeo, layers.trimMat, false],
+          ] as const) {
+            const mesh = new T.InstancedMesh(geo, mat, batch.rows.length);
+            mesh.name = "parked-supercar-" + name;
+            mesh.userData.parked = true;
+            mesh.matrixAutoUpdate = false;
+            batch.rows.forEach((row, i) => {
+              mesh.setMatrixAt(i, row.detached ? HIDDEN_MATRIX : row.matrix);
+              if (tinted) mesh.setColorAt(i, color.setHex(row.tint));
+            });
+            mesh.instanceMatrix.needsUpdate = true;
+            if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+            mesh.castShadow = name !== "glass";
+            mesh.receiveShadow = true;
+            root.add(mesh);
+            meshes.push(mesh);
+          }
+          batch.rows.forEach((row, i) => {
+            row.hide = () => {
+              for (const mesh of meshes) {
+                mesh.setMatrixAt(i, HIDDEN_MATRIX);
+                mesh.instanceMatrix.needsUpdate = true;
+              }
+            };
+          });
+        };
+        const cachedHero = getLoadedTrafficHero();
+        if (cachedHero) {
+          mountHero(cachedHero, false);
+        } else if (typeof window !== "undefined") {
+          void loadTrafficHero().then((layers) => {
+            if (layers) mountHero(layers, true);
+          });
+        }
+        continue;
+      }
 
       const cached = getLoadedTrafficAsset(batch.slot, batch.emptyRide);
       if (cached) {

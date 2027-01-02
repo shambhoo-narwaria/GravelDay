@@ -13,7 +13,39 @@ import { PhotoMode } from "./ui/PhotoMode";
 import { RaceHUD } from "./ui/RaceHUD";
 import { HowTo } from "./ui/common";
 const Roam = lazy(() => import("./ui/FreeRoamUI"));
+const VehicleRegistryDebug = lazy(() => import("./ui/VehicleRegistryDebug"));
+const CouplePoseDebug = lazy(() => import("./ui/CouplePoseDebug"));
+
+function getDebugRoute(): "vehicle-registry" | "couple-pose" | null {
+  try {
+    const mode = new URLSearchParams(window.location.search).get("debug");
+    if (mode === "vehicle-registry" || mode === "couple-pose") return mode;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function App() {
+  const debugMode = getDebugRoute();
+  if (debugMode === "vehicle-registry") {
+    return (
+      <Suspense fallback={<div className="shade">Loading Vehicle Registry Showcase…</div>}>
+        <VehicleRegistryDebug />
+      </Suspense>
+    );
+  }
+  if (debugMode === "couple-pose") {
+    return (
+      <Suspense fallback={<div className="shade">Loading Couple Pose Showcase…</div>}>
+        <CouplePoseDebug />
+      </Suspense>
+    );
+  }
+  return <MainApp />;
+}
+
+function MainApp() {
   const ref = useRef<HTMLCanvasElement>(null),
     [engine, setEngine] = useState<GameEngine>();
   // Refresh can replace the store before layout effects rebind it.

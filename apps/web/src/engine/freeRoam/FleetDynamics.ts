@@ -35,8 +35,8 @@ export const TRAFFIC_VEHICLE_SPECS: Record<
     doorRadius: 5.6,
   },
   bike: {
-    label: "Commuter Bike",
-    topSpeedKmh: 160,
+    label: "Superbike",
+    topSpeedKmh: 215,
 
     drivetrain: "RWD",
     doorRadius: 4.8,
@@ -48,13 +48,6 @@ export const TRAFFIC_VEHICLE_SPECS: Record<
     drivetrain: "RWD",
     doorRadius: 4.8,
   },
-  hatch: {
-    label: "Street Hatchback",
-    topSpeedKmh: 165,
-
-    drivetrain: "FWD",
-    doorRadius: 4.1,
-  },
   suv: {
     label: "Compact SUV",
     topSpeedKmh: 210,
@@ -62,19 +55,19 @@ export const TRAFFIC_VEHICLE_SPECS: Record<
     drivetrain: "AWD",
     doorRadius: 4.2,
   },
-  sedan: {
-    label: "Street Sedan",
-    topSpeedKmh: 190,
-
-    drivetrain: "FWD",
-    doorRadius: 4.1,
-  },
   patrol: {
     label: "Patrol SUV",
     topSpeedKmh: 215,
 
     drivetrain: "AWD",
     doorRadius: 4.2,
+  },
+  supercar: {
+    label: "Street Supercar",
+    topSpeedKmh: 310,
+
+    drivetrain: "RWD",
+    doorRadius: 4.0,
   },
 };
 
@@ -129,30 +122,6 @@ export const mechanics = {
     grip: 0.86,
     stability: 1.12,
   },
-  hatch: {
-    wheelbase: 2.49,
-    trackWidth: 1.49,
-    cgHeight: 0.53,
-    front: 0.6,
-    kw: 73,
-    drag: 0.68,
-    launch: 3.51,
-    brakes: 0.76,
-    grip: 0.94,
-    stability: 1.03,
-  },
-  sedan: {
-    wheelbase: 2.68,
-    trackWidth: 1.56,
-    cgHeight: 0.5,
-    front: 0.58,
-    kw: 111,
-    drag: 0.6,
-    launch: 4.18,
-    brakes: 0.81,
-    grip: 0.99,
-    stability: 1.1,
-  },
   suv: {
     wheelbase: 2.69,
     trackWidth: 1.61,
@@ -176,6 +145,18 @@ export const mechanics = {
     brakes: 0.88,
     grip: 1.04,
     stability: 1.19,
+  },
+  supercar: {
+    wheelbase: 2.65,
+    trackWidth: 1.67,
+    cgHeight: 0.45,
+    front: 0.44,
+    kw: 340,
+    drag: 0.62,
+    launch: 7.4,
+    brakes: 0.96,
+    grip: 1.08,
+    stability: 1.15,
   },
 } satisfies Record<TrafficGlbSlot, Record<string, number>>;
 

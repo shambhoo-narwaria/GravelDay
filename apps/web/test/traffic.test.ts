@@ -209,6 +209,9 @@ import { Group } from "three";
 import { ParkedCars } from "../src/engine/car/ParkedCars";
 import { moveParked } from "../src/engine/freeRoam/TrafficDynamics";
 import {
+  BIKE_COLORS,
+  SUPERCAR_COLORS,
+  SUV_COLORS,
   TRAFFIC_GLB_FILES,
   selectTrafficGlbSlot,
   trafficPaintTint,
@@ -281,15 +284,15 @@ test("fleet profiles clear doors and match shell dimensions", async () => {
   }
 });
 
-test("bundles all 8 lightweight real-city traffic GLBs grounded at y=0 with lane-safe dimensions", () => {
+test("bundles all 6 lightweight real-city traffic GLBs grounded at y=0 with lane-safe dimensions", () => {
   const slots = Object.entries(TRAFFIC_GLB_FILES) as [TrafficGlbSlot, string][];
-  expect(slots.length).toBe(8);
+  expect(slots.length).toBe(6);
   for (const [slot, url] of slots) {
     const file = "public" + url;
     const buf = readFileSync(file);
     expect(buf.subarray(0, 4).toString("utf8")).toBe("glTF");
-    // Mobile-friendly size cap (< 360 KB per vehicle GLB)
-    expect(buf.length).toBeLessThan(360 * 1024);
+    // Mobile-friendly size cap (< 450 KB per vehicle GLB; rider-free bikes & scooters)
+    expect(buf.length).toBeLessThan(450 * 1024);
     const jLen = buf.readUInt32LE(12);
     const g = JSON.parse(buf.subarray(20, 20 + jLen).toString("utf8"));
     expect(g.meshes?.length).toBe(1);
@@ -313,13 +316,16 @@ test("bundles all 8 lightweight real-city traffic GLBs grounded at y=0 with lane
     "scooter",
   );
   expect(selectTrafficGlbSlot({ ...sample, kind: "car", paint: 0 })).toBe(
-    "hatch",
+    "suv",
   );
   expect(selectTrafficGlbSlot({ ...sample, kind: "car", paint: 1 })).toBe(
     "suv",
   );
   expect(selectTrafficGlbSlot({ ...sample, kind: "car", paint: 2 })).toBe(
-    "sedan",
+    "suv",
+  );
+  expect(selectTrafficGlbSlot({ ...sample, kind: "car", paint: 3 })).toBe(
+    "supercar",
   );
   expect(selectTrafficGlbSlot({ ...sample, kind: "car", role: "patrol" })).toBe(
     "patrol",
@@ -365,13 +371,50 @@ test("parked roadside vehicles wire detach synchronously and match GLB slots and
   expect(selectTrafficGlbSlot(parked.vehicles[3])).toBe("scooter");
   expect(selectTrafficGlbSlot(parked.vehicles[4])).toBe("bus");
 
-  // Iconic vehicles keep true untinted colors while street cars vary tints cleanly
+  // Iconic vehicles keep true untinted colors while SUV (3 colors) and Superbike (5 colors) cycle cleanly
   expect(trafficPaintTint("auto", 3)).toBe(0xffffff);
   expect(trafficPaintTint("bus", 2)).toBe(0xffffff);
   expect(trafficPaintTint("patrol", 4)).toBe(0xffffff);
-  expect(trafficPaintTint("bike", 1)).toBe(0xffffff);
-  const hatchTints = new Set(
-    [0, 1, 2, 3, 4].map((i) => trafficPaintTint("hatch", i)),
+  expect(trafficPaintTint("scooter", 1)).toBe(0xffffff);
+  const suvTints = new Set(
+    [0, 1, 2].map((i) => trafficPaintTint("suv", i)),
   );
-  expect(hatchTints.size).toBeGreaterThanOrEqual(4);
+  expect(suvTints.size).toBe(SUV_COLORS.length);
+  expect(SUV_COLORS.length).toBe(3);
+  const bikeTints = new Set(
+    [0, 2, 4, 6, 8].map((i) => trafficPaintTint("bike", i)),
+  );
+  expect(bikeTints.size).toBe(BIKE_COLORS.length);
+  expect(BIKE_COLORS.length).toBe(5);
+});
+
+test("parked personal and abandoned vehicles in extraParked provide solid car-to-car collision", () => {
+  const { flow, car, v } = rearEnd("car", 0, 0);
+  flow.cars.length = 0;
+  v.parked = true;
+  v.detach = undefined;
+  flow.extraParked.push(v);
+  car.z = 40 + sizes.car / 2 + 1.9;
+  car.vz = -16;
+  flow.contact(car);
+  expect(car.hit).toBe(true);
+  expect(car.vz).toBeGreaterThan(-16);
+  const startZ = v.z;
+  for (let i = 0; i < 30; i++) flow.prepare(car, new Map(), 1 / 60);
+  expect(v.z).toBeLessThan(startZ - 0.1);
+});
+
+test("multi-color primary supercar copies map cleanly across 7 clearcoat colors", () => {
+  const sample = approach();
+  expect(selectTrafficGlbSlot({ ...sample, kind: "car", paint: 3 })).toBe(
+    "supercar",
+  );
+  expect(selectTrafficGlbSlot({ ...sample, kind: "car", paint: 7 })).toBe(
+    "supercar",
+  );
+  const colors = new Set(
+    [3, 7, 11, 15, 19, 23, 27].map((p) => trafficPaintTint("supercar", p)),
+  );
+  expect(colors.size).toBe(SUPERCAR_COLORS.length);
+  expect(SUPERCAR_COLORS.length).toBe(7);
 });

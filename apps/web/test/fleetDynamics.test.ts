@@ -52,7 +52,8 @@ test("city rides accelerate, stop and lose grip in rain", () => {
   }
   expect(times.get("bus")!).toBeGreaterThan(10);
   expect(times.get("auto")!).toBeGreaterThan(times.get("scooter")!);
-  expect(times.get("bike")!).toBeLessThan(times.get("hatch")!);
+  expect(times.get("bike")!).toBeLessThan(times.get("suv")!);
+  expect(times.get("supercar")!).toBeLessThan(times.get("bike")!);
   expect(new Set(Object.values(sounds).map((v) => v.pulse)).size).toBe(
     Object.keys(sounds).length,
   );

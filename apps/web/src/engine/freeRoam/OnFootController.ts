@@ -145,6 +145,7 @@ export class OnFootController {
   private boarding?: NearbyVehicle;
   private doors?: XY[];
   private origins?: XY[];
+  onPullOut?: (v: NearbyVehicle) => void;
   onApproach?: (v: NearbyVehicle) => void;
   onBoard?: (v: NearbyVehicle) => void;
   onChirp?: () => void;
@@ -230,6 +231,7 @@ export class OnFootController {
   private handSwingPhase = 0;
   private lastBump = 0;
   private cooldown = 0;
+  private manualLookHold = 0;
 
   // Scratch vectors for hand-in-hand IK (zero per-frame allocations)
   private readonly boyShoulder = new T.Vector3();
@@ -303,6 +305,7 @@ export class OnFootController {
     this.girl = { x: girlSpot.x, z: girlSpot.z, yaw: girlFace, speed: 0 };
     this.camYaw = car.yaw;
     this.camPitch = 0.2;
+    this.manualLookHold = 0;
     this.deckX = Infinity;
     this.phase = "exiting";
     this.clock = 0;
@@ -425,6 +428,15 @@ export class OnFootController {
       this.boarding.x = this.boarding.driver.x;
       this.boarding.z = this.boarding.driver.z;
       this.boarding.yaw = this.boarding.driver.yaw;
+    }
+    if (
+      entering &&
+      this.boarding?.kind === "traffic" &&
+      before < 0.34 &&
+      this.clock >= 0.34
+    ) {
+      this.boyActor.triggerEmote(0.5);
+      this.onPullOut?.(this.boarding);
     }
     if (
       entering &&
@@ -732,6 +744,11 @@ export class OnFootController {
     const ly = (input.lookY ?? 0) + this.lookDelta.y;
     this.lookDelta.x = 0;
     this.lookDelta.y = 0;
+    if (Math.abs(lx) > 1e-4 || Math.abs(ly) > 1e-4) {
+      this.manualLookHold = 1.5;
+    } else {
+      this.manualLookHold = Math.max(0, this.manualLookHold - dt);
+    }
     this.camYaw = angle(this.camYaw + lx);
     this.camPitch = clamp(this.camPitch + ly, -0.05, 0.68);
 
@@ -818,6 +835,41 @@ export class OnFootController {
       Math.hypot(this.vx, this.vz),
       distance / Math.max(dt, 1e-6),
     );
+    // GTA-style smart auto-follow camera: smoothly swing the city/camera behind the
+    // walking direction when turning (A/D/diagonals/joystick) without requiring mouse drag.
+    // Pauses whenever the player manually orbits (mouse/touch/Q/E) and never whips 180°
+    // when walking straight backward toward the camera.
+    if (
+      this.phase === "on_foot" &&
+      this.coffee <= 0 &&
+      this.manualLookHold <= 0 &&
+      this.boy.speed > 0.35
+    ) {
+      const walkingStraightBack = my < -0.35 && Math.abs(mx) < 0.25;
+      if (!walkingStraightBack) {
+        const yawDiff = angle(this.boy.yaw - this.camYaw);
+        const speedFactor = clamp(this.boy.speed / 2.2, 0.25, 1);
+        if (Math.abs(mx) > 0.12 && Math.abs(yawDiff) < 2.45) {
+          const maxRate = (sprinting ? 2.0 : 1.55) * speedFactor;
+          const lateralWeight = clamp(Math.abs(mx) * 1.15, 0.35, 1);
+          const step = clamp(
+            yawDiff * (1 - Math.exp(-dt * (sprinting ? 3.2 : 2.4) * lateralWeight)),
+            -maxRate * dt,
+            maxRate * dt,
+          );
+          this.camYaw = angle(this.camYaw + step);
+        } else if (my > 0.25 && Math.abs(yawDiff) < 2.1) {
+          this.camYaw = angle(
+            this.camYaw + yawDiff * (1 - Math.exp(-dt * 2.2 * speedFactor)),
+          );
+        }
+        // Gently ease pitch back toward natural walking horizon once moving forward/turning
+        if (my > 0.15 || Math.abs(mx) > 0.2) {
+          this.camPitch +=
+            (0.2 - this.camPitch) * (1 - Math.exp(-dt * 1.5 * speedFactor));
+        }
+      }
+    }
     if (!airborne) {
       this.stride += Math.min(distance, SPRINT_SPEED * dt);
       const stepDist = sprinting ? 1.25 : 0.82;
