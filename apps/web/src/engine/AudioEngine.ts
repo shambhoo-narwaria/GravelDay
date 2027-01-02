@@ -1,3 +1,4 @@
+import {sounds,type VoiceId} from "./audio/EngineVoices";
 import type { Settings } from "./InputManager";
 import type { CarTelemetry } from "@gravelday/shared";
 import { CarAudio } from "./audio/CarAudio";
@@ -220,12 +221,12 @@ export class AudioEngine {
         0.1,
       );
   }
-  horn(chirp = false) {
+  horn(chirp=false,slot:VoiceId="hero") {
     const c = this.ctx;
     if (!c) return;
     const t = c.currentTime,
       d = chirp ? 0.115 : 0.34;
-    for (const f of [395, 498]) {
+    for (const f of sounds[slot].horn) {
       const o = c.createOscillator(),
         g = c.createGain();
       o.type = "triangle";

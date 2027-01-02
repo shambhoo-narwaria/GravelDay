@@ -814,7 +814,7 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
                 onClick={() => r.toggleOnFoot()}
               >
                 <Footprints size={16} />
-                {g.settings.showTouch ? "Exit Car" : "F · Exit Car"}
+                {g.settings.showTouch?"":"F · "}{r.borrowedSlot==="bike"||r.borrowedSlot==="scooter"?"Hop Off":r.borrowedSlot?"Exit Vehicle":"Exit Car"}
               </button>
             )}
             {r.service && (

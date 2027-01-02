@@ -1,6 +1,11 @@
+import { citySpec, mechanics } from "./FleetDynamics";
+import type { TrafficGlbSlot } from "./Traffic";
 import { save, factors } from "../story/SaveManager";
 import { feel } from "./TrafficDynamics";
 import {
+  FIXED_DT,
+  G,
+  clamp,
   ranked,
   impact,
   vehicleSpec,
@@ -108,6 +113,28 @@ export class FreeRoamPhysics {
   get telemetry() {
     return telemetry(this.car);
   }
+  // Signed lean at the tyre contact patch. Keep it on the fixed simulation clock.
+  bank = 0;
+  previousBank = 0;
+  private bankRate = 0;
+  private balance(wet: boolean) {
+    const limit = this.spec.bankLimit;
+    if (!limit) return;
+    const c = this.car,
+      v = Math.max(0, c.forwardSpeedKmh / 3.6);
+    const max = limit * (wet ? 0.82 : 1);
+    const target =
+      -clamp(Math.atan2(v * c.yawRate, G), -max, max) *
+      clamp((v - 0.8) / 3.5, 0, 1);
+    this.previousBank = this.bank;
+    const response = this.spec.cvt ? 16 : 13;
+    // Exact critically damped spring, with faster turn-in for the lighter scooter.
+    const diff = this.bank - target,
+      a = this.bankRate + response * diff;
+    const decay = Math.exp(-response * FIXED_DT);
+    this.bank = target + (diff + a * FIXED_DT) * decay;
+    this.bankRate = (this.bankRate - response * a * FIXED_DT) * decay;
+  }
   distance = 0;
   boundary = false;
   constructor(public bounds: Bounds) {}
@@ -130,22 +157,46 @@ export class FreeRoamPhysics {
       }),
     );
     this.previous = vehicleSnapshot(this.car);
+    this.bank = this.previousBank = this.bankRate = 0;
     this.grip = 1;
     this.boundary = false;
   }
-  private resolve(blocks: Blocks) {
+  private probe = { x: 0, z: 0 };
+  private resolve(blocks: Blocks, shape?: { radius: number; length: number }) {
+    if (!shape) {
+      this.resolvePoint(blocks, 0, 0, radius);
+      return;
+    }
+    const reach = shape.length / 2 - shape.radius;
+    const dx = Math.sin(this.car.yaw) * reach,
+      dz = -Math.cos(this.car.yaw) * reach;
+    const steps = Math.ceil(reach / shape.radius);
+    for (let i = -steps; i <= steps; i += 2)
+      this.resolvePoint(
+        blocks,
+        (dx * i) / steps,
+        (dz * i) / steps,
+        shape.radius,
+      );
+  }
+  private resolvePoint(blocks: Blocks, x: number, z: number, radius: number) {
     const c = this.car;
-    const nearby = blocks.at(c);
+    const pos = this.probe;
+    pos.x = c.x + x;
+    pos.z = c.z + z;
+    const nearby = blocks.at(pos);
     if (!nearby) return;
     for (const p of nearby) {
-      const q = nearest(p, c, true),
-        inside = pointIn(p, c.x, c.z);
+      const q = nearest(p, pos, true),
+        inside = pointIn(p, pos.x, pos.z);
       if (!inside && q.distance >= radius) continue;
       const s = (inside ? -1 : 1) / (q.distance || 1);
-      const nx = q.distance ? (c.x - q.x) * s : Math.cos(q.yaw),
-        nz = q.distance ? (c.z - q.z) * s : Math.sin(q.yaw);
-      c.x = q.x + nx * (radius + 0.01);
-      c.z = q.z + nz * (radius + 0.01);
+      const nx = q.distance ? (pos.x - q.x) * s : Math.cos(q.yaw),
+        nz = q.distance ? (pos.z - q.z) * s : Math.sin(q.yaw);
+      pos.x = q.x + nx * (radius + 0.01);
+      c.x = pos.x - x;
+      pos.z = q.z + nz * (radius + 0.01);
+      c.z = pos.z - z;
       impact(c, nx, nz);
     }
   }
@@ -165,10 +216,28 @@ export class FreeRoamPhysics {
     brakePower: 1,
     stability: 1,
   };
+  private dryBrake = 1;
+  private cityRide = false;
   private tires = 1;
   private ecu = 1;
   storyGrip?: number;
-  configure(id: number, drive: import("../GameEngine").GameEngine["drive"]) {
+  configure(
+    id: number,
+    drive: import("../GameEngine").GameEngine["drive"],
+    slot?: TrafficGlbSlot,
+  ) {
+    this.cityRide = !!slot;
+    if (!slot || (slot !== "bike" && slot !== "scooter"))
+      this.bank = this.previousBank = this.bankRate = 0;
+    if (slot) {
+      const m = mechanics[slot];
+      this.spec = citySpec(slot, drive);
+      this.ecu = this.tuning.engine = 1;
+      this.tires = m.grip;
+      this.dryBrake = this.tuning.brakePower = m.brakes;
+      this.tuning.stability = m.stability;
+      return;
+    }
     const { upgrades: u, stage2EcuUnlocked } = save.data.garage;
     const engine = factors.engine[u.engine];
     this.ecu = stage2EcuUnlocked ? 1.1 : 1;
@@ -264,6 +333,9 @@ export class FreeRoamPhysics {
     this.previous = vehicleSnapshot(c);
     const surface = this.surface(loaded, rain);
     const wet = rain && this.spec.monsoon;
+    if (this.cityRide)
+      this.tuning.brakePower =
+        this.dryBrake * (surface === "asphalt_wet" ? 0.81 : 1);
     const target =
       surface === "gravel"
         ? feel.shoulderGrip
@@ -288,8 +360,9 @@ export class FreeRoamPhysics {
     stepCar(c, input, this.plane, this.tuning, this.spec, surface, () => {
       traffic?.contact(c, this.spec.mass);
       for (let pass = 0; pass < 2 && c.y < 1.6; pass++) {
-        for (const tile of loaded.values()) this.resolve(tile.blocks);
-        this.resolve(extra);
+        for (const tile of loaded.values())
+          this.resolve(tile.blocks, traffic?.playerShape);
+        this.resolve(extra, traffic?.playerShape);
         if (!c.hit) break;
       }
       if (c.x < b.minX + 2) {
@@ -309,6 +382,7 @@ export class FreeRoamPhysics {
         impact(c, 0, -1);
       }
     });
+    this.balance(surface === "asphalt_wet");
     this.boundary =
       Math.min(c.x - b.minX, b.maxX - c.x, c.z - b.minZ, b.maxZ - c.z) < 42;
     const travel = Math.hypot(c.x - this.previous.x, c.z - this.previous.z);

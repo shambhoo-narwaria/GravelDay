@@ -34,14 +34,52 @@ for (const mobile of [true, false]) {
     );
     await p.waitForTimeout(1000);
     await shot("street");
-    assert(await p.evaluate(() => {
-      const crowd = game.roam.life.crowd;
-      return crowd.count > 1 && crowd.models.every(({batch}) => {
-        for (let i = 0; i < batch.count; i++)
-          if (!(batch.instanceMatrix.array[i * 16 + 5] > 0.85)) return false;
-        return true;
-      });
-    }), "Pedestrians stand upright after drawing their ground shadows");
+    assert(
+      await p.evaluate(() => {
+        const crowd = game.roam.life.crowd;
+        return (
+          crowd.count > 1 &&
+          crowd.models.every(({ batch }) => {
+            for (let i = 0; i < batch.count; i++)
+              if (!(batch.instanceMatrix.array[i * 16 + 5] > 0.85))
+                return false;
+            return true;
+          })
+        );
+      }),
+      "Pedestrians stand upright after drawing their ground shadows",
+    );
+    // Verify the skinned geometry too. An upright instance matrix alone
+    // cannot catch a horizontal pose baked into the animation atlas.
+    const heights = await p.evaluate(() =>
+      game.roam.life.crowd.models.map(({ batch, texture }) => {
+        const { position, skinIndex, skinWeight } = batch.geometry.attributes;
+        const { width, height, data } = texture.image;
+        let shortest = Infinity;
+        for (let frame = 0; frame < height; frame++) {
+          let low = Infinity,
+            high = -Infinity;
+          for (let i = 0; i < position.count; i += 5) {
+            let y = 0;
+            for (let j = 0; j < 4; j++) {
+              const a = frame * width * 4 + skinIndex.getComponent(i, j) * 16;
+              y +=
+                skinWeight.getComponent(i, j) *
+                (data[a + 1] * position.getX(i) +
+                  data[a + 5] * position.getY(i) +
+                  data[a + 9] * position.getZ(i) +
+                  data[a + 13]);
+            }
+            low = Math.min(low, y);
+            high = Math.max(high, y);
+          }
+          shortest = Math.min(shortest, high - low);
+        }
+        return shortest;
+      }),
+    );
+    console.log("Minimum standing heights", heights);
+    assert(heights.every((h) => h > 1.4 && h < 2.1));
     const stopAt = async (t) =>
       p.evaluate((time) => {
         const foot = game.roam.onFoot;

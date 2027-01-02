@@ -213,7 +213,8 @@ function gearbox(
         s.shiftHold = 0;
       }
     } else s.reverseWait = 0;
-    if (s.gear > 0) {
+    if (spec.cvt && s.gear > 0) s.gear=1;
+    else if (s.gear > 0) {
       const perRatio = speed * spec.rpmPerMs,
         rpm = perRatio * ratios[s.gear];
       // Retain the power shift point across quick throttle lifts between bends.
@@ -261,7 +262,9 @@ function gearbox(
     brake > s.brakePedal ? tires.brakeApply : tires.brakeRelease,
   );
   s.gas = s.pedal;
-  const ratio = reverse ? reverseRatio : ratios[s.gear];
+  const ratio = reverse ? reverseRatio : spec.cvt
+    ? clamp((3100 + 3350*s.gas)/Math.max(1,speed*spec.rpmPerMs),ratios[6],ratios[1])
+    : ratios[s.gear];
   const rpm = speed * spec.rpmPerMs * Math.abs(ratio);
   const target =
     s.gear === 0
@@ -368,7 +371,14 @@ function integrate(
     precision,
   );
   s.steer = i.analog ? s.rack : s.rack * (1 - softness * (1 - s.rack * s.rack));
-  const lock = lockAngle(km),
+  // A balanced rider requests curvature through bank. Keep full parking lock
+  // and allow some front tyre slip as speed builds.
+  const bankAccel = v.bankLimit
+    ? G * Math.tan(v.bankLimit * (s.surface === "asphalt_wet" ? .82 : 1))
+    : 0;
+  const lock = v.bankLimit
+    ? Math.min(lockAngle(km), Math.atan2(v.wheelbase * bankAccel, speed * speed) + .055)
+    : lockAngle(km),
     correction =
       clamp(
         (Math.abs(slip) / rad - steering.assistStartDeg) /
@@ -383,10 +393,15 @@ function integrate(
   s.steerAngle = s.steerAngleRad = round(
     clamp(s.steer * lock + Math.sign(f) * slip * correction, -lock, lock),
   );
-  const drive =
+  let drive =
     gearbox(s, i, v, f, first, t.downshift) *
     t.engine *
     (1 + (t.torque - 1) * clamp(1 - km / 95, 0, 1));
+  if(v.launchLimit!==undefined){
+    // Limit wheel force before grip and load transfer, never clamp velocity.
+    const limit=v.mass*v.launchLimit*s.pedal;
+    drive=clamp(drive,-limit*.65,limit);
+  }
   const a = v.wheelbase * (1 - v.front),
     b = v.wheelbase * v.front;
   const weight = v.mass * G;
@@ -548,6 +563,8 @@ function integrate(
     targetLat * v.mass,
     assist * (s.steer * forceY < 0 ? 0.78 : 0.37 + 0.34 * Math.abs(s.steer)),
   );
+  // Balance constrains sustained lateral force and heading together.
+  if (bankAccel) forceY = clamp(forceY, -v.mass*bankAccel, v.mass*bankAccel);
   const scrub =
     assist *
     Math.abs(forceY / v.mass) *
@@ -591,6 +608,10 @@ function integrate(
     pro,
     easy,
   );
+  if (bankAccel) {
+    const balancedYaw = Math.min(bankAccel, cornerLimit) / Math.max(3, speed);
+    s.yawRate = clamp(s.yawRate, -balancedYaw, balancedYaw);
+  }
   // Kinematic blend eliminates the singular low-speed slip angle, including reverse.
   const crawl = clamp(1 - speed / 5, 0, 1);
   s.yawRate = mix(s.yawRate, yawTarget, crawl * 0.36);

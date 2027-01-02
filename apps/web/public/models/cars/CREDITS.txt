@@ -24,3 +24,22 @@ Added attribution and vehicle metadata to the source GLB. Created a separate
 simplified, Draco-compressed mobile mesh. Added runtime paint, lighting,
 steering, wheel animation, brake calipers, a vehicle plate, a dashboard and
 a driver camera. All other game identifiers are unchanged.
+
+---
+
+Bengaluru Ambient Traffic Fleet (traffic-*.glb)
+Source: Mint Free 3D Models (https://mint.gg/free-3d-models/)
+License: CC0 1.0 Universal (Public Domain) — free for personal and commercial use.
+
+Included models (normalized to -Z forward, grounded at y=0, simplified with
+meshoptimizer and resized PBR JPEG textures for 1-draw-call InstancedMesh rendering):
+- traffic-auto.glb    (auto-rickshaw — Bengaluru green & yellow 3-wheeler)
+- traffic-bus.glb     (city-transit-bus — BMTC blue & white city bus)
+- traffic-bike.glb    (motorcycle-taxi-with-rider — commuter bike with helmeted rider)
+- traffic-scooter.glb (delivery-rider-on-scooter — Bengaluru red delivery scooter)
+- traffic-hatch.glb   (blue-hatchback-car — compact Indian hatchback)
+- traffic-suv.glb     (compact-suv — modern compact crossover SUV)
+- traffic-sedan.glb   (1990s-family-sedan — street sedan)
+- traffic-patrol.glb  (police-suv — patrol SUV with roof lightbar)
+- ride-bike.glb       (red-commuter-motorcycle — rider-free bike for Dante & Layla)
+- ride-scooter.glb    (modern-commuter-scooter — rider-free scooter for Dante & Layla)

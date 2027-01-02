@@ -21,10 +21,12 @@ async function bake(role: CharacterRole) {
     true,
   ) as T.SkinnedMesh;
   const { bones, boneInverses } = mesh.skeleton;
-  const matrices = new Float32Array(16 * bones.length * frames * 2);
+  const matrices = new Float32Array(16 * bones.length * frames * 4);
   const mixer = new T.AnimationMixer(scene),
     m = new T.Matrix4();
-  for (const [clipId, state] of (["idle", "walk"] as const).entries()) {
+  for (const [clipId, state] of (
+    ["idle", "walk", "emote", "run"] as const
+  ).entries()) {
     const clip = matchAnimationClip(animations, state, role)!;
     mixer.stopAllAction();
     mixer.clipAction(clip).play();
@@ -44,7 +46,7 @@ async function bake(role: CharacterRole) {
   const texture = new T.DataTexture(
     matrices,
     bones.length * 4,
-    frames * 2,
+    frames * 4,
     T.RGBAFormat,
     T.FloatType,
   );
@@ -96,6 +98,10 @@ async function bake(role: CharacterRole) {
   const batch = new T.InstancedMesh(geometry, material, 18);
   batch.name = "City residents · " + role;
   batch.frustumCulled = false;
+  // Empty airport tiles can compile this shader before the first walker.
+  // Three defines USE_INSTANCING_COLOR only if the attribute already exists.
+  batch.setColorAt(0, new T.Color(0xffffff));
+  batch.instanceColor!.setUsage(T.DynamicDrawUsage);
   batch.count = 0;
   batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
   return { batch, texture, gait };
@@ -111,6 +117,7 @@ function release({ batch, texture }: Batch) {
 export class Crowd {
   private models: Batch[] = [];
   private obj = new T.Object3D();
+  private shadowPose = new T.Object3D();
   private color = new T.Color();
   private live = true;
   private loading = false;
@@ -141,6 +148,9 @@ export class Crowd {
     this.shadows.frustumCulled = false;
     parent.add(this.shadows);
   }
+  get ready() {
+    return this.models.length > 0;
+  }
   begin(cap: number) {
     this.limit = cap;
     this.count = 0;
@@ -153,7 +163,8 @@ export class Crowd {
               release(model);
               return;
             }
-            this.models.push(model);
+            if (role === "boy") this.models.unshift(model);
+            else this.models.push(model);
             this.parent.add(model.batch);
           })
           .catch((err) => {
@@ -163,7 +174,16 @@ export class Crowd {
     }
     for (const m of this.models) m.batch.count = 0;
   }
-  add(p: XY, yaw: number, seed: number, walking: boolean, seconds: number) {
+  add(
+    p: XY,
+    yaw: number,
+    seed: number,
+    walking: boolean,
+    phase: number,
+    greeting = 0,
+    running = false,
+    recoil = 0,
+  ) {
     if (!this.models.length || this.count >= this.limit) return;
     const { batch, gait } = this.models[seed % this.models.length];
     const slot = batch.count++,
@@ -172,7 +192,7 @@ export class Crowd {
     const h = 0.92 + ((seed * 7) % 11) * 0.014;
     o.scale.set(h * (0.9 + ((seed * 5) % 9) * 0.027), h, h);
     o.position.set(p.x, 0.055, p.z);
-    o.rotation.set(0, Math.PI - yaw, 0, "YXZ");
+    o.rotation.set(-0.37 * Math.sin(Math.PI * recoil), Math.PI - yaw, 0, "YXZ");
     o.updateMatrix();
     batch.setMatrixAt(slot, o.matrix);
     batch.setColorAt(
@@ -181,14 +201,23 @@ export class Crowd {
         colors[(seed * 3 + Math.floor(seed / 4)) % colors.length],
       ),
     );
-    o.position.y = 0.065;
-    o.scale.setScalar(h);
-    o.rotation.set(-Math.PI / 2, -yaw, 0, "YXZ");
-    o.updateMatrix();
-    this.shadows.setMatrixAt(this.count - 1, o.matrix);
+    // Never share the pavement's horizontal transform with a person.
+    const shadow = this.shadowPose;
+    shadow.position.set(p.x, 0.065, p.z);
+    shadow.scale.setScalar(h);
+    shadow.rotation.set(-Math.PI / 2, -yaw, 0, "YXZ");
+    shadow.updateMatrix();
+    this.shadows.setMatrixAt(this.count - 1, shadow.matrix);
     const cycle =
-      seconds * (walking ? 0.78 + (seed % 4) * 0.085 : 0.215) + seed * 0.381;
-    gait.setX(slot, (walking ? frames : 0) + Math.floor((cycle % 1) * frames));
+      (walking ? phase / ((running ? 2.45 : 1.52) * h) : phase * 0.215) +
+      seed * 0.381;
+    gait.setX(
+      slot,
+      greeting > 0
+        ? 2 * frames + Math.floor(Math.min(0.999, greeting) * frames)
+        : (walking ? (running ? 3 : 1) * frames : 0) +
+            Math.floor((cycle % 1) * frames),
+    );
   }
   end() {
     this.shadows.count = this.count;

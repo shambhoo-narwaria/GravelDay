@@ -26,7 +26,9 @@ function customSpeed() {
 }
 export function DrivePanel({ practice = false }: { practice?: boolean }) {
   const d = g.drive;
-  const engine = vehicleSpec(g.car, d);
+  const borrowed =
+    !practice && g.mode === "free" ? g.roam?.borrowedSlot : undefined;
+  const engine = borrowed ? g.roam!.physics.spec : vehicleSpec(g.car, d);
   function slider(
     field: "topSpeedKmh" | "power" | "counterSteer",
     label: string,
@@ -65,116 +67,133 @@ export function DrivePanel({ practice = false }: { practice?: boolean }) {
     <section className="drive-panel" dir="ltr" aria-label="Speed and handling">
       <div className="drive-heading">
         <Gauge size={18} /> {practice ? "Practice" : "Free Roam & Practice"}
-        <button
-          title="Reset to Default"
-          onClick={() => {
-            try {
-              localStorage.removeItem("gd.customSpeed");
-            } catch {}
-            g.configure(defaults);
-          }}
-        >
-          <RotateCcw size={14} /> Reset to Default
-        </button>
-      </div>
-      <div role="group" aria-label="Speed mode" className="drive-pills">
-        {presets.map((mode) => (
+        {!borrowed && (
           <button
-            key={mode}
-            aria-pressed={mode === d.mode}
-            onClick={() => selectMode(mode)}
+            title="Reset to Default"
+            onClick={() => {
+              try {
+                localStorage.removeItem("gd.customSpeed");
+              } catch {}
+              g.configure(defaults);
+            }}
           >
-            {mode}
-            <b>
-              {mode === "Custom"
-                ? d.mode === "Custom"
-                  ? d.topSpeedKmh
-                  : customSpeed()
-                : modes[mode]}
-            </b>
+            <RotateCcw size={14} /> Reset to Default
           </button>
-        ))}
+        )}
       </div>
-      <div className="engine-upgrades">
-        <strong>Engine upgrades</strong>
-        <div
-          className="drive-pills engine-presets"
-          role="group"
-          aria-label="Engine upgrade"
-        >
-          {(
-            [
-              ["Stock", 1],
-              ["Sport", 1.5],
-              ["High torque", 2],
-              ["Extreme", 2.5],
-            ] as const
-          ).map(([name, power]) => (
-            <button
-              key={name}
-              aria-pressed={d.power === power}
-              onClick={() => g.configure({ power })}
-            >
-              {name}
-              <b>{power.toFixed(1)}×</b>
-            </button>
-          ))}
-        </div>
+      {borrowed ? (
         <div className="drive-hint">
-          Peak power {Math.round(engine.peakPowerKw)} kW · Engine torque{" "}
-          {Math.round(engine.torqueNm)} Nm at peak power
+          {g.roam?.onFoot?.playerVehicleLabel} · {engine.mass.toLocaleString()}{" "}
+          kg · {engine.peakPowerKw} kW · {engine.topSpeedKmh} km/h ·{" "}
+          {borrowed === "scooter"
+            ? "CVT"
+            : engine.drivetrain + " " + engine.transmission}
+          <br />
+          Call your car to change engine and speed settings.
         </div>
-      </div>
-      <div className="drive-grid">
-        {slider(
-          "topSpeedKmh",
-          "Top speed",
-          80,
-          320,
-          5,
-          d.topSpeedKmh + " km/h",
-        )}
-        {slider(
-          "power",
-          "Engine power",
-          0.7,
-          2.5,
-          0.05,
-          d.power.toFixed(2) + "×",
-        )}
-        <label>
-          Drivetrain
-          <select
-            aria-label="Drivetrain"
-            value={d.drivetrain}
-            onChange={(e) =>
-              g.configure({
-                drivetrain: e.target.value as DriveSettings["drivetrain"],
-              })
-            }
-          >
-            <option value="AWD">AWD · Planted</option>
-            <option value="RWD">RWD · Drift</option>
-            <option value="FWD">FWD · Front pull</option>
-          </select>
-        </label>
-        <label>
-          Transmission
-          <select
-            aria-label="Transmission"
-            value={d.transmission}
-            onChange={(e) =>
-              g.configure({
-                transmission: e.target.value as DriveSettings["transmission"],
-              })
-            }
-          >
-            <option>Auto</option>
-            <option>Manual</option>
-          </select>
-        </label>
-      </div>
-      {d.transmission === "Manual" && (
+      ) : (
+        <>
+          <div role="group" aria-label="Speed mode" className="drive-pills">
+            {presets.map((mode) => (
+              <button
+                key={mode}
+                aria-pressed={mode === d.mode}
+                onClick={() => selectMode(mode)}
+              >
+                {mode}
+                <b>
+                  {mode === "Custom"
+                    ? d.mode === "Custom"
+                      ? d.topSpeedKmh
+                      : customSpeed()
+                    : modes[mode]}
+                </b>
+              </button>
+            ))}
+          </div>
+          <div className="engine-upgrades">
+            <strong>Engine upgrades</strong>
+            <div
+              className="drive-pills engine-presets"
+              role="group"
+              aria-label="Engine upgrade"
+            >
+              {(
+                [
+                  ["Stock", 1],
+                  ["Sport", 1.5],
+                  ["High torque", 2],
+                  ["Extreme", 2.5],
+                ] as const
+              ).map(([name, power]) => (
+                <button
+                  key={name}
+                  aria-pressed={d.power === power}
+                  onClick={() => g.configure({ power })}
+                >
+                  {name}
+                  <b>{power.toFixed(1)}×</b>
+                </button>
+              ))}
+            </div>
+            <div className="drive-hint">
+              Peak power {Math.round(engine.peakPowerKw)} kW · Engine torque{" "}
+              {Math.round(engine.torqueNm)} Nm at peak power
+            </div>
+          </div>
+          <div className="drive-grid">
+            {slider(
+              "topSpeedKmh",
+              "Top speed",
+              80,
+              320,
+              5,
+              d.topSpeedKmh + " km/h",
+            )}
+            {slider(
+              "power",
+              "Engine power",
+              0.7,
+              2.5,
+              0.05,
+              d.power.toFixed(2) + "×",
+            )}
+            <label>
+              Drivetrain
+              <select
+                aria-label="Drivetrain"
+                value={d.drivetrain}
+                onChange={(e) =>
+                  g.configure({
+                    drivetrain: e.target.value as DriveSettings["drivetrain"],
+                  })
+                }
+              >
+                <option value="AWD">AWD · Planted</option>
+                <option value="RWD">RWD · Drift</option>
+                <option value="FWD">FWD · Front pull</option>
+              </select>
+            </label>
+            <label>
+              Transmission
+              <select
+                aria-label="Transmission"
+                value={d.transmission}
+                onChange={(e) =>
+                  g.configure({
+                    transmission: e.target
+                      .value as DriveSettings["transmission"],
+                  })
+                }
+              >
+                <option>Auto</option>
+                <option>Manual</option>
+              </select>
+            </label>
+          </div>
+        </>
+      )}
+      {engine.transmission === "Manual" && (
         <div className="drive-hint">
           Shift with Q / E or the − / + paddles. At rest, shift down through N
           to R, then use Gas.
@@ -245,6 +264,10 @@ export function DrivePanel({ practice = false }: { practice?: boolean }) {
   );
 }
 export function SpeedModeButton() {
+  if (g.roam?.borrowedSlot)
+    return (
+      <span className="speed-mode">{g.roam.physics.spec.topSpeedKmh} km/h</span>
+    );
   const d = g.drive;
   return (
     <button

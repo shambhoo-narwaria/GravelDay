@@ -1,5 +1,6 @@
 import { damageMaterial } from "./CrashEffects";
 import * as T from "three";
+import { angle } from "@gravelday/shared";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { texture, graphicsProfile, type Graphics } from "../Renderer";
@@ -12,6 +13,274 @@ import {
 } from "./TrafficFlow";
 import { dist, type XY } from "./mapData";
 import type { Streets } from "./Navigation";
+
+export type TrafficGlbSlot =
+  | "auto"
+  | "bus"
+  | "bike"
+  | "scooter"
+  | "hatch"
+  | "suv"
+  | "sedan"
+  | "patrol";
+
+export const TRAFFIC_GLB_FILES: Record<TrafficGlbSlot, string> = {
+  auto: "/models/cars/traffic-auto.glb",
+  bus: "/models/cars/traffic-bus.glb",
+  bike: "/models/cars/traffic-bike.glb",
+  scooter: "/models/cars/traffic-scooter.glb",
+  hatch: "/models/cars/traffic-hatch.glb",
+  suv: "/models/cars/traffic-suv.glb",
+  sedan: "/models/cars/traffic-sedan.glb",
+  patrol: "/models/cars/traffic-patrol.glb",
+};
+
+export {
+  TRAFFIC_VEHICLE_SPECS,
+  type BorrowedVehicleSpec,
+} from "./FleetDynamics";
+
+export type LoadedTrafficAsset = {
+  geometry: T.BufferGeometry;
+  material: T.MeshStandardMaterial;
+};
+
+const RIDE_EMPTY_URLS: Partial<Record<TrafficGlbSlot, string>> = {
+  bike: "/models/cars/ride-bike.glb",
+  scooter: "/models/cars/ride-scooter.glb",
+};
+const modelCache = new Map<string, Promise<LoadedTrafficAsset | null>>();
+const loadedAssets = new Map<string, LoadedTrafficAsset>();
+
+function trafficAssetUrl(slot: TrafficGlbSlot, emptyRide = false) {
+  return (emptyRide && RIDE_EMPTY_URLS[slot]) || TRAFFIC_GLB_FILES[slot];
+}
+
+export function getLoadedTrafficAsset(
+  slot: TrafficGlbSlot,
+  emptyRide = false,
+): LoadedTrafficAsset | undefined {
+  return loadedAssets.get(trafficAssetUrl(slot, emptyRide));
+}
+
+export function loadTrafficAsset(
+  slot: TrafficGlbSlot,
+  emptyRide = false,
+): Promise<LoadedTrafficAsset | null> {
+  return loadAsset(trafficAssetUrl(slot, emptyRide));
+}
+
+// Tasteful bright tint multipliers for multi-color street car variety while keeping
+// iconic Bengaluru autos, BMTC buses, patrol SUVs, and two-wheelers in true colors.
+const STREET_CAR_TINTS: Record<"hatch" | "suv" | "sedan", readonly number[]> = {
+  hatch: [0xffffff, 0xffd2cc, 0xd8f0ff, 0xfff0c8, 0xdbe8d8],
+  suv: [0xffffff, 0xffe4d4, 0xdce4ee, 0xe8e2d0, 0xcfdce8],
+  sedan: [0xffffff, 0xd4e2ff, 0xffe2d6, 0xeee8d8, 0xd6d2e4],
+};
+
+export function trafficPaintTint(slot: TrafficGlbSlot, paintIndex: number) {
+  if (slot === "hatch" || slot === "suv" || slot === "sedan") {
+    const palette = STREET_CAR_TINTS[slot];
+    return palette[Math.abs(paintIndex || 0) % palette.length];
+  }
+  return 0xffffff;
+}
+
+function loadAsset(url: string): Promise<LoadedTrafficAsset | null> {
+  const cached = modelCache.get(url);
+  if (cached) return cached;
+  const task = (async () => {
+    try {
+      const { GLTFLoader } = await import(
+        "three/examples/jsm/loaders/GLTFLoader.js"
+      );
+      const gltf = await new GLTFLoader().loadAsync(url);
+      let mesh: T.Mesh | undefined;
+      gltf.scene.traverse((o) => {
+        if (!mesh && (o as T.Mesh).isMesh) mesh = o as T.Mesh;
+      });
+      if (!mesh) return null;
+      const srcMat = Array.isArray(mesh.material)
+        ? mesh.material[0]
+        : mesh.material;
+      const material = new T.MeshStandardMaterial({
+        roughness: 0.45,
+        metalness: 0.25,
+      });
+      if (srcMat instanceof T.MeshStandardMaterial) {
+        material.roughness = Math.min(0.85, Math.max(0.32, srcMat.roughness));
+        material.metalness = Math.min(0.55, Math.max(0.12, srcMat.metalness));
+        material.map = srcMat.map;
+        material.metalnessMap = srcMat.metalnessMap;
+        material.roughnessMap = srcMat.roughnessMap;
+      }
+      const asset = { geometry: mesh.geometry, material };
+      loadedAssets.set(url, asset);
+      return asset;
+    } catch {
+      return null;
+    }
+  })();
+  modelCache.set(url, task);
+  void task.then((asset) => {
+    if (!asset) modelCache.delete(url);
+  });
+  return task;
+}
+
+// Window beltline bands (meters) for single-material enclosed traffic GLBs so Dante & Layla
+// remain clearly visible through realistic tinted windows when driving borrowed vehicles.
+const WINDOW_BANDS: Partial<Record<TrafficGlbSlot, [number, number]>> = {
+  auto: [1.02, 1.58],
+  bus: [1.55, 2.66],
+  hatch: [1.04, 1.425],
+  suv: [1.085, 1.59],
+  sedan: [0.91, 1.225],
+  patrol: [1.14, 1.66],
+};
+
+function applyTintedGlassWindow(
+  mat: T.MeshStandardMaterial,
+  slot: TrafficGlbSlot,
+  minY: number,
+  maxY: number,
+) {
+  // Front and rear glazing taper towards the roof. Keep the sills,
+  // B-pillars and the outermost edge of the frame opaque.
+  const [front, rear, topFront, topRear, divider] = {
+    bus: [-4.78, 4.78, -4.78, 4.78, 1.5],
+    auto: [-1.09, 1.2, -0.88, 1.13, 0],
+    hatch: [-1.04, 1.63, -0.21, 1.21, 0.4],
+    sedan: [-1.07, 1.53, -0.22, 0.87, 0.36],
+    suv: [-1.12, 1.74, -0.38, 1.39, 0.41],
+    patrol: [-1.16, 1.8, -0.4, 1.46, 0.43],
+    bike: [0, 0, 0, 0, 0],
+    scooter: [0, 0, 0, 0, 0],
+  }[slot].map((n) => n.toFixed(3));
+  mat.transparent = true;
+  mat.depthWrite = true;
+  const prev = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => prevKey() + slot + `-glass-${minY}-${maxY}`;
+  mat.onBeforeCompile = function (shader, renderer) {
+    prev.call(this, shader, renderer);
+    shader.vertexShader =
+      "varying vec3 gdWindow;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\ngdWindow = position;",
+      );
+    shader.fragmentShader =
+      "varying vec3 gdWindow;\n" +
+      shader.fragmentShader.replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        float gdWinY=gdWindow.y;
+        float t=(gdWinY-${minY.toFixed(3)})/${(maxY - minY).toFixed(3)};
+        float z=gdWindow.z;
+        bool post=abs(z-${divider})<.035 && abs(gdWindow.x)>.45;
+        if(t>0. && t<1. && z>mix(${front},${topFront},t) && z<mix(${rear},${topRear},t) && !post){
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.062,.12,.18),.58);
+          diffuseColor.a=.34;
+        }`,
+      );
+  };
+  mat.needsUpdate = true;
+}
+
+export async function createBorrowedVehicleMesh(
+  slot: TrafficGlbSlot,
+  paintIndex = 0,
+): Promise<T.Group | null> {
+  // Bikes & scooters use dedicated empty rider-free GLBs so Dante & Layla themselves ride them!
+  const emptyUrl = RIDE_EMPTY_URLS[slot];
+  // Never fall back to the baked-in courier under two mounted players.
+  const asset = await loadAsset(emptyUrl ?? TRAFFIC_GLB_FILES[slot]);
+  if (!asset) return null;
+  const group = new T.Group();
+  group.name = "BorrowedVehicle-" + slot;
+  const mat = new T.MeshStandardMaterial({
+    color: trafficPaintTint(slot, paintIndex),
+    map: asset.material.map,
+    metalnessMap: asset.material.metalnessMap,
+    roughnessMap: asset.material.roughnessMap,
+    roughness: asset.material.roughness,
+    metalness: asset.material.metalness,
+  });
+  const band = WINDOW_BANDS[slot];
+  if (band) applyTintedGlassWindow(mat, slot, band[0], band[1]);
+  const mesh = new T.Mesh(asset.geometry, mat);
+  mesh.userData.sharedFleetGeometry = true;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  if (band) mesh.renderOrder = 2;
+  group.add(mesh);
+
+  if (slot === "bus") {
+    const boardTex = texture(512, 128, (c) => {
+      c.fillStyle = "#101912";
+      c.fillRect(0, 0, 512, 128);
+      c.fillStyle = "#ffc648";
+      c.font = "bold 59px Arial";
+      c.textAlign = "center";
+      c.fillText("BMTC   •   335E", 256, 57, 491);
+      c.fillStyle = "#faedaf";
+      c.font = "bold 45px Arial";
+      c.fillText("ಬೆಂಗಳೂರು   BENGALURU", 256, 111, 482);
+    });
+    const boardMat = new T.MeshBasicMaterial({
+      map: boardTex,
+      toneMapped: false,
+    });
+    for (const s of [-1, 1]) {
+      const board = new T.Mesh(new T.PlaneGeometry(2.15, 0.46), boardMat);
+      board.position.set(0, 2.74, s * 4.69);
+      if (s < 0) board.rotation.y = Math.PI;
+      group.add(board);
+    }
+  } else if (slot === "patrol") {
+    const redMat = new T.MeshBasicMaterial({
+      color: 0xff2233,
+      toneMapped: false,
+    });
+    const blueMat = new T.MeshBasicMaterial({
+      color: 0x2277ff,
+      toneMapped: false,
+    });
+    const leftBar = new T.Mesh(new T.BoxGeometry(0.36, 0.11, 0.16), redMat);
+    leftBar.position.set(-0.36, 2.02, 0);
+    const rightBar = new T.Mesh(new T.BoxGeometry(0.36, 0.11, 0.16), blueMat);
+    rightBar.position.set(0.36, 2.02, 0);
+    group.add(leftBar, rightBar);
+  }
+  return group;
+}
+
+export function selectTrafficGlbSlot(v: Driver): TrafficGlbSlot {
+  if (v.role === "patrol") return "patrol";
+  if (v.role === "boss" || v.role === "escort") return "suv";
+  if (v.role === "rival") return "hatch";
+  if (v.role === "tail") return "sedan";
+  if (v.kind === "bus") return "bus";
+  if (v.kind === "auto") return "auto";
+  const paintIdx = Math.abs(v.paint || 0);
+  if (v.kind === "bike") return paintIdx % 2 === 0 ? "bike" : "scooter";
+  const carSlots: TrafficGlbSlot[] = ["hatch", "suv", "sedan"];
+  return carSlots[paintIdx % carSlots.length];
+}
+
+export function upcomingTurnSide(v: Driver): -1 | 0 | 1 {
+  if (v.parked || !v.path?.length) return 0;
+  const next = v.path[Math.min(v.index + 1, v.path.length - 1)];
+  if (!next) return 0;
+  const distToTurn = next.at - v.at;
+  if (distToTurn < -1 || distToTurn > 18) return 0;
+  const after = v.path[Math.min(v.index + 2, v.path.length - 1)];
+  const targetYaw = after && after !== next ? after.yaw : next.yaw;
+  const delta = angle(targetYaw - v.yaw);
+  if (Math.abs(delta) < 0.34) return 0;
+  return delta > 0 ? 1 : -1;
+}
 
 const rubber = 0x17191b,
   glass = 0x294051,
@@ -227,11 +496,25 @@ function body(kind: Kind, colour: number, parked = false) {
   return model;
 }
 
-const max = 44;
+const max = 64;
+export const mobileLimit = {
+  Potato: 6,
+  Low: 12,
+  Medium: 18,
+  High: 22,
+  Ultra: 26,
+} as const;
 export class Traffic {
   readonly flow: TrafficFlow;
   readonly root = new T.Group();
   private models: T.InstancedMesh[] = [];
+  private glbModels: Partial<Record<string, T.InstancedMesh>> = {};
+  private pending = new Set<string>();
+  private retries = new Map<string, number>();
+  private live = true;
+  stopLoading() {
+    this.live = false;
+  }
   private batches: T.InstancedMesh[] = [];
   private bulbs: T.InstancedMesh;
   private poles: T.InstancedMesh;
@@ -332,7 +615,7 @@ export class Traffic {
       "Brake lamps",
       new T.BoxGeometry(1, 1, 1),
       basic,
-      max * 2,
+      max * 8,
     );
     this.shadow = make(
       "Tyre shadows",
@@ -343,8 +626,39 @@ export class Traffic {
         opacity: 0.42,
         depthWrite: false,
       }),
+      max * 2,
     );
+    this.requestModel = (slot, emptyRide = false) => {
+      const key = emptyRide ? "empty-" + slot : slot;
+      if (
+        !this.live ||
+        this.pending.size >= 4 ||
+        this.pending.has(key) ||
+        this.flow.time < (this.retries.get(key) ?? 0)
+      )
+        return;
+      this.pending.add(key);
+      void loadTrafficAsset(slot, emptyRide).then((asset) => {
+        this.pending.delete(key);
+        if (!this.live) return;
+        if (!asset) {
+          this.retries.set(key, this.flow.time + 20);
+          return;
+        }
+        const geo = asset.geometry.clone();
+        geo.setAttribute(
+          "gdHit",
+          new T.InstancedBufferAttribute(new Float32Array(max * 8), 4).setUsage(
+            T.DynamicDrawUsage,
+          ),
+        );
+        const mat = asset.material.clone();
+        damageMaterial(mat);
+        this.glbModels[key] = make("glb-" + key, geo, mat, max * 2);
+      });
+    };
   }
+  private requestModel: (slot: TrafficGlbSlot, emptyRide?: boolean) => void;
   private push(
     m: T.InstancedMesh,
     x: number,
@@ -372,8 +686,14 @@ export class Traffic {
     if (col !== undefined) m.setColorAt(m.count, this.colour.setHex(col));
     m.setMatrixAt(m.count++, mat);
   }
-  private drawCar(v: Driver) {
+  private drawCar(v: Driver, useGlb: boolean) {
     const { x, z, yaw, kind } = v;
+    const glbSlot = selectTrafficGlbSlot(v);
+    const emptyRide =
+      !!v.parked && (glbSlot === "bike" || glbSlot === "scooter");
+    const glbKey = emptyRide ? "empty-" + glbSlot : glbSlot;
+    const glbMesh = useGlb ? this.glbModels[glbKey] : undefined;
+    if (useGlb && !glbMesh) this.requestModel(glbSlot, emptyRide);
     const idx =
       v.role === "patrol"
         ? 0
@@ -388,11 +708,12 @@ export class Traffic {
             : kind === "car"
               ? [0, 4, 5][v.paint % 3]
               : kinds.indexOf(kind);
+    const targetMesh = glbMesh ?? this.models[idx];
     const lean = (v.motion?.lean ?? 0) + (v.motion?.fall ?? 0);
-    const dents = this.models[idx].geometry.getAttribute("gdHit");
+    const dents = targetMesh.geometry.getAttribute("gdHit");
     const d = v.dent;
     dents.setXYZW(
-      this.models[idx].count,
+      targetMesh.count,
       d?.x ?? 0,
       d?.z ?? 0,
       d?.level ?? 0,
@@ -406,59 +727,159 @@ export class Traffic {
     );
     dents.needsUpdate = true;
     this.push(
-      this.models[idx],
+      targetMesh,
       x,
-      (v.y ?? 0) + 0.046,
+      (v.y ?? 0) + (glbMesh ? 0.03 : 0.046),
       z,
       yaw,
       1,
       1,
       1,
-      undefined,
+      glbMesh ? trafficPaintTint(glbSlot, v.paint) : undefined,
       lean,
       v.pitch,
     );
     const bus = kind === "bus",
       bike = kind === "bike",
       auto = kind === "auto";
-    const back = bus ? 4.715 : bike ? 0.854 : auto ? 1.19 : 2.082;
+    const back = bus
+      ? 4.67
+      : bike
+        ? 0.94
+        : auto
+          ? 1.24
+          : glbSlot === "hatch"
+            ? 1.98
+            : glbSlot === "patrol"
+              ? 2.16
+              : 2.1;
+    const front = bus ? 4.65 : bike ? 0.83 : auto ? 1.16 : back - 0.045;
     const sin = Math.sin(yaw),
       cos = Math.cos(yaw);
+    const baseY = (v.y ?? 0) + 0.046;
     this.push(
       this.shadow,
       x,
       (v.y ?? 0) + 0.068,
       z,
       yaw,
-      bus ? 2.44 : bike ? 0.58 : auto ? 1.42 : 1.81,
+      bus ? 2.48 : bike ? 0.64 : auto ? 1.34 : 1.85,
       1,
       back * 1.94,
     );
+    // Illuminated BMTC Kannada/English route board on bus forehead & rear
     if (bus)
       for (const s of [-1, 1])
         this.push(
           this.boards,
-          x - sin * s * 4.71,
-          (v.y ?? 0) + 2.877,
-          z + cos * s * 4.71,
+          x - sin * s * 4.69,
+          (v.y ?? 0) + (glbMesh ? 2.74 : 2.877),
+          z + cos * s * 4.69,
           yaw + (s < 0 ? Math.PI : 0),
         );
+
+    // Moving vehicle headlights (warm LEDs — crisp at dusk/night, subtle daytime DRLs)
+    if (!v.parked) {
+      const headY =
+        baseY +
+        (bus
+          ? 0.72
+          : bike
+            ? glbSlot === "scooter"
+              ? 0.84
+              : 0.94
+            : auto
+              ? 0.72
+              : glbSlot === "sedan"
+                ? 0.56
+                : glbSlot === "hatch"
+                  ? 0.63
+                  : 0.76);
+      if (bike) {
+        this.push(
+          this.brake,
+          x + sin * front,
+          headY,
+          z - cos * front,
+          yaw,
+          0.16,
+          0.14,
+          0.05,
+          0xfff6d8,
+        );
+      } else {
+        const hSide = bus ? 0.94 : auto ? 0.42 : 0.66;
+        for (const s of [-1, 1]) {
+          this.push(
+            this.brake,
+            x + sin * front + cos * hSide * s,
+            headY,
+            z - cos * front + sin * hSide * s,
+            yaw,
+            bus ? 0.28 : auto ? 0.16 : 0.3,
+            0.12,
+            0.05,
+            0xfff5d4,
+          );
+        }
+      }
+    }
+
+    // Bright red brake lights when stopping/slowing
     if (v.brake)
       for (const s of [-1, 1]) {
         const side =
-          (bus ? 1.055 : bike ? 0.048 : auto ? 0.53 : 0.63) * s - lean * 0.77;
+          (bus ? 1.02 : bike ? 0.048 : auto ? 0.46 : 0.64) * s - lean * 0.77;
         this.push(
           this.brake,
           x - sin * back + cos * side,
-          (v.y ?? 0) + (bus ? 1.17 : auto ? 0.64 : 0.77) + 0.046,
+          baseY + (bus ? 1.08 : auto ? 0.62 : 0.78),
           z + cos * back + sin * side,
           yaw,
-          bus || auto || bike ? 0.12 : 0.4,
-          0.131,
-          0.046,
-          0xff3121,
+          bus || auto || bike ? 0.14 : 0.38,
+          0.13,
+          0.05,
+          0xff2d1e,
         );
       }
+
+    // Blinking amber turn indicators when approaching a junction turn (~2.2 Hz)
+    const turnSide = upcomingTurnSide(v);
+    if (turnSide && Math.floor(this.flow.time * 4.4) % 2 === 0) {
+      const indX = (bus ? 1.12 : bike ? 0.24 : auto ? 0.56 : 0.76) * turnSide;
+      const indY = baseY + (bus ? 0.85 : auto ? 0.68 : 0.72);
+      for (const zOff of [-back, front]) {
+        this.push(
+          this.brake,
+          x + sin * zOff + cos * indX,
+          indY,
+          z - cos * zOff + sin * indX,
+          yaw,
+          0.13,
+          0.11,
+          0.06,
+          0xffa812,
+        );
+      }
+    }
+
+    // Alternating red/blue roof strobe lights on patrol SUVs
+    if (v.role === "patrol") {
+      const flash = Math.floor(this.flow.time * 9) % 2 === 0;
+      for (const s of [-1, 1]) {
+        this.push(
+          this.brake,
+          x + cos * 0.36 * s,
+          baseY + 2.02,
+          z + sin * 0.36 * s,
+          yaw,
+          0.34,
+          0.11,
+          0.16,
+          s < 0 === flash ? 0xff2233 : 0x2277ff,
+        );
+      }
+    }
   }
   step(
     p: XY,
@@ -468,7 +889,12 @@ export class Traffic {
     mobile: boolean,
     wet: boolean,
   ) {
-    const cap = Math.min(max, graphicsProfile(q, mobile).trafficMax);
+    // Keep mission density unchanged. Give lower tiers a smaller free-roam pool.
+    const cap = Math.min(
+      max,
+      graphicsProfile(q, mobile).trafficMax,
+      mobile && !this.flow.profile ? mobileLimit[q] : max,
+    );
     this.flow.step(p, yaw, dt, cap, wet);
   }
   update(p: XY, dt: number, q: Graphics, mobile: boolean) {
@@ -485,9 +911,27 @@ export class Traffic {
     this.lastZ = p.z;
     this.acc = Math.max(0, this.acc - elapsed);
     for (const m of this.batches) m.count = 0;
-    for (const v of this.flow.cars) if (dist(v, p) < range) this.drawCar(v);
-    for (const v of this.flow.special) if (dist(v, p) < 220) this.drawCar(v);
-    for (const v of this.flow.parked) if (!v.detach) this.drawCar(v);
+    // 2-tier distance LOD: nearby vehicles use real PBR GLBs; distant vehicles use ultra-light proxies
+    const lodRange =
+      q === "Potato"
+        ? 0
+        : q === "Low" || mobile
+          ? 115
+          : q === "Medium"
+            ? 175
+            : 240;
+    for (const v of this.flow.cars) {
+      const d = dist(v, p);
+      if (d < range) this.drawCar(v, d < lodRange);
+    }
+    for (const v of this.flow.special) {
+      const d = dist(v, p);
+      if (d < 220) this.drawCar(v, lodRange > 0 && d < Math.max(lodRange, 130));
+    }
+    for (const v of this.flow.parked) {
+      if (!v.detach && dist(v, p) < range)
+        this.drawCar(v, dist(v, p) < lodRange);
+    }
     for (const j of this.flow.lights) {
       if (dist(j, p) > (low ? 117 : 195)) continue;
       for (const arm of j.arms) {

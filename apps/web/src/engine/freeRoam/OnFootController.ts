@@ -1,3 +1,4 @@
+import { fleet, portal } from "./FleetProfile";
 import * as T from "three";
 import { angle, clamp, type Vehicle } from "@gravelday/shared";
 import {
@@ -10,6 +11,11 @@ import {
 } from "./mapData";
 import { deckAt, type Loaded } from "./FreeRoamPhysics";
 import type { Driver } from "./TrafficFlow";
+import {
+  TRAFFIC_VEHICLE_SPECS,
+  selectTrafficGlbSlot,
+  type TrafficGlbSlot,
+} from "./Traffic";
 import { nightlife } from "./nightlife";
 import {
   CharacterActor,
@@ -21,9 +27,30 @@ export type OnFootInput = {
   moveX: number; // -1 left .. +1 right (camera-relative)
   moveY: number; // -1 back .. +1 forward (camera-relative)
   sprint: boolean;
+  stroll?: boolean;
   lookX?: number; // radians delta
   lookY?: number; // radians delta
 };
+
+export type ParkedWorldVehicle =
+  | {
+      kind: "personal";
+      label: string;
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+    }
+  | {
+      kind: "abandoned";
+      id: number;
+      slot: TrafficGlbSlot;
+      label: string;
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+    };
 
 export type NearbyVehicle =
   | {
@@ -35,8 +62,29 @@ export type NearbyVehicle =
       distance: number;
     }
   | {
-      kind: "parked";
+      kind: "personal";
       label: string;
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+      distance: number;
+    }
+  | {
+      kind: "abandoned";
+      id: number;
+      slot: TrafficGlbSlot;
+      label: string;
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+      distance: number;
+    }
+  | {
+      kind: "parked" | "traffic";
+      label: string;
+      slot: TrafficGlbSlot;
       driver: Driver;
       x: number;
       z: number;
@@ -52,8 +100,8 @@ export type NearbyVenue = {
   isCafeNarwaria: boolean;
 };
 
-const WALK_SPEED = 1.75;
-const SPRINT_SPEED = 4.15;
+const WALK_SPEED = 2.75;
+const SPRINT_SPEED = 6;
 const PLAYER_RADIUS = 0.36;
 export const CAFE_NARWARIA_SPOT = {
   name: "Cafe Narwaria",
@@ -110,6 +158,9 @@ export class OnFootController {
   ground = 0;
   flash = 0;
   private bank = 0;
+  private partnerBank = 0;
+  private vx = 0;
+  private vz = 0;
   private blendTime = 0;
   private blendDuration = 1;
   private cameraStart = new T.PerspectiveCamera();
@@ -146,6 +197,7 @@ export class OnFootController {
     if (this.canCancel) {
       this.closing = [this.door(0), this.door(1)];
       this.phase = "on_foot";
+      this.releaseTraffic();
       this.boarding = undefined;
       this.cooldown = 0.15;
     }
@@ -157,6 +209,20 @@ export class OnFootController {
   camPitch = 0.24;
   nearbyCar: NearbyVehicle | null = null;
   nearbyVenue: NearbyVenue | null = null;
+  slot?: TrafficGlbSlot;
+  private get approaching() {
+    if (!this.boarding || this.boarding.kind === "player") return this.slot;
+    if (this.boarding.kind === "personal") return undefined;
+    return this.boarding.slot;
+  }
+  private releaseTraffic() {
+    if (this.boarding?.kind === "traffic") {
+      this.boarding.driver.boarding = false;
+      this.boarding.driver.brake = false;
+    }
+  }
+  playerVehicleLabel = "Your Car";
+  playerVehicleReach = 3.7;
   holdingHands = false;
   handHoldBlend = 0;
 
@@ -209,8 +275,12 @@ export class OnFootController {
     if (!this.canExit(car)) return false;
 
     const blocked = (x: number, z: number) => this.isPointBlocked(x, z, loaded);
-    const boySpot = findSafeDoorSpot(car, -1, blocked);
-    const girlSpot = findSafeDoorSpot(car, 1, blocked);
+    const boySpot = this.slot
+      ? portal(car, this.slot, -1, blocked)
+      : findSafeDoorSpot(car, -1, blocked);
+    const girlSpot = this.slot
+      ? portal(car, this.slot, 1, blocked)
+      : findSafeDoorSpot(car, 1, blocked);
     const sin = Math.sin(car.yaw),
       cos = Math.cos(car.yaw);
     const girlFace =
@@ -245,7 +315,16 @@ export class OnFootController {
     }));
     Object.assign(this.boy, this.origins[0]);
     Object.assign(this.girl, this.origins[1]);
-    this.cooldown = 0.35;
+    if (this.slot) {
+      const [x, z, other, back] = fleet[this.slot].doors;
+      this.origins = [z, back].map((depth, i) => ({
+        x: car.x + cos * (i ? other : x) * 0.55 - sin * depth,
+        z: car.z + sin * (i ? other : x) * 0.55 + cos * depth,
+      }));
+      Object.assign(this.boy, this.origins[0]);
+      Object.assign(this.girl, this.origins[1]);
+    }
+    this.cooldown = this.openRide ? 0.25 : 0.35;
     this.stride = 0;
     this.holdingHands = false;
     this.handHoldBlend = 0;
@@ -263,7 +342,7 @@ export class OnFootController {
       this.boy,
     );
     this.boyActor.root.visible = this.girlActor.root.visible = false;
-    this.onDoor?.(false);
+    if (!this.openRide) this.onDoor?.(false);
     return true;
   }
 
@@ -276,19 +355,45 @@ export class OnFootController {
     )
       return null;
     const v = (this.boarding = this.nearbyCar);
+    if (v.kind === "traffic") {
+      v.driver.boarding = true;
+      v.driver.speed = 0;
+      v.driver.brake = true;
+    }
     this.phase = "entering";
+    this.vx = this.vz = 0;
     this.clock = this.coffee = 0;
     this.origins = [{ ...this.boy }, { ...this.girl }];
     this.doors = ([-1, 1] as const).map((side) =>
-      findSafeDoorSpot(v, side, (x, z) => this.isPointBlocked(x, z, loaded)),
+      this.approaching
+        ? portal(v, this.approaching, side, (x, z) =>
+            this.isPointBlocked(x, z, loaded),
+          )
+        : findSafeDoorSpot(v, side, (x, z) =>
+            this.isPointBlocked(x, z, loaded),
+          ),
     );
     return v;
   }
   // Door opens ahead of the body and latches behind the trailing foot.
   private get transfer() {
-    return this.boarding?.kind === "parked" ? 0.33 : 0;
+    if (
+      (this.boarding?.kind === "traffic" ||
+        this.boarding?.kind === "abandoned") &&
+      (this.boarding.slot === "bike" ||
+        this.boarding.slot === "scooter" ||
+        this.boarding.slot === "auto")
+    ) {
+      return 0.1;
+    }
+    return this.boarding && this.boarding.kind !== "player" ? 0.33 : 0;
+  }
+  private get openRide() {
+    const s = this.approaching;
+    return s === "auto" || s === "bike" || s === "scooter";
   }
   door(side: 0 | 1) {
+    if (this.openRide) return 0;
     if (this.phase === "on_foot") return this.closing[side];
     const boarding = this.phase === "entering";
     if (!boarding && this.phase !== "exiting") return 0;
@@ -311,17 +416,33 @@ export class OnFootController {
   private transition(dt: number) {
     const entering = this.phase === "entering";
     const before = this.clock;
-    this.clock += dt;
+    this.clock +=
+      dt * (this.openRide ? (this.approaching === "auto" ? 2.6 : 3.2) : 1);
+    if (entering && this.boarding?.kind === "traffic") {
+      // Keep the hijacked traffic vehicle halted while Dante & Layla walk up to it
+      this.boarding.driver.speed = 0;
+      this.boarding.driver.brake = true;
+      this.boarding.x = this.boarding.driver.x;
+      this.boarding.z = this.boarding.driver.z;
+      this.boarding.yaw = this.boarding.driver.yaw;
+    }
     if (
       entering &&
       before < 0.59 &&
       this.clock >= 0.59 &&
-      this.boarding?.kind === "parked"
+      this.boarding &&
+      this.boarding.kind !== "player"
     )
       this.onApproach?.(this.boarding);
-    const latch = entering ? 1.21 + this.transfer : 0.98;
-    if (before < latch && this.clock >= latch) this.onDoor?.(true);
+    const latch = entering
+      ? this.openRide
+        ? 0.85
+        : 1.21 + this.transfer
+      : 0.98;
+    if (!this.openRide && before < latch && this.clock >= latch)
+      this.onDoor?.(true);
     if (
+      !this.openRide &&
       entering &&
       before < 0.26 + this.transfer &&
       this.clock >= 0.26 + this.transfer
@@ -349,7 +470,12 @@ export class OnFootController {
         if (side(a) * side(b) < 0) {
           const along = (p.z - car.z) * cos - (p.x - car.x) * sin;
           const rear =
-            Math.max(0, 2.73 - along) * Math.min(1, t * 4, (1 - t) * 4);
+            Math.max(
+              0,
+              (this.approaching
+                ? fleet[this.approaching].length / 2 + 0.56
+                : 2.73) - along,
+            ) * Math.min(1, t * 4, (1 - t) * 4);
           p.x -= sin * rear;
           p.z += cos * rear;
         }
@@ -374,7 +500,11 @@ export class OnFootController {
         : 1 - t;
       actor.root.position.y = this.ground - 0.43 * crouch;
       actor.leanIntoSeat(crouch);
-      if (entering && this.clock - delay > 0.59) {
+      if (this.approaching === "bus") {
+        actor.root.position.y = this.ground + 1.1 * crouch;
+        actor.root.position.x += Math.cos(p.yaw) * 0.95 * crouch;
+        actor.root.position.z += Math.sin(p.yaw) * 0.95 * crouch;
+      } else if (entering && this.clock - delay > 0.59) {
         const f = 0.76 * crouch;
         actor.root.position.x += (this.boarding!.x - p.x) * f;
         actor.root.position.z += (this.boarding!.z - p.z) * f;
@@ -390,11 +520,13 @@ export class OnFootController {
     }
   }
   reset() {
+    this.releaseTraffic();
     this.closing.fill(0);
     this.phase = "driving";
     this.boarding = undefined;
     this.coffee = this.blendTime = this.flash = this.cooldown = 0;
     this.hop = 1;
+    this.bank = this.partnerBank = this.vx = this.vz = 0;
     this.group.visible = false;
     this.nearbyCar = null;
     this.nearbyVenue = null;
@@ -455,6 +587,7 @@ export class OnFootController {
     loaded: Map<string, Loaded>,
     playerCar: { x: number; z: number; yaw: number },
     parked: readonly Driver[],
+    extraVehicles: readonly ParkedWorldVehicle[] = [],
   ): { x: number; z: number } {
     let px = clamp(x, this.bounds.minX + 1, this.bounds.maxX - 1);
     let pz = clamp(z, this.bounds.minZ + 1, this.bounds.maxZ - 1);
@@ -486,30 +619,69 @@ export class OnFootController {
         }
       }
 
+    const pushCapsule = (
+      vx: number,
+      vz: number,
+      vyaw: number,
+      halfReach: number,
+      vehRadius: number,
+    ) => {
+      const sin = Math.sin(vyaw);
+      const cos = Math.cos(vyaw);
+      const along = clamp(
+        (px - vx) * sin - (pz - vz) * cos,
+        -halfReach,
+        halfReach,
+      );
+      const ax = px - vx - sin * along,
+        az = pz - vz + cos * along;
+      const gap = Math.hypot(ax, az),
+        limit = vehRadius + radius;
+      if (gap < limit) {
+        px += (gap > 1e-6 ? ax / gap : cos) * (limit - gap);
+        pz += (gap > 1e-6 ? az / gap : sin) * (limit - gap);
+      }
+    };
+
     // Parked player car soft capsule (2 circles along car length for realistic shape)
-    const sin = Math.sin(playerCar.yaw);
-    const cos = Math.cos(playerCar.yaw);
-    for (const offset of [-1.05, 1.05]) {
-      const cx = playerCar.x + sin * offset;
-      const cz = playerCar.z - cos * offset;
-      const dx = px - cx;
-      const dz = pz - cz;
-      const d = Math.hypot(dx, dz);
-      const minD = 0.96 + radius;
-      if (d > 0.0001 && d < minD) {
-        const push = minD - d;
-        px += (dx / d) * push;
-        pz += (dz / d) * push;
+    const shape = this.slot ? fleet[this.slot] : undefined;
+    pushCapsule(
+      playerCar.x,
+      playerCar.z,
+      playerCar.yaw,
+      shape ? Math.max(0, shape.length / 2 - shape.radius) : 1.05,
+      shape?.radius ?? 0.96,
+    );
+
+    // Persistent parked personal car and recently abandoned borrowed vehicles
+    for (const ev of extraVehicles) {
+      if (Math.abs(this.ground - ev.y) > 1.6) continue;
+      if (ev.kind === "personal") {
+        pushCapsule(ev.x, ev.z, ev.yaw, 1.05, 0.96);
+      } else {
+        const s = fleet[ev.slot];
+        pushCapsule(
+          ev.x,
+          ev.z,
+          ev.yaw,
+          Math.max(0, s.length / 2 - s.radius),
+          s.radius,
+        );
       }
     }
 
-    // Street parked cars
+    // Street parked vehicles (autos, sedans, bikes, buses)
     for (const v of parked) {
       if (v.detach === undefined && v.parked) continue;
+      if (v.kind === "bus") {
+        pushCapsule(v.x, v.z, v.yaw, 3.4, 1.28);
+        continue;
+      }
       const dx = px - v.x;
       const dz = pz - v.z;
       const d = Math.hypot(dx, dz);
-      const minD = (v.kind === "auto" ? 0.82 : 1.08) + radius;
+      const minD =
+        (v.kind === "bike" ? 0.58 : v.kind === "auto" ? 0.82 : 1.08) + radius;
       if (d > 0.0001 && d < minD) {
         const push = minD - d;
         px += (dx / d) * push;
@@ -546,6 +718,7 @@ export class OnFootController {
     trafficCars: readonly Driver[],
     parkedCars: readonly Driver[],
     atlas: Atlas,
+    extraVehicles: readonly ParkedWorldVehicle[] = [],
   ) {
     this.flash = Math.max(0, this.flash - dt);
     for (let i = 0; i < 2; i++)
@@ -596,50 +769,37 @@ export class OnFootController {
       this.idle = -4;
     }
     this.bank *= Math.exp(-dt * 7);
-    const maxSpeed = sprinting ? SPRINT_SPEED : WALK_SPEED;
+    const maxSpeed = sprinting ? SPRINT_SPEED : input.stroll ? 1.6 : WALK_SPEED;
 
     const resolve = (x: number, z: number, r: number) =>
-      this.resolveCollision(x, z, r, loaded, car, parkedCars);
+      this.resolveCollision(x, z, r, loaded, car, parkedCars, extraVehicles);
 
     const previousX = this.boy.x,
       previousZ = this.boy.z;
-    if (mag > 0.08) {
-      // Camera-relative movement: +my is forward along camYaw, +mx is right
-      const sin = Math.sin(this.camYaw);
-      const cos = Math.cos(this.camYaw);
-      const wx = sin * my + cos * mx;
-      const wz = -cos * my + sin * mx;
-      const targetSpeed = maxSpeed * Math.min(1, mag);
-      this.boy.speed += (targetSpeed - this.boy.speed) * Math.min(1, dt * 9);
-
-      const targetYaw = Math.atan2(wx, -wz);
-      const turn = angle(targetYaw - this.boy.yaw);
+    // World-space momentum is independent of facing, so reversing first
+    // brakes through zero instead of swinging around in a tight circle.
+    const airborne = this.hop < 0.48;
+    const response = airborne ? 1.8 : mag > 0.08 ? (sprinting ? 12.5 : 19) : 11;
+    const gain = 1 - Math.exp(-response * dt);
+    const sin = Math.sin(this.camYaw),
+      cos = Math.cos(this.camYaw);
+    const speed = maxSpeed * clamp((mag - 0.08) / 0.92, 0, 1);
+    const norm = speed / Math.min(1, mag || 1);
+    const tx = (sin * my + cos * mx) * norm;
+    const tz = (-cos * my + sin * mx) * norm;
+    const dx = tx * dt + ((this.vx - tx) * gain) / response;
+    const dz = tz * dt + ((this.vz - tz) * gain) / response;
+    this.vx += (tx - this.vx) * gain;
+    this.vz += (tz - this.vz) * gain;
+    if (speed > 0) {
+      const turn = angle(Math.atan2(tx, -tz) - this.boy.yaw);
       this.bank -= clamp(turn, -1, 1) * dt * this.boy.speed * 0.18;
-      this.boy.yaw += turn * (1 - Math.exp(-dt * 11));
-
-      const nx = this.boy.x + Math.sin(this.boy.yaw) * this.boy.speed * dt;
-      const nz = this.boy.z + -Math.cos(this.boy.yaw) * this.boy.speed * dt;
-      const hit = resolve(nx, nz, PLAYER_RADIUS);
-      this.boy.x = hit.x;
-      this.boy.z = hit.z;
-
-      // Footstep cadence synced to real distance walked
-      this.stride += this.boy.speed * dt;
-      const stepDist = sprinting ? 1.25 : 0.82;
-      if (this.hop >= 0.48 && this.stride >= stepDist) {
-        this.stride -= stepDist;
-        this.onFootstep?.(sprinting);
-      }
-    } else {
-      this.boy.speed += (0 - this.boy.speed) * Math.min(1, dt * 11);
-      const stop = resolve(
-        this.boy.x + Math.sin(this.boy.yaw) * this.boy.speed * dt,
-        this.boy.z - Math.cos(this.boy.yaw) * this.boy.speed * dt,
-        PLAYER_RADIUS,
-      );
-      Object.assign(this.boy, stop);
-      if (this.boy.speed < 0.04) this.boy.speed = 0;
+      this.boy.yaw += turn * (1 - Math.exp(-dt * (airborne ? 5 : 13)));
     }
+    Object.assign(
+      this.boy,
+      resolve(previousX + dx, previousZ + dz, PLAYER_RADIUS),
+    );
 
     const deck = deckAt(this.walkRoads(loaded), this.boy, this.boy.yaw);
     if (
@@ -649,36 +809,70 @@ export class OnFootController {
       this.boy.x = previousX;
       this.boy.z = previousZ;
     } else this.boy.y = this.ground = deck.y;
+    const movedX = this.boy.x - previousX,
+      movedZ = this.boy.z - previousZ;
+    const distance = Math.hypot(movedX, movedZ);
+    if (Math.abs(movedX) < Math.abs(dx) * 0.5) this.vx *= 0.25;
+    if (Math.abs(movedZ) < Math.abs(dz) * 0.5) this.vz *= 0.25;
+    this.boy.speed = Math.min(
+      Math.hypot(this.vx, this.vz),
+      distance / Math.max(dt, 1e-6),
+    );
+    if (!airborne) {
+      this.stride += Math.min(distance, SPRINT_SPEED * dt);
+      const stepDist = sprinting ? 1.25 : 0.82;
+      if (this.stride >= stepDist && this.boy.speed > 0.15) {
+        this.stride %= stepDist;
+        this.onFootstep?.(sprinting);
+      }
+    }
+    const oldYaw = this.girl.yaw,
+      oldX = this.girl.x,
+      oldZ = this.girl.z;
     // Moving traffic interaction: brake / nudge if player steps into a moving vehicle
     for (const v of trafficCars) {
       if (Math.abs(this.ground - (v.y ?? 0)) > 2) continue;
-      const dx = this.boy.x - v.x;
-      const dz = this.boy.z - v.z;
+      const person =
+        dist(this.girl, v) < dist(this.boy, v) ? this.girl : this.boy;
+      const dx = person.x - v.x;
+      const dz = person.z - v.z;
       const d = Math.hypot(dx, dz);
+      if (
+        v.kind === "bike" &&
+        d < 11 &&
+        v.speed > 2 &&
+        dx * Math.sin(v.yaw) - dz * Math.cos(v.yaw) > 0
+      ) {
+        v.speed = Math.max(2, v.speed - 5.7 * dt);
+        v.brake = true;
+      }
       const hitR =
         (v.kind === "bus" ? 1.7 : v.kind === "bike" ? 0.85 : 1.35) +
         PLAYER_RADIUS;
       if (d < hitR && d > 0.001) {
         const push = hitR - d + 0.15;
         const pushed = resolve(
-          this.boy.x + (dx / d) * push,
-          this.boy.z + (dz / d) * push,
+          person.x + (dx / d) * push,
+          person.z + (dz / d) * push,
           PLAYER_RADIUS,
         );
-        this.boy.x = pushed.x;
-        this.boy.z = pushed.z;
+        person.x = pushed.x;
+        person.z = pushed.z;
         v.speed = Math.min(v.speed, 1.5);
         if (this.lastBump <= 0) {
           this.lastBump = 0.7;
           this.onTrafficBump?.();
         }
-      } else if (d < 9) {
-        // Gentle GTA politeness: oncoming traffic slows slightly if player stands right ahead
+      } else if (d < (v.kind === "bike" ? 11 : 9)) {
+        // Gentle GTA politeness: oncoming traffic & passing bikes slow smoothly near pedestrians
         const fx = Math.sin(v.yaw);
         const fz = -Math.cos(v.yaw);
         const ahead = dx * fx + dz * fz;
         const lateral = Math.abs(dx * fz - dz * fx);
-        if (ahead > 0.5 && ahead < 8.5 && lateral < 1.8) {
+        if (v.kind === "bike" && ahead > -1.5 && ahead < 10 && lateral < 3.4) {
+          v.brake = true;
+          v.speed = Math.max(0, v.speed - 14 * dt);
+        } else if (ahead > 0.5 && ahead < 8.5 && lateral < 1.8) {
           v.brake = true;
           if (v.speed > 1 && this.lastBump <= 0) {
             this.lastBump = 3;
@@ -701,10 +895,13 @@ export class OnFootController {
       along = gx * sn - gz * cs;
     if (
       lateral * (bx * cs + bz * sn) < 0 &&
-      Math.abs(along) < 2.78 &&
+      Math.abs(along) <
+        (this.slot ? fleet[this.slot].length / 2 + 0.74 : 2.78) &&
       Math.abs(lateral) < 2.4
     ) {
-      const end = (bx * sn - bz * cs < -0.25 ? -1 : 1) * 2.62;
+      const end =
+        (bx * sn - bz * cs < -0.25 ? -1 : 1) *
+        (this.slot ? fleet[this.slot].length / 2 + 0.6 : 2.62);
       const offset =
         Math.sign(lateral) * (Math.abs(along) > 2 ? -0.94 : 1.12) - 0.56;
       stepCompanionAI(
@@ -720,6 +917,28 @@ export class OnFootController {
       );
     } else stepCompanionAI(this.girl, this.boy, dt, resolve);
 
+    this.avoid?.(this.girl);
+    if (this.ground > 0.6) {
+      const under = deckAt(
+        this.localDecks,
+        { ...this.girl, y: this.ground },
+        this.girl.yaw,
+      );
+      if (!under.y || Math.abs(under.d) > under.width + 4.9) {
+        this.girl.x = oldX;
+        this.girl.z = oldZ;
+      }
+    }
+    const partnerSpeed = Math.min(
+      this.girl.speed,
+      Math.hypot(this.girl.x - oldX, this.girl.z - oldZ) / Math.max(dt, 1e-6),
+    );
+    this.partnerBank = clamp(
+      this.partnerBank * Math.exp(-dt * 7) -
+        angle(this.girl.yaw - oldYaw) * partnerSpeed * 0.022,
+      -0.1,
+      0.1,
+    );
     // Update 3D skeletal actors
     this.boyActor.update(
       this.boy.x,
@@ -733,18 +952,26 @@ export class OnFootController {
       this.girl.x,
       this.girl.z,
       this.girl.yaw,
-      this.girl.speed,
+      partnerSpeed,
       dt,
       this.boy,
     );
 
-    const arc = (time: number) => {
-      const u = clamp(time / 0.48, 0, 1);
-      return 2.48 * u * (1 - u);
-    };
-    this.boyActor.root.position.y = this.ground + arc(this.hop);
-    this.girlActor.root.position.y = this.ground + arc(this.hop - 0.15);
-    this.boyActor.root.rotation.z = this.bank;
+    // Ballistic rise and fall, followed by a short damped landing.
+    this.boyActor.plant(this.ground, this.hop, this.bank, this.boy.speed);
+    const partnerDeck = deckAt(
+      this.localDecks,
+      { ...this.girl, y: this.ground },
+      this.girl.yaw,
+    );
+    const partnerY =
+      Math.abs(partnerDeck.y - this.ground) < 1 ? partnerDeck.y : this.ground;
+    this.girlActor.plant(
+      partnerY,
+      this.hop - 0.15,
+      this.partnerBank,
+      partnerSpeed,
+    );
     // Hold hands smoothly when strolling side-by-side without Shift (release when jogging or stopped)
     const pairDx = this.girl.x - this.boy.x;
     const pairDz = this.girl.z - this.boy.z;
@@ -754,12 +981,12 @@ export class OnFootController {
     const wantHold =
       !sprinting &&
       this.boy.speed > 0.15 &&
-      this.boy.speed < 2.55 &&
-      this.girl.speed < 2.65 &&
+      this.boy.speed < 3.3 &&
+      this.girl.speed < 3.45 &&
       pairDist >= 0.46 &&
       pairDist <= 1.05 &&
       aligned;
-    const blendRate = wantHold ? 3.8 : 4.5;
+    const blendRate = wantHold ? 4.5 : aligned && !sprinting ? 6 : 13;
     this.handHoldBlend = clamp(
       this.handHoldBlend + (wantHold ? 1 : -1) * dt * blendRate,
       0,
@@ -844,26 +1071,86 @@ export class OnFootController {
       );
     }
 
-    // Detect nearby enterable vehicle (own car first, then nearby parked cars)
+    // Detect nearby enterable vehicle (own car, parked street vehicles, or slow/stopped traffic)
     let closest: NearbyVehicle | null = null;
     const playerCarDist = dist(this.boy, car);
-    if (playerCarDist <= 3.7 && Math.abs(this.ground - car.y) < 1) {
+    if (
+      playerCarDist <= this.playerVehicleReach &&
+      Math.abs(this.ground - car.y) < 1
+    ) {
       closest = {
         kind: "player",
-        label: "Your Car",
+        label: this.playerVehicleLabel,
         x: car.x,
         z: car.z,
         yaw: car.yaw,
         distance: playerCarDist,
       };
     }
+    // Persistent parked personal car and recently abandoned borrowed vehicles
+    for (const ev of extraVehicles) {
+      if (Math.abs(this.ground - ev.y) > 1.2) continue;
+      const reach =
+        ev.kind === "personal" ? 3.7 : TRAFFIC_VEHICLE_SPECS[ev.slot].doorRadius;
+      const d = dist(this.boy, ev);
+      if (d <= reach && (!closest || d < closest.distance - 0.35)) {
+        closest =
+          ev.kind === "personal"
+            ? {
+                kind: "personal",
+                label: ev.label,
+                x: ev.x,
+                y: ev.y,
+                z: ev.z,
+                yaw: ev.yaw,
+                distance: d,
+              }
+            : {
+                kind: "abandoned",
+                id: ev.id,
+                slot: ev.slot,
+                label: ev.label,
+                x: ev.x,
+                y: ev.y,
+                z: ev.z,
+                yaw: ev.yaw,
+                distance: d,
+              };
+      }
+    }
     for (const v of parkedCars) {
       if (this.ground > 1 || !v.parked || !v.detach) continue;
+      const slot = selectTrafficGlbSlot(v);
+      const spec = TRAFFIC_VEHICLE_SPECS[slot];
       const d = dist(this.boy, v);
-      if (d <= 3.3 && (!closest || d < closest.distance - 0.35)) {
+      if (
+        d <= spec.doorRadius &&
+        (!closest || d < closest.distance - 0.35)
+      ) {
         closest = {
           kind: "parked",
-          label: v.kind === "auto" ? "Street Auto" : "Parked Car",
+          label: spec.label,
+          slot,
+          driver: v,
+          x: v.x,
+          z: v.z,
+          yaw: v.yaw,
+          distance: d,
+        };
+      }
+    }
+    for (const v of trafficCars) {
+      const slot = selectTrafficGlbSlot(v);
+      const spec = TRAFFIC_VEHICLE_SPECS[slot];
+      const maxHijackSpeed = slot === "bike" || slot === "scooter" ? 10.5 : 6.5;
+      if (v.speed > maxHijackSpeed || Math.abs(this.ground - (v.y ?? 0)) > 1.2)
+        continue;
+      const d = dist(this.boy, v);
+      if (d <= spec.doorRadius && (!closest || d < closest.distance - 0.35)) {
+        closest = {
+          kind: "traffic",
+          label: spec.label,
+          slot,
           driver: v,
           x: v.x,
           z: v.z,
@@ -969,7 +1256,7 @@ export class OnFootController {
       lookZ + dirZ * safeT,
     );
     if (snap) camera.position.copy(targetPos);
-    else camera.position.lerp(targetPos, Math.min(1, dt * 12));
+    else camera.position.lerp(targetPos, 1 - Math.exp(-dt * 12));
 
     camera.fov += (55 - camera.fov) * Math.min(1, dt * 8);
     camera.updateProjectionMatrix();

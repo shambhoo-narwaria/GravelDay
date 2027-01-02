@@ -61,8 +61,9 @@ test("jump, delayed companion landing, fatigue, coffee and sharp turns", () => {
   const { c, step } = walk();
   c.jump();
   step(24);
-  expect(c.boyActor.root.position.y).toBeCloseTo(0.62);
-  expect(c.girlActor.root.position.y).toBeLessThan(0.62);
+  // The 0.48 s jump reaches its apex after 0.24 s under normal gravity.
+  expect(c.boyActor.root.position.y).toBeCloseTo(0.5 * 9.81 * 0.24 ** 2, 4);
+  expect(c.girlActor.root.position.y).toBeCloseTo(0.5 * 9.81 * 0.09 * 0.39, 4);
   step(41);
   expect(c.girlActor.root.position.y).toBe(0);
   expect(c.boyActor.root.position.y).toBe(0);
@@ -255,4 +256,20 @@ test("borrowing commits only when the couple reaches the parked car", () => {
   step(74);
   expect(board).toHaveBeenCalledOnce();
   expect(c.door(0)).toBe(0);
+});
+
+test("only a nearby resident on the same street answers a wave, with cooldown", () => {
+  const a = { x: 1, z: 0, greetUntil: -1, wait: 0 },
+    b = { ...a, x: 3 };
+  const city = Object.assign(Object.create(CityLife.prototype), {
+    walkers: [a, b],
+    walkersVisible: 2,
+    time: 10,
+  }) as CityLife;
+  expect(city.greet({ x: 0, z: 0, y: 6 })).toBe(false);
+  expect(city.greet({ x: 0, z: 0 })).toBe(true);
+  expect(a.greetUntil).toBeCloseTo(12.4);
+  expect(b.wait).toBe(0);
+  expect(city.neighbor({ x: 0, z: 0 })).toBe(b);
+  expect(city.neighbor({ x: 10, z: 0 })).toBeUndefined();
 });

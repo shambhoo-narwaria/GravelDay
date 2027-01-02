@@ -132,6 +132,7 @@ export function collide(
   lengthA: number,
   lengthB: number,
   hook?: ContactHook,
+  playerRadius = 0.92,
 ) {
   if (Math.abs((a.y ?? 0) - (b.y ?? 0)) > 2.5) return;
   const x = a.x - b.x,
@@ -139,7 +140,7 @@ export function collide(
   const reach = (lengthA + lengthB) * 0.5;
   if (x * x + z * z > reach * reach) return;
   const player = "yawRate" in a;
-  const ra = player ? 0.92 : dynamics[a.kind].radius,
+  const ra = player ? playerRadius : dynamics[a.kind].radius,
     rb = dynamics[b.kind].radius;
   const ax = Math.sin(a.yaw),
     az = -Math.cos(a.yaw),

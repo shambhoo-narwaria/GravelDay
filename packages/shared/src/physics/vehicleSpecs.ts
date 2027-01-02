@@ -195,7 +195,15 @@ export function vehicleSpec(id = 0, overrides: Partial<DriveSettings> = {}) {
       config.drivetrain === "AWD" ? 0.4 : config.drivetrain === "FWD" ? 1 : 0,
   });
 }
-export type VehicleSpec = ReturnType<typeof vehicleSpec>;
+// The rally catalogue uses literal chassis values. City vehicles supply measured
+// dimensions independently without adding selectable cars to ranked races.
+type Preset = ReturnType<typeof vehicleSpec>;
+type Chassis = "mass" | "wheelbase" | "trackWidth" | "cgHeight" | "front";
+export type VehicleSpec = Omit<Preset,Chassis> & Readonly<Record<Chassis, number>> & {
+ readonly launchLimit?:number;
+ readonly cvt?:boolean;
+ readonly bankLimit?:number; // radians, single-track rides only
+};
 export const official = vehicleSpec(1, {
   topSpeedKmh: catalog[1].topSpeedKmh,
   mode: "Rally",

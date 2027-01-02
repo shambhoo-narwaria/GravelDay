@@ -3,7 +3,11 @@ import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Vehicle } from "@gravelday/shared";
 import { texture } from "../Renderer";
-import { cloneCharacterScene, findMixamoBone } from "../freeRoam/CharacterActor";
+import {
+  cloneCharacterScene,
+  findMixamoBone,
+  solveTwoBoneArmIK,
+} from "../freeRoam/CharacterActor";
 
 export type CabinLayout = {
   seatX: number;
@@ -12,13 +16,19 @@ export type CabinLayout = {
   wheelY: number;
   wheelZ: number;
   scale: number;
+  driverX?: number;
+  passengerX?: number;
+  passengerY?: number;
+  passengerZ?: number;
+  straddle?: boolean;
+  handleWidth?: number;
 };
 
 // Matched to Berlinetta driver eye (-0.346, 1.022, 0.064) and steering wheel (-0.346, 0.799, -0.346)
 export const HERO_CABIN: CabinLayout = {
   seatX: 0.346,
-  seatY: 0.44,
-  seatZ: 0.145,
+  seatY: 0.43,
+  seatZ: 0.055,
   wheelY: 0.799,
   wheelZ: -0.346,
   scale: 0.94,
@@ -32,6 +42,96 @@ export const STOCK_CABIN: CabinLayout = {
   wheelY: 1.03,
   wheelZ: -0.5,
   scale: 1,
+};
+
+// Exact 3D-measured seat & rider layouts for every hijackable Bengaluru GLB vehicle
+export const BORROWED_CABINS: Record<string, CabinLayout> = {
+  bike: {
+    seatX: 0,
+    driverX: 0,
+    seatY: 0.94,
+    seatZ: 0.22,
+    passengerX: 0,
+    passengerY: 0.97,
+    passengerZ: 0.63,
+    wheelY: 1.16,
+    wheelZ: -0.36,
+    scale: 0.95,
+    straddle: true,
+    handleWidth: 0.34,
+  },
+  scooter: {
+    seatX: 0,
+    driverX: 0,
+    seatY: 0.86,
+    seatZ: 0.18,
+    passengerX: 0,
+    passengerY: 0.89,
+    passengerZ: 0.58,
+    wheelY: 1.06,
+    wheelZ: -0.38,
+    scale: 0.94,
+    straddle: true,
+    handleWidth: 0.28,
+  },
+  auto: {
+    seatX: 0,
+    driverX: 0,
+    seatY: 0.68,
+    seatZ: -0.26,
+    passengerX: 0,
+    passengerY: 0.74,
+    passengerZ: 0.44,
+    wheelY: 0.96,
+    wheelZ: -0.74,
+    scale: 0.9,
+    handleWidth: 0.24,
+  },
+  bus: {
+    seatX: 0.68,
+    driverX: 0.68,
+    seatY: 1.68,
+    seatZ: -3.82,
+    passengerX: -0.64,
+    passengerY: 1.68,
+    passengerZ: -3.45,
+    wheelY: 2.04,
+    wheelZ: -4.34,
+    scale: 0.96,
+    handleWidth: 0.22,
+  },
+  hatch: {
+    seatX: 0.36,
+    seatY: 0.72,
+    seatZ: 0.25,
+    wheelY: 1.06,
+    wheelZ: -0.26,
+    scale: 0.92,
+  },
+  suv: {
+    seatX: 0.38,
+    seatY: 0.84,
+    seatZ: 0.22,
+    wheelY: 1.18,
+    wheelZ: -0.3,
+    scale: 0.94,
+  },
+  sedan: {
+    seatX: 0.36,
+    seatY: 0.5,
+    seatZ: 0.18,
+    wheelY: 0.84,
+    wheelZ: -0.32,
+    scale: 0.88,
+  },
+  patrol: {
+    seatX: 0.39,
+    seatY: 0.9,
+    seatZ: 0.22,
+    wheelY: 1.24,
+    wheelZ: -0.3,
+    scale: 0.95,
+  },
 };
 
 function fabricTexture(base: string, stripe: string, grain = 18) {
@@ -643,6 +743,11 @@ const _vElbow = new T.Vector3();
 
 const _qRef = new T.Quaternion();
 const _vAxis = new T.Vector3();
+const _vPole = new T.Vector3();
+const _vLeftTarget = new T.Vector3();
+const _vRightTarget = new T.Vector3();
+const _vLeftPole = new T.Vector3();
+const _vRightPole = new T.Vector3();
 
 function rotBoneWorld(
   bone: T.Object3D | undefined,
@@ -667,32 +772,17 @@ function rotBoneWorld(
   bone.updateMatrixWorld(true);
 }
 
-function aimBoneWorld(
-  bone: T.Object3D | undefined,
-  child: T.Object3D | undefined,
-  targetWorld: T.Vector3,
-) {
-  if (!bone?.parent || !child) return;
-  bone.updateWorldMatrix(true, true);
-  _vBone.setFromMatrixPosition(bone.matrixWorld);
-  _vChild.setFromMatrixPosition(child.matrixWorld);
-  _vCur.subVectors(_vChild, _vBone);
-  _vDst.subVectors(targetWorld, _vBone);
-  if (_vCur.lengthSq() < 1e-8 || _vDst.lengthSq() < 1e-8) return;
-  _vCur.normalize();
-  _vDst.normalize();
-  _qDelta.setFromUnitVectors(_vCur, _vDst);
-  bone.parent.getWorldQuaternion(_qParent);
-  bone.getWorldQuaternion(_qWorld);
-  _qWorld.premultiply(_qDelta);
-  bone.quaternion.copy(_qParent.invert().multiply(_qWorld));
-  bone.updateMatrixWorld(true);
+function holderDirToWorld(holder: T.Object3D, x: number, y: number, z: number, out: T.Vector3) {
+  holder.getWorldQuaternion(_qRef);
+  return out.set(x, y, z).applyQuaternion(_qRef).normalize();
 }
 
 export type SeatedGlbRig = {
   holder: T.Group;
   scene: T.Group;
   isDriver: boolean;
+  restPose: Map<T.Object3D, T.Quaternion>;
+  straddleApplied: boolean;
   spine?: T.Object3D;
   head?: T.Object3D;
   leftArm?: T.Object3D;
@@ -709,6 +799,139 @@ export type SeatedGlbRig = {
   baseRightForeQ?: T.Quaternion;
 };
 
+function applySeatedPosture(rig: SeatedGlbRig, layout: CabinLayout) {
+  const { holder, scene, isDriver } = rig;
+  for (const [bone, q] of rig.restPose) bone.quaternion.copy(q);
+  scene.position.set(0, 0, 0);
+  scene.rotation.set(0, Math.PI, 0);
+  scene.scale.setScalar(isDriver ? 0.88 : 0.85);
+  // Always update parent chain too so world matrices reflect current car transform
+  holder.updateWorldMatrix(true, true);
+
+  const byName = (name: string) => findMixamoBone(scene, name);
+  const leftUpLeg = byName("LeftUpLeg");
+  const rightUpLeg = byName("RightUpLeg");
+  const leftLeg = byName("LeftLeg");
+  const rightLeg = byName("RightLeg");
+  const spine = rig.spine;
+  const spine1 = byName("Spine1");
+  const neck = byName("Neck");
+  const hips = byName("Hips");
+  const straddle = !!layout.straddle;
+  rig.straddleApplied = straddle;
+
+  if (straddle) {
+    // Motorcycle / scooter straddle: pitch thighs forward then yaw knees OUTWARD around tank/seat
+    const deck = isDriver && layout === BORROWED_CABINS.scooter;
+    const spread = deck ? 0.09 : isDriver ? 0.32 : 0.38;
+    const thighPitch = deck ? 1.52 : isDriver ? 1.02 : 1.1;
+    rotBoneWorld(leftUpLeg, _axisX, thighPitch, holder);
+    rotBoneWorld(rightUpLeg, _axisX, thighPitch, holder);
+    rotBoneWorld(leftUpLeg, _axisY, spread, holder);
+    rotBoneWorld(rightUpLeg, _axisY, -spread, holder);
+    rotBoneWorld(leftLeg, _axisX, deck ? -1.23 : -1.18, holder);
+    rotBoneWorld(rightLeg, _axisX, deck ? -1.23 : -1.18, holder);
+    rotBoneWorld(spine, _axisX, isDriver ? -0.18 : -0.22, holder);
+    rotBoneWorld(spine1, _axisX, -0.06, holder);
+    rotBoneWorld(neck, _axisX, 0.22, holder);
+  } else {
+    // Car / auto / bus seated posture: thighs forward, knees bent naturally into footwell
+    const thighPitch = 1.66;
+    const kneeSpread = isDriver ? 0.04 : -0.03;
+    rotBoneWorld(leftUpLeg, _axisX, thighPitch, holder);
+    rotBoneWorld(rightUpLeg, _axisX, thighPitch, holder);
+    rotBoneWorld(leftUpLeg, _axisY, kneeSpread, holder);
+    rotBoneWorld(rightUpLeg, _axisY, -kneeSpread, holder);
+    rotBoneWorld(leftLeg, _axisX, isDriver ? -0.88 : -0.84, holder);
+    rotBoneWorld(rightLeg, _axisX, isDriver ? -0.88 : -0.84, holder);
+    rotBoneWorld(spine, _axisX, isDriver ? 0.08 : 0.1, holder);
+    rotBoneWorld(spine1, _axisX, isDriver ? 0.04 : 0.05, holder);
+    rotBoneWorld(neck, _axisX, -0.11, holder);
+    if (!isDriver && layout.passengerX === undefined) {
+      rotBoneWorld(spine, _axisY, 0.1, holder);
+    }
+  }
+
+  // Anchor hips cleanly onto the seat cushion in holder-local space (aligned for both seats)
+  if (hips) {
+    holder.updateWorldMatrix(true, true);
+    const hpWorld = new T.Vector3().setFromMatrixPosition(hips.matrixWorld);
+    const hpLocal = holder.worldToLocal(hpWorld);
+    scene.position.set(
+      -hpLocal.x,
+      (straddle ? 0.01 : 0.04) - hpLocal.y,
+      (straddle ? 0 : -0.01) - hpLocal.z,
+    );
+    holder.updateWorldMatrix(true, true);
+  }
+
+  rig.baseSpineQ = spine?.quaternion.clone();
+  rig.baseHeadQ = rig.head?.quaternion.clone();
+  rig.baseLeftArmQ = rig.leftArm?.quaternion.clone();
+  rig.baseLeftForeQ = rig.leftFore?.quaternion.clone();
+  rig.baseRightArmQ = rig.rightArm?.quaternion.clone();
+  rig.baseRightForeQ = rig.rightFore?.quaternion.clone();
+
+  if (isDriver) {
+    aimDriverHands(rig, layout, 0);
+  } else {
+    aimPassengerHands(rig, layout);
+  }
+}
+
+function aimPassengerHands(rig: SeatedGlbRig, layout: CabinLayout) {
+  if (
+    !rig.leftArm ||
+    !rig.leftFore ||
+    !rig.leftHand ||
+    !rig.rightArm ||
+    !rig.rightFore ||
+    !rig.rightHand
+  ) {
+    return;
+  }
+  if (rig.baseLeftArmQ) rig.leftArm.quaternion.copy(rig.baseLeftArmQ);
+  if (rig.baseLeftForeQ) rig.leftFore.quaternion.copy(rig.baseLeftForeQ);
+  if (rig.baseRightArmQ) rig.rightArm.quaternion.copy(rig.baseRightArmQ);
+  if (rig.baseRightForeQ) rig.rightFore.quaternion.copy(rig.baseRightForeQ);
+  rig.holder.updateWorldMatrix(true, true);
+
+  const straddle = !!layout.straddle;
+  if (straddle) {
+    // Pillion girlfriend wraps both arms gently forward around boyfriend's waist
+    _vLeftTarget.set(-0.15, 0.22, -0.34).applyMatrix4(rig.holder.matrixWorld);
+    _vRightTarget.set(0.15, 0.22, -0.34).applyMatrix4(rig.holder.matrixWorld);
+    holderDirToWorld(rig.holder, -0.8, -0.35, 0.5, _vLeftPole);
+    holderDirToWorld(rig.holder, 0.8, -0.35, 0.5, _vRightPole);
+  } else {
+    // Relaxed seated pose: both hands resting softly on her lap/thighs inside the seat
+    _vLeftTarget.set(-0.085, 0.105, -0.22).applyMatrix4(rig.holder.matrixWorld);
+    _vRightTarget.set(0.095, 0.105, -0.20).applyMatrix4(rig.holder.matrixWorld);
+    holderDirToWorld(rig.holder, -0.6, -0.75, 0.45, _vLeftPole);
+    holderDirToWorld(rig.holder, 0.6, -0.75, 0.45, _vRightPole);
+  }
+  solveTwoBoneArmIK(
+    rig.leftArm,
+    rig.leftFore,
+    rig.leftHand,
+    "left",
+    _vLeftTarget,
+    _vLeftPole,
+    1,
+    1.85,
+  );
+  solveTwoBoneArmIK(
+    rig.rightArm,
+    rig.rightFore,
+    rig.rightHand,
+    "right",
+    _vRightTarget,
+    _vRightPole,
+    1,
+    1.85,
+  );
+}
+
 export function poseSeatedGlb(
   scene: T.Group,
   isDriver: boolean,
@@ -716,84 +939,45 @@ export function poseSeatedGlb(
 ): SeatedGlbRig {
   const holder = new T.Group();
   holder.name = isDriver ? "SeatedGLB-Boy" : "SeatedGLB-Girl";
-  scene.position.set(0, 0, 0);
-  scene.rotation.set(0, Math.PI, 0); // OpenGame GLBs face +Z -> rotate to car forward (-Z)
-  scene.scale.setScalar(isDriver ? 0.88 : 0.85);
   holder.add(scene);
-  holder.updateMatrixWorld(true);
 
   const byName = (name: string) => findMixamoBone(scene, name);
-
-  const leftUpLeg = byName("LeftUpLeg");
-  const rightUpLeg = byName("RightUpLeg");
-  const leftLeg = byName("LeftLeg");
-  const rightLeg = byName("RightLeg");
-  const spine = byName("Spine");
-  const spine1 = byName("Spine1");
-  const neck = byName("Neck");
-  const head = byName("Head");
-  const hips = byName("Hips");
-  const leftArm = byName("LeftArm");
-  const leftFore = byName("LeftForeArm");
-  const leftHand = byName("LeftHand");
-  const rightArm = byName("RightArm");
-  const rightFore = byName("RightForeArm");
-  const rightHand = byName("RightHand");
-
-  // Sports-car seated pose: thighs raised forward and knees bent cleanly above the car floor
-  rotBoneWorld(leftUpLeg, _axisX, 1.68);
-  rotBoneWorld(rightUpLeg, _axisX, 1.68);
-  rotBoneWorld(leftUpLeg, _axisY, 0.04);
-  rotBoneWorld(rightUpLeg, _axisY, -0.04);
-  rotBoneWorld(leftLeg, _axisX, -0.82);
-  rotBoneWorld(rightLeg, _axisX, -0.82);
-
-  // Relaxed sporty seat recline with upright gaze through the windscreen
-  rotBoneWorld(spine, _axisX, 0.12);
-  rotBoneWorld(spine1, _axisX, 0.05);
-  rotBoneWorld(neck, _axisX, -0.14);
-  if (!isDriver) rotBoneWorld(spine, _axisY, 0.08);
-
-  // Anchor hips directly onto the seat cushion in holder-local space
-  if (hips) {
-    hips.updateWorldMatrix(true, false);
-    const hp = new T.Vector3().setFromMatrixPosition(hips.matrixWorld);
-    scene.position.set(
-      -hp.x,
-      (isDriver ? 0.04 : 0.05) - hp.y,
-      (isDriver ? -0.07 : 0.02) - hp.z,
-    );
-    holder.updateMatrixWorld(true);
+  const restPose = new Map<T.Object3D, T.Quaternion>();
+  for (const name of [
+    "LeftUpLeg",
+    "RightUpLeg",
+    "LeftLeg",
+    "RightLeg",
+    "Spine",
+    "Spine1",
+    "Neck",
+    "Head",
+    "LeftArm",
+    "LeftForeArm",
+    "RightArm",
+    "RightForeArm",
+  ]) {
+    const b = byName(name);
+    if (b) restPose.set(b, b.quaternion.clone());
   }
 
   const rig: SeatedGlbRig = {
     holder,
     scene,
     isDriver,
-    spine,
-    head,
-    leftArm,
-    leftFore,
-    leftHand,
-    rightArm,
-    rightFore,
-    rightHand,
-    baseSpineQ: spine?.quaternion.clone(),
-    baseHeadQ: head?.quaternion.clone(),
-    baseLeftArmQ: leftArm?.quaternion.clone(),
-    baseLeftForeQ: leftFore?.quaternion.clone(),
-    baseRightArmQ: rightArm?.quaternion.clone(),
-    baseRightForeQ: rightFore?.quaternion.clone(),
+    restPose,
+    straddleApplied: false,
+    spine: byName("Spine"),
+    head: byName("Head"),
+    leftArm: byName("LeftArm"),
+    leftFore: byName("LeftForeArm"),
+    leftHand: byName("LeftHand"),
+    rightArm: byName("RightArm"),
+    rightFore: byName("RightForeArm"),
+    rightHand: byName("RightHand"),
   };
 
-  if (isDriver) {
-    aimDriverHands(rig, layout, 0);
-  } else {
-    aimBoneWorld(leftArm, leftFore, _vElbow.set(-0.19, 0.17, 0.0));
-    aimBoneWorld(leftFore, leftHand, _vTarget.set(-0.09, 0.12, -0.22));
-    aimBoneWorld(rightArm, rightFore, _vElbow.set(0.19, 0.17, 0.0));
-    aimBoneWorld(rightFore, rightHand, _vTarget.set(0.09, 0.12, -0.22));
-  }
+  applySeatedPosture(rig, layout);
 
   scene.traverse((o) => {
     if ((o as T.Mesh).isMesh) {
@@ -811,7 +995,14 @@ function aimDriverHands(
   layout: CabinLayout,
   steerAngle: number,
 ) {
-  if (!rig.leftArm || !rig.leftFore || !rig.leftHand || !rig.rightArm || !rig.rightFore || !rig.rightHand) {
+  if (
+    !rig.leftArm ||
+    !rig.leftFore ||
+    !rig.leftHand ||
+    !rig.rightArm ||
+    !rig.rightFore ||
+    !rig.rightHand
+  ) {
     return;
   }
   // Reset arms to clean rest pose before re-aiming so twist never accumulates over time
@@ -819,34 +1010,74 @@ function aimDriverHands(
   if (rig.baseLeftForeQ) rig.leftFore.quaternion.copy(rig.baseLeftForeQ);
   if (rig.baseRightArmQ) rig.rightArm.quaternion.copy(rig.baseRightArmQ);
   if (rig.baseRightForeQ) rig.rightFore.quaternion.copy(rig.baseRightForeQ);
-  rig.holder.updateMatrixWorld(true);
+  // CRITICAL: update parent chain (car.root -> body -> group -> holder) BEFORE reading
+  // holder.matrixWorld so targets are always in the CURRENT frame's car space (zero lag/drift!).
+  rig.holder.updateWorldMatrix(true, true);
+
   const wheelY = (layout.wheelY - layout.seatY) / layout.scale;
-  const wheelZ = Math.max(-0.46, (layout.wheelZ - layout.seatZ) / layout.scale + 0.06);
-  const wheelSpin = T.MathUtils.clamp(-steerAngle * 1.45, -0.62, 0.62);
-  const rimR = 0.16;
+  // Offset wrist slightly back (~7cm) from rim center so palms/fingers wrap right onto the rim
+  const wheelZ = Math.max(
+    -0.5,
+    (layout.wheelZ - layout.seatZ) / layout.scale + 0.07,
+  );
+  const rimR = layout.handleWidth ?? 0.165;
+  const isBar = (layout.handleWidth ?? 0) > 0.22;
+  const wheelSpin = T.MathUtils.clamp(
+    -steerAngle * (isBar ? 0.65 : 1.45),
+    -0.62,
+    0.62,
+  );
   const cos = Math.cos(wheelSpin);
   const sin = Math.sin(wheelSpin);
+  const tilt = layout === HERO_CABIN ? -0.349 : 0;
+  const cosT = Math.cos(tilt);
+  const sinT = Math.sin(tilt);
 
-  // Convert seat-local wheel targets to world space (matches holder world matrix)
-  const toWorld = (v: T.Vector3) => v.applyMatrix4(rig.holder.matrixWorld);
+  // Place left & right wrists on 9-o'clock and 3-o'clock steering rim (or handlebar grips)
+  if (isBar) {
+    _vLeftTarget.set(-rimR * cos, wheelY, wheelZ + rimR * sin * 0.45);
+    _vRightTarget.set(rimR * cos, wheelY, wheelZ - rimR * sin * 0.45);
+  } else {
+    const ly = -rimR * sin;
+    const ry = rimR * sin;
+    _vLeftTarget.set(
+      -rimR * cos,
+      wheelY + ly * cosT,
+      wheelZ + ly * sinT,
+    );
+    _vRightTarget.set(
+      rimR * cos,
+      wheelY + ry * cosT,
+      wheelZ + ry * sinT,
+    );
+  }
+  _vLeftTarget.applyMatrix4(rig.holder.matrixWorld);
+  _vRightTarget.applyMatrix4(rig.holder.matrixWorld);
 
-  const lHandTarget = toWorld(
-    new T.Vector3(-rimR * cos, wheelY - rimR * sin, wheelZ),
-  );
-  const lElbowTarget = toWorld(
-    new T.Vector3(-0.23, wheelY - 0.1, wheelZ + 0.25),
-  );
-  aimBoneWorld(rig.leftArm, rig.leftFore, lElbowTarget);
-  aimBoneWorld(rig.leftFore, rig.leftHand, lHandTarget);
+  // Natural downward + slightly outward driving elbow pole in car-local space
+  holderDirToWorld(rig.holder, -0.55, -0.82, 0.25, _vLeftPole);
+  holderDirToWorld(rig.holder, 0.55, -0.82, 0.25, _vRightPole);
 
-  const rHandTarget = toWorld(
-    new T.Vector3(rimR * cos, wheelY + rimR * sin, wheelZ),
+  solveTwoBoneArmIK(
+    rig.leftArm,
+    rig.leftFore,
+    rig.leftHand,
+    "left",
+    _vLeftTarget,
+    _vLeftPole,
+    1,
+    1.8,
   );
-  const rElbowTarget = toWorld(
-    new T.Vector3(0.23, wheelY - 0.1, wheelZ + 0.25),
+  solveTwoBoneArmIK(
+    rig.rightArm,
+    rig.rightFore,
+    rig.rightHand,
+    "right",
+    _vRightTarget,
+    _vRightPole,
+    1,
+    1.8,
   );
-  aimBoneWorld(rig.rightArm, rig.rightFore, rElbowTarget);
-  aimBoneWorld(rig.rightFore, rig.rightHand, rHandTarget);
 }
 
 export class CabinOccupants {
@@ -995,7 +1226,12 @@ export class CabinOccupants {
 
   applyLayout(layout: CabinLayout) {
     this.layout = layout;
-    this.boy.root.position.set(-layout.seatX, layout.seatY, layout.seatZ);
+    const dx = layout.driverX ?? -layout.seatX;
+    const px = layout.passengerX ?? layout.seatX;
+    const py = layout.passengerY ?? layout.seatY;
+    const pz = layout.passengerZ ?? layout.seatZ + 0.01;
+
+    this.boy.root.position.set(dx, layout.seatY, layout.seatZ);
     this.boy.root.scale.setScalar(layout.scale);
     // Independent of torso roll and pitch, in seat-local coordinates.
     this.boy.wheelRig.position.set(
@@ -1004,26 +1240,19 @@ export class CabinOccupants {
       (layout.wheelZ - layout.seatZ) / layout.scale,
     );
     this.boy.wheelRig.scale.setScalar(1 / layout.scale);
-    this.girl.root.position.set(
-      layout.seatX,
-      layout.seatY + 0.012,
-      layout.seatZ + 0.015,
-    );
+    this.girl.root.position.set(px, py, pz);
     this.girl.root.scale.setScalar(layout.scale * 0.95);
     this.poseDriverArms(0);
 
     if (this.boyGlb) {
-      this.boyGlb.holder.position.set(-layout.seatX, layout.seatY, layout.seatZ);
+      this.boyGlb.holder.position.set(dx, layout.seatY, layout.seatZ);
       this.boyGlb.holder.scale.setScalar(layout.scale);
-      aimDriverHands(this.boyGlb, layout, 0);
+      applySeatedPosture(this.boyGlb, layout);
     }
     if (this.girlGlb) {
-      this.girlGlb.holder.position.set(
-        layout.seatX,
-        layout.seatY + 0.01,
-        layout.seatZ + 0.015,
-      );
+      this.girlGlb.holder.position.set(px, py, pz);
       this.girlGlb.holder.scale.setScalar(layout.scale);
+      applySeatedPosture(this.girlGlb, layout);
     }
   }
 
@@ -1080,6 +1309,7 @@ export class CabinOccupants {
       this.boy.root.visible = false;
       this.boyGlb.holder.visible = cam !== 3;
       if (this.boyGlb.holder.visible) {
+        this.boyGlb.holder.updateWorldMatrix(true, true);
         if (this.boyGlb.spine && this.boyGlb.baseSpineQ) {
           this.boyGlb.spine.quaternion.copy(this.boyGlb.baseSpineQ);
           rotBoneWorld(this.boyGlb.spine, _axisX, pitch * 0.75, this.boyGlb.holder);
@@ -1090,7 +1320,7 @@ export class CabinOccupants {
           rotBoneWorld(
             this.boyGlb.head,
             _axisY,
-            -steer * 0.45 - 0.42 * reply,
+            -steer * 0.38 - 0.36 * reply,
             this.boyGlb.holder,
           );
           rotBoneWorld(this.boyGlb.head, _axisX, -pitch * 0.35, this.boyGlb.holder);
@@ -1114,6 +1344,7 @@ export class CabinOccupants {
     if (this.girlGlb) {
       this.girl.root.visible = false;
       this.girlGlb.holder.visible = true;
+      this.girlGlb.holder.updateWorldMatrix(true, true);
       if (this.girlGlb.spine && this.girlGlb.baseSpineQ) {
         this.girlGlb.spine.quaternion.copy(this.girlGlb.baseSpineQ);
         rotBoneWorld(this.girlGlb.spine, _axisX, pitch * 0.9, this.girlGlb.holder);
@@ -1124,11 +1355,12 @@ export class CabinOccupants {
         rotBoneWorld(
           this.girlGlb.head,
           _axisY,
-          0.06 + 0.48 * look(0) - steer * 0.18,
+          0.08 + 0.45 * look(0) - steer * 0.18,
           this.girlGlb.holder,
         );
         rotBoneWorld(this.girlGlb.head, _axisX, -pitch * 0.3, this.girlGlb.holder);
       }
+      aimPassengerHands(this.girlGlb, this.layout);
     } else {
       this.girl.root.visible = true;
       const breath = reduced ? 0 : Math.sin(v.phase * 2.1) * 0.012;

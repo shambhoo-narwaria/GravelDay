@@ -9,7 +9,11 @@ import {
   solveTwoBoneArmIK,
   stepCompanionAI,
 } from "../src/engine/freeRoam/CharacterActor";
-import { HERO_CABIN, poseSeatedGlb } from "../src/engine/car/CabinOccupants";
+import {
+  BORROWED_CABINS,
+  HERO_CABIN,
+  poseSeatedGlb,
+} from "../src/engine/car/CabinOccupants";
 import { CameraRig } from "../src/engine/CameraRig";
 import {
   CAFE_NARWARIA_SPOT,
@@ -104,6 +108,111 @@ describe("GTA-style On-Foot Mode & Companion AI", () => {
     expect(fallback.x).toBeLessThan(car.x - 1);
   });
 
+  it("keeps braking, airborne movement and both landings stable across frame rates", () => {
+    const simulate = (hz: number) => {
+      const ctrl = new OnFootController(
+        new T.Group(),
+        mockAtlas.manifest.boundsM,
+        false,
+      );
+      const car = spawn({
+        x: 0,
+        z: 0,
+        y: 0,
+        h: 0,
+        bank: 0,
+        width: 10,
+        curve: 0,
+      });
+      const loaded = new Map<string, Loaded>();
+      ctrl.exitCar(car, loaded);
+      const advance = (seconds: number, moveY: number) => {
+        for (let i = 0; i < Math.round(hz * seconds); i++)
+          ctrl.step(
+            1 / hz,
+            { moveX: 0, moveY, sprint: true },
+            car,
+            loaded,
+            [],
+            [],
+            mockAtlas,
+          );
+      };
+      advance(1.2, 0);
+      advance(1, 1);
+      const start = ctrl.boy.z;
+      let landings = 0;
+      ctrl.onLand = () => landings++;
+      ctrl.jump();
+      advance(0.3, 0);
+      expect(ctrl.boy.z).toBeLessThan(start - 0.8);
+      for (const actor of [ctrl.boyActor, ctrl.girlActor])
+        expect(actor.root.position.y).toBeGreaterThan(0.18);
+      advance(0.7, 0);
+      expect(landings).toBe(1);
+      expect(ctrl.boyActor.root.position.y).toBe(0);
+      expect(ctrl.girlActor.root.position.y).toBe(0);
+      expect(ctrl.boy.speed).toBeLessThan(0.02);
+      return ctrl.boy.z;
+    };
+    expect(Math.abs(simulate(30) - simulate(60))).toBeLessThan(0.06);
+  });
+
+  it("matches ground cadence and sprint distance on 30/60 Hz and stops at walls", () => {
+    const run = (hz: number, sprint: boolean) => {
+      const ctrl = new OnFootController(
+        new T.Group(),
+        mockAtlas.manifest.boundsM,
+        false,
+      );
+      const car = spawn({
+        x: 0,
+        z: 0,
+        y: 0,
+        h: 0,
+        bank: 0,
+        width: 10,
+        curve: 0,
+      });
+      const tiles = new Map();
+      ctrl.exitCar(car, tiles);
+      const advance = (sec: number, moveY: number) => {
+        for (let i = 0; i < hz * sec; i++)
+          ctrl.step(
+            1 / hz,
+            { moveX: 0, moveY, sprint },
+            car,
+            tiles,
+            [],
+            [],
+            mockAtlas,
+          );
+      };
+      advance(2, 0);
+      let steps = 0;
+      ctrl.onFootstep = () => steps++;
+      advance(4, 1);
+      const distance = -ctrl.boy.z;
+      expect(
+        Math.hypot(ctrl.girl.x - ctrl.boy.x, ctrl.girl.z - ctrl.boy.z),
+      ).toBeLessThan(3);
+      const before = steps;
+      ctrl.resolveCollision = () => ({ x: ctrl.boy.x, z: ctrl.boy.z });
+      advance(1, 1);
+      expect(ctrl.boy.speed).toBe(0);
+      expect(steps).toBe(before);
+      ctrl.dispose();
+      return { distance, steps };
+    };
+    for (const sprint of [false, true]) {
+      const a = run(30, sprint),
+        b = run(60, sprint);
+      expect(a.distance).toBeCloseTo(b.distance, 4);
+      expect(a.steps).toBe(b.steps);
+      console.log(sprint ? "sprint" : "walk", a, b);
+    }
+  });
+
   it("prevents high-speed exit, walks with companion AI, detects parked cars and Cafe Narwaria", () => {
     const root = new T.Group();
     const ctrl = new OnFootController(root, mockAtlas.manifest.boundsM, false);
@@ -137,7 +246,7 @@ describe("GTA-style On-Foot Mode & Companion AI", () => {
         mockAtlas,
       );
     expect(ctrl.phase).toBe("on_foot");
-    // Stroll forward for 2 seconds without sprint -> natural walking speed (~1.75 m/s, NOT auto-sprint!)
+    // Stroll forward for 2 seconds without sprint -> natural walking speed (~2.75 m/s, NOT auto-sprint!)
     let steps = 0;
     ctrl.onFootstep = () => steps++;
     const startZ = ctrl.boy.z;
@@ -153,8 +262,8 @@ describe("GTA-style On-Foot Mode & Companion AI", () => {
         mockAtlas,
       );
     }
-    expect(ctrl.boy.speed).toBeGreaterThan(1.4);
-    expect(ctrl.boy.speed).toBeLessThan(2.1);
+    expect(ctrl.boy.speed).toBeCloseTo(2.75, 2);
+    expect(ctrl.boy.speed).toBeLessThan(2.85);
     expect(ctrl.boy.z).toBeLessThan(startZ - 2.8);
     expect(ctrl.girl.z).toBeLessThan(girlStartZ - 2.5);
     const walkGap = Math.hypot(
@@ -167,7 +276,7 @@ describe("GTA-style On-Foot Mode & Companion AI", () => {
     expect(ctrl.handHoldBlend).toBeGreaterThan(0.85);
     expect(steps).toBeGreaterThan(3);
 
-    // Hold sprint for 1.5 seconds -> smoothly releases hands and jogs (~4.15 m/s) with comfortable spacing
+    // Hold sprint for 1.5 seconds -> smoothly releases hands and jogs (~6.0 m/s) with comfortable spacing
     for (let i = 0; i < 90; i++) {
       ctrl.step(
         1 / 60,
@@ -182,7 +291,7 @@ describe("GTA-style On-Foot Mode & Companion AI", () => {
     expect(ctrl.holdingHands).toBe(false);
     expect(ctrl.handHoldBlend).toBeLessThan(0.05);
     expect(ctrl.boy.speed).toBeGreaterThan(3.6);
-    expect(ctrl.boy.speed).toBeLessThan(4.4);
+    expect(ctrl.boy.speed).toBeCloseTo(6, 2);
     const runGap = Math.hypot(
       ctrl.boy.x - ctrl.girl.x,
       ctrl.boy.z - ctrl.girl.z,
@@ -356,6 +465,26 @@ describe("GTA-style On-Foot Mode & Companion AI", () => {
     expect(girlLHand.y).toBeLessThan(0.25);
     expect(Math.abs(girlLHand.x)).toBeLessThan(0.2);
     expect(Math.abs(girlRHand.x)).toBeLessThan(0.2);
+
+    // Boy and girl hips align cleanly side-by-side (girl not shoved behind backrest)
+    const boyHips = pos(findMixamoBone(boyRig.scene, "Hips"));
+    const girlHips = pos(findMixamoBone(girlRig.scene, "Hips"));
+    expect(Math.abs(boyHips.z - girlHips.z)).toBeLessThan(0.04);
+    expect(Math.abs(boyHips.y - girlHips.y)).toBeLessThan(0.03);
+
+    // Pure 1-axis Mixamo elbow bend on both seated rigs (zero forearm X/Y twist)
+    const bForeE = new T.Euler().setFromQuaternion(
+      boyRig.leftFore!.quaternion,
+      "XYZ",
+    );
+    const gForeE = new T.Euler().setFromQuaternion(
+      girlRig.leftFore!.quaternion,
+      "XYZ",
+    );
+    expect(Math.abs(bForeE.x)).toBeLessThan(0.01);
+    expect(Math.abs(bForeE.y)).toBeLessThan(0.01);
+    expect(Math.abs(gForeE.x)).toBeLessThan(0.01);
+    expect(Math.abs(gForeE.y)).toBeLessThan(0.01);
   });
 
   it("brings boy.RightHand and girl.LeftHand palm-to-palm via 2-bone arm IK on sanitized rigs", () => {
@@ -501,5 +630,298 @@ describe("GTA-style On-Foot Mode & Companion AI", () => {
     rig.addLook(Math.PI / 2, 0);
     rig.draw(car, dummyRace, 3, 0.02, false, 1 / 60, driver);
     expect(cam.quaternion.angleTo(forwardQ)).toBeGreaterThan(1.3);
+  });
+
+  it("lets players hijack any stopped or slow street traffic vehicle (bus, auto, scooter, SUV) while ignoring speeding traffic", () => {
+    const root = new T.Group();
+    const ctrl = new OnFootController(root, mockAtlas.manifest.boundsM, false);
+    const car = spawn({ x: 0, z: 0, y: 0, h: 0, bank: 0, width: 10, curve: 0 });
+    const loaded = new Map<string, Loaded>();
+    car.speedKmh = 0;
+    expect(ctrl.exitCar(car, loaded)).toBe(true);
+    // Finish exiting transition
+    for (let i = 0; i < 80; i++) {
+      ctrl.step(
+        1 / 60,
+        { moveX: 0, moveY: 0, sprint: false },
+        car,
+        loaded,
+        [],
+        [],
+        mockAtlas,
+      );
+    }
+    expect(ctrl.phase).toBe("on_foot");
+    // Move away from player's own car
+    ctrl.boy.x = 30;
+    ctrl.boy.z = 30;
+
+    // Fast-moving traffic (> 6.5 m/s) cannot be hijacked mid-sprint
+    const fastBus = {
+      kind: "bus",
+      paint: 0,
+      x: 33,
+      z: 30,
+      y: 0,
+      yaw: 0,
+      speed: 14,
+      brake: false,
+    } as unknown as Driver;
+    ctrl.step(
+      1 / 60,
+      { moveX: 0, moveY: 0, sprint: false },
+      car,
+      loaded,
+      [fastBus],
+      [],
+      mockAtlas,
+    );
+    expect(ctrl.nearbyCar).toBeNull();
+
+    // Slow/stopped BMTC City Bus within door radius becomes enterable
+    const slowBus = { ...fastBus, speed: 1.5 };
+    ctrl.step(
+      1 / 60,
+      { moveX: 0, moveY: 0, sprint: false },
+      car,
+      loaded,
+      [slowBus],
+      [],
+      mockAtlas,
+    );
+    expect(ctrl.nearbyCar?.kind).toBe("traffic");
+    if (ctrl.nearbyCar?.kind === "traffic") {
+      expect(ctrl.nearbyCar.slot).toBe("bus");
+      expect(ctrl.nearbyCar.label).toBe("BMTC City Bus");
+    }
+
+    // Pressing F halts the bus while Dante & Layla approach and fires onApproach + onBoard
+    let approached = "";
+    let boarded = "";
+    ctrl.onApproach = (v) => {
+      approached = v.label;
+    };
+    ctrl.onBoard = (v) => {
+      boarded = v.label;
+    };
+    const entered = ctrl.enterCar(loaded);
+    expect(entered?.kind).toBe("traffic");
+    expect(slowBus.speed).toBe(0);
+    expect(slowBus.brake).toBe(true);
+    for (let i = 0; i < 120; i++) {
+      ctrl.step(
+        1 / 60,
+        { moveX: 0, moveY: 0, sprint: false },
+        car,
+        loaded,
+        [slowBus],
+        [],
+        mockAtlas,
+      );
+    }
+    expect(approached).toBe("BMTC City Bus");
+    expect(boarded).toBe("BMTC City Bus");
+    expect(ctrl.active).toBe(false);
+
+    // Passing motorcycles/scooters up to ~35 km/h (9.5 m/s) within 4.8m are hijackable too!
+    ctrl.reset();
+    car.speedKmh = 0;
+    expect(ctrl.exitCar(car, loaded)).toBe(true);
+    for (let i = 0; i < 80; i++) {
+      ctrl.step(
+        1 / 60,
+        { moveX: 0, moveY: 0, sprint: false },
+        car,
+        loaded,
+        [],
+        [],
+        mockAtlas,
+      );
+    }
+    ctrl.boy.x = 60;
+    ctrl.boy.z = 60;
+    const passingBike = {
+      kind: "bike",
+      paint: 0,
+      x: 64.2,
+      z: 60,
+      y: 0,
+      yaw: 0,
+      speed: 10.5,
+      brake: false,
+    } as unknown as Driver;
+    ctrl.step(
+      1 / 60,
+      { moveX: 0, moveY: 0, sprint: false },
+      car,
+      loaded,
+      [passingBike],
+      [],
+      mockAtlas,
+    );
+    expect(ctrl.nearbyCar?.kind).toBe("traffic");
+    if (ctrl.nearbyCar?.kind === "traffic") {
+      expect(ctrl.nearbyCar.slot).toBe("bike");
+      expect(ctrl.nearbyCar.label).toBe("Commuter Bike");
+    }
+
+    ctrl.enterCar(loaded);
+    expect(passingBike.boarding).toBe(true);
+    ctrl.cancel();
+    expect(passingBike.boarding).toBe(false);
+    expect(passingBike.brake).toBe(false);
+
+    // Rider-free ride-bike.glb and ride-scooter.glb exist, grounded at y=0, and straddle pose works cleanly
+    for (const rideFile of ["ride-bike.glb", "ride-scooter.glb"]) {
+      const buf = readFileSync("public/models/cars/" + rideFile);
+      expect(buf.subarray(0, 4).toString("utf8")).toBe("glTF");
+      const jLen = buf.readUInt32LE(12);
+      const gltf = JSON.parse(buf.subarray(20, 20 + jLen).toString("utf8"));
+      const posAcc =
+        gltf.accessors[gltf.meshes[0].primitives[0].attributes.POSITION];
+      expect(Math.abs(posAcc.min[1])).toBeLessThan(0.02);
+    }
+    expect(BORROWED_CABINS.bike.straddle).toBe(true);
+    expect(BORROWED_CABINS.auto.passengerZ).toBeGreaterThan(
+      BORROWED_CABINS.auto.seatZ,
+    );
+
+    ctrl.dispose();
+  });
+
+  it("keeps parked personal car and abandoned vehicles collidable and re-enterable on foot", () => {
+    const root = new T.Group();
+    const ctrl = new OnFootController(root, mockAtlas.manifest.boundsM, false);
+    const bikeVehicle = spawn({
+      x: 100,
+      z: 100,
+      y: 0,
+      h: 0,
+      bank: 0,
+      width: 10,
+      curve: 0,
+    });
+    const loaded = new Map<string, Loaded>();
+    ctrl.slot = "bike";
+    ctrl.playerVehicleLabel = "Commuter Bike";
+    ctrl.exitCar(bikeVehicle, loaded);
+    for (let i = 0; i < 68; i++)
+      ctrl.step(
+        1 / 60,
+        { moveX: 0, moveY: 0, sprint: false },
+        bikeVehicle,
+        loaded,
+        [],
+        [],
+        mockAtlas,
+      );
+    expect(ctrl.phase).toBe("on_foot");
+
+    const extraVehicles = [
+      {
+        kind: "personal" as const,
+        label: "Your Car",
+        x: 10,
+        y: 0,
+        z: 10,
+        yaw: 0,
+      },
+      {
+        kind: "abandoned" as const,
+        id: 7,
+        slot: "auto" as const,
+        label: "Auto Rickshaw",
+        x: 40,
+        y: 0,
+        z: 40,
+        yaw: 0,
+      },
+    ];
+
+    // Solid capsule collision prevents walking straight through the parked personal car
+    const pushed = ctrl.resolveCollision(
+      10,
+      10,
+      0.36,
+      loaded,
+      bikeVehicle,
+      [],
+      extraVehicles,
+    );
+    expect(Math.hypot(pushed.x - 10, pushed.z - 10)).toBeGreaterThan(1.2);
+
+    // Walking near the parked personal car detects it and re-boards via car doors
+    ctrl.boy.x = 12.1;
+    ctrl.boy.z = 10;
+    ctrl.step(
+      1 / 60,
+      { moveX: 0, moveY: 0, sprint: false },
+      bikeVehicle,
+      loaded,
+      [],
+      [],
+      mockAtlas,
+      extraVehicles,
+    );
+    expect(ctrl.nearbyCar?.kind).toBe("personal");
+    expect(ctrl.nearbyCar?.label).toBe("Your Car");
+
+    let approachedKind = "";
+    let boardedKind = "";
+    ctrl.onApproach = (v) => {
+      approachedKind = v.kind;
+    };
+    ctrl.onBoard = (v) => {
+      boardedKind = v.kind;
+    };
+    expect(ctrl.enterCar(loaded)?.kind).toBe("personal");
+    for (let i = 0; i < 120; i++)
+      ctrl.step(
+        1 / 60,
+        { moveX: 0, moveY: 0, sprint: false },
+        bikeVehicle,
+        loaded,
+        [],
+        [],
+        mockAtlas,
+        extraVehicles,
+      );
+    expect(approachedKind).toBe("personal");
+    expect(boardedKind).toBe("personal");
+    expect(ctrl.phase).toBe("driving");
+
+    // Stepping out and walking near an abandoned auto detects it cleanly
+    ctrl.slot = undefined;
+    ctrl.exitCar(bikeVehicle, loaded);
+    for (let i = 0; i < 90; i++)
+      ctrl.step(
+        1 / 60,
+        { moveX: 0, moveY: 0, sprint: false },
+        bikeVehicle,
+        loaded,
+        [],
+        [],
+        mockAtlas,
+        extraVehicles,
+      );
+    ctrl.boy.x = 41.8;
+    ctrl.boy.z = 40;
+    ctrl.step(
+      1 / 60,
+      { moveX: 0, moveY: 0, sprint: false },
+      bikeVehicle,
+      loaded,
+      [],
+      [],
+      mockAtlas,
+      extraVehicles,
+    );
+    expect(ctrl.nearbyCar?.kind).toBe("abandoned");
+    if (ctrl.nearbyCar?.kind === "abandoned") {
+      expect(ctrl.nearbyCar.id).toBe(7);
+      expect(ctrl.nearbyCar.slot).toBe("auto");
+    }
+
+    ctrl.dispose();
   });
 });

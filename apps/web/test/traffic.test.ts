@@ -205,7 +205,16 @@ test("traffic rolls into bends, slows down in rain and recovers after impact", (
   expect(run(true)).toBeLessThan(run(false));
 });
 
+import { Group } from "three";
+import { ParkedCars } from "../src/engine/car/ParkedCars";
 import { moveParked } from "../src/engine/freeRoam/TrafficDynamics";
+import {
+  TRAFFIC_GLB_FILES,
+  selectTrafficGlbSlot,
+  trafficPaintTint,
+  upcomingTurnSide,
+  type TrafficGlbSlot,
+} from "../src/engine/freeRoam/Traffic";
 
 test("street autos detach once and roll away from a strike", () => {
   const { flow, car, v } = rearEnd("auto", 0, 0);
@@ -249,4 +258,120 @@ test("clean close passes chain and following a vehicle builds draft", () => {
     step();
     expect(flow.combo).toBe(i);
   }
+});
+
+test("fleet profiles clear doors and match shell dimensions", async () => {
+  const { fleet, portal } = await import("../src/engine/freeRoam/FleetProfile");
+  const { BORROWED_CABINS } = await import("../src/engine/car/CabinOccupants");
+  for (const slot of Object.keys(fleet) as TrafficGlbSlot[]) {
+    const spec = fleet[slot],
+      c = BORROWED_CABINS[slot];
+    for (const side of [-1, 1] as const) {
+      const point = portal({ x: 0, z: 0, yaw: 0 }, slot, side, () => false);
+      expect(Math.abs(point.x)).toBeGreaterThan(spec.radius + 0.35);
+      if (slot === "bus") {
+        expect(point.x).toBeLessThan(-1.25);
+        expect(point.z).toBeLessThan(-2.5);
+      }
+    }
+    expect(spec.eye[1] - c.seatY).toBeGreaterThan(0.48);
+    expect(spec.eye[0]).toBe(c.driverX ?? -c.seatX);
+    expect(spec.chase[0]).toBeGreaterThan(spec.length);
+    expect(Math.abs(spec.eye[2])).toBeLessThan(spec.length / 2);
+  }
+});
+
+test("bundles all 8 lightweight real-city traffic GLBs grounded at y=0 with lane-safe dimensions", () => {
+  const slots = Object.entries(TRAFFIC_GLB_FILES) as [TrafficGlbSlot, string][];
+  expect(slots.length).toBe(8);
+  for (const [slot, url] of slots) {
+    const file = "public" + url;
+    const buf = readFileSync(file);
+    expect(buf.subarray(0, 4).toString("utf8")).toBe("glTF");
+    // Mobile-friendly size cap (< 360 KB per vehicle GLB)
+    expect(buf.length).toBeLessThan(360 * 1024);
+    const jLen = buf.readUInt32LE(12);
+    const g = JSON.parse(buf.subarray(20, 20 + jLen).toString("utf8"));
+    expect(g.meshes?.length).toBe(1);
+    const posAcc = g.accessors[g.meshes[0].primitives[0].attributes.POSITION];
+    // Grounded cleanly at y=0 and sized within lane-safe width bounds
+    expect(Math.abs(posAcc.min[1])).toBeLessThan(0.02);
+    const width = posAcc.max[0] - posAcc.min[0];
+    const length = posAcc.max[2] - posAcc.min[2];
+    expect(width).toBeLessThanOrEqual(slot === "bus" ? 2.6 : 2.0);
+    expect(length).toBeGreaterThan(1.7);
+  }
+
+  // Fleet selection maps kinds, variants, and patrol roles cleanly
+  const sample = approach();
+  expect(selectTrafficGlbSlot({ ...sample, kind: "bus" })).toBe("bus");
+  expect(selectTrafficGlbSlot({ ...sample, kind: "auto" })).toBe("auto");
+  expect(selectTrafficGlbSlot({ ...sample, kind: "bike", paint: 0 })).toBe(
+    "bike",
+  );
+  expect(selectTrafficGlbSlot({ ...sample, kind: "bike", paint: 1 })).toBe(
+    "scooter",
+  );
+  expect(selectTrafficGlbSlot({ ...sample, kind: "car", paint: 0 })).toBe(
+    "hatch",
+  );
+  expect(selectTrafficGlbSlot({ ...sample, kind: "car", paint: 1 })).toBe(
+    "suv",
+  );
+  expect(selectTrafficGlbSlot({ ...sample, kind: "car", paint: 2 })).toBe(
+    "sedan",
+  );
+  expect(selectTrafficGlbSlot({ ...sample, kind: "car", role: "patrol" })).toBe(
+    "patrol",
+  );
+
+  // Turn indicator triggers when approaching a junction turn within 18m
+  const turning: Driver = {
+    ...sample,
+    kind: "car",
+    at: 30,
+    yaw: 0,
+    path: [
+      { x: 0, z: 40, id: 1, at: 0, yaw: 0 },
+      { x: 0, z: 0, id: 0, at: 40, yaw: 0, junction },
+      { x: 50, z: 0, id: 2, at: 90, yaw: Math.PI / 2 },
+    ],
+  };
+  expect(upcomingTurnSide(turning)).toBe(1);
+  expect(upcomingTurnSide({ ...turning, at: 5 })).toBe(0);
+});
+
+test("parked roadside vehicles wire detach synchronously and match GLB slots and tints 1:1", () => {
+  const parked = new ParkedCars();
+  expect(parked.place("auto", 10, 20, 0.4, 3)).toBe(true);
+  expect(parked.place("sedan", 15, 25, 0.8, 1)).toBe(true);
+  expect(parked.place("bike", 20, 30, 1.2, 4)).toBe(true);
+  expect(parked.place("bike", 22, 30, 1.2, 5)).toBe(true);
+  expect(parked.place("bus", 30, 40, -0.5, 2)).toBe(true);
+  expect(parked.vehicles).toHaveLength(5);
+
+  const root = new Group();
+  parked.build(root);
+  for (const v of parked.vehicles) {
+    expect(v.parked).toBe(true);
+    expect(typeof v.detach).toBe("function");
+  }
+
+  // Exact yaw match between ParkedCars matrix (yaw + PI) and Traffic.push (-v.yaw)
+  expect(-parked.vehicles[0].yaw).toBeCloseTo(0.4 + Math.PI, 6);
+  expect(selectTrafficGlbSlot(parked.vehicles[0])).toBe("auto");
+  expect(selectTrafficGlbSlot(parked.vehicles[1])).toBe("suv");
+  expect(selectTrafficGlbSlot(parked.vehicles[2])).toBe("bike");
+  expect(selectTrafficGlbSlot(parked.vehicles[3])).toBe("scooter");
+  expect(selectTrafficGlbSlot(parked.vehicles[4])).toBe("bus");
+
+  // Iconic vehicles keep true untinted colors while street cars vary tints cleanly
+  expect(trafficPaintTint("auto", 3)).toBe(0xffffff);
+  expect(trafficPaintTint("bus", 2)).toBe(0xffffff);
+  expect(trafficPaintTint("patrol", 4)).toBe(0xffffff);
+  expect(trafficPaintTint("bike", 1)).toBe(0xffffff);
+  const hatchTints = new Set(
+    [0, 1, 2, 3, 4].map((i) => trafficPaintTint("hatch", i)),
+  );
+  expect(hatchTints.size).toBeGreaterThanOrEqual(4);
 });

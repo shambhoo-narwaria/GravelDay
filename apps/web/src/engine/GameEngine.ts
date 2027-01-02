@@ -1,3 +1,4 @@
+import {voiceFor} from "./audio/EngineVoices";
 import { DrivePulses, pulse } from "./DrivePulses";
 import {
   type Tuning,
@@ -71,7 +72,7 @@ export class GameEngine {
   get manual() {
     return (
       (this.mode === "free" || (this.mode === "race" && this.tuning)) &&
-      !this.roam?.story &&
+      !this.roam?.story && this.roam?.borrowedSlot!=='scooter' &&
       this.drive.transmission === "Manual"
     );
   }
@@ -86,7 +87,7 @@ export class GameEngine {
     try {
       localStorage.setItem("gd.drive.v2", JSON.stringify(this.drive));
     } catch {}
-    if (this.roam) this.roam.physics.configure(this.car, this.drive);
+    if (this.roam) this.roam.physics.configure(this.car, this.drive,this.roam.borrowedSlot);
     if (this.tuning && this.mode === "race") {
       const t = this.sim.tuning;
       t.drive = this.drive;
@@ -100,7 +101,7 @@ export class GameEngine {
     const data = telemetry(c);
     this.audio.car?.event(data);
     if (this.replay || !this.settings.haptics) return;
-    const ms = this.pulses.sample(data, c.phase, stone);
+    const ms = this.pulses.sample(data,c.phase,stone,this.mode==="free"?voiceFor(this.roam?.borrowedSlot,this.car):"hero");
     if (ms) this.vibrate(ms);
   }
   mood = new MoodTransition(this.settings.mood);

@@ -15,7 +15,9 @@ import { HowTo } from "./ui/common";
 const Roam = lazy(() => import("./ui/FreeRoamUI"));
 export function App() {
   const ref = useRef<HTMLCanvasElement>(null),
-    [ready, set] = useState(false);
+    [engine, setEngine] = useState<GameEngine>();
+  // Refresh can replace the store before layout effects rebind it.
+  const ready = !!engine && engine === game;
   const racing = online((s) => s.racing);
   const { modal, notice, offline } = ui();
   useWakeLock(
@@ -96,7 +98,7 @@ export function App() {
         .catch(report);
     }
     if (import.meta.env.DEV) Object.assign(window, { game: g });
-    set(true);
+    setEngine(g);
     return () => {
       document.removeEventListener("visibilitychange", visibility);
       removeEventListener("blur", suspend);

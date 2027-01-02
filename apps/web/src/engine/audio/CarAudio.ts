@@ -1,7 +1,27 @@
+import {sounds,voiceRpm,type VoiceId} from "./EngineVoices";
 import type { CarTelemetry } from "@gravelday/shared";
 
 // All continuous voices share one graph. Only short transients schedule a new source.
 export class CarAudio {
+  private current:VoiceId="hero";
+  private profiles=new Map<VoiceId,PeriodicWave[]>();
+  private airCharged=false;
+  setVoice(id:VoiceId){
+    if(this.current===id)return;
+    const v=sounds[id];
+    let waves=this.profiles.get(id);
+    if(!waves){
+      const exhaust=[0,...v.partials];
+      const intake=exhaust.map((a,i)=>a*(i%2?.8:.32)*(i>v.firing?1.6:1));
+      waves=[exhaust,intake].map(bank=>this.ctx.createPeriodicWave(new Float32Array(bank.length),Float32Array.from(bank)));
+      this.profiles.set(id,waves);
+    }
+    this.voices[0].setPeriodicWave(waves[0]);
+    this.voices[1].setPeriodicWave(waves[1]);
+    this.current=id;
+    this.airCharged=this.loaded=false;
+    this.cutUntil=0;
+  }
   private engine: GainNode;
   private intake: GainNode;
   private resonance: BiquadFilterNode;
@@ -85,12 +105,12 @@ export class CarAudio {
     for (const [n, partials] of banks.entries()) {
       const v = c.createOscillator(),
         g = c.createGain();
-      v.setPeriodicWave(
-        c.createPeriodicWave(
-          new Float32Array(partials.length),
-          Float32Array.from(partials),
-        ),
-      );
+      const wave=c.createPeriodicWave(new Float32Array(partials.length),Float32Array.from(partials));
+      v.setPeriodicWave(wave);
+      if(n<2){
+        if(!n)this.profiles.set("hero",[]);
+        this.profiles.get("hero")!.push(wave);
+      }
       v.detune.value = [-2, 3, 0][n];
       g.gain.value = [0.77, 0.48, 0.18][n];
       v.connect(g).connect(this.tone);
@@ -169,10 +189,18 @@ export class CarAudio {
   }
   event(s: CarTelemetry) {
     const t = this.ctx.currentTime;
+    const profile=sounds[this.current];
+    if(this.current==="bus"){
+      if(s.isBraking && s.speedMs>4)this.airCharged=true;
+      if(this.airCharged && (!s.isBraking || s.speedMs<.6)){
+        this.burst(3350,.19,.44,true);
+        this.airCharged=false;
+      }
+    }
     const load = s.gas > 0.55 && !s.isBraking;
     if (load && !this.loaded && s.speedMs < 4 && t - this.lastStart > 0.55) {
-      this.thump(148, 0.094, 0.17);
-      this.burst(620, 0.12, 0.115, true);
+      this.thump(68+profile.tone*80, 0.094, 0.17);
+      this.burst(620*profile.tone, 0.12, 0.115, true);
       this.lastStart = t;
     }
     this.loaded = load;
@@ -184,11 +212,11 @@ export class CarAudio {
     if (s.justShifted && s.speedMs > 2 && t - this.lastPop > 0.115) {
       const up = s.justShifted === "up";
       this.cutUntil = t + (up ? 0.084 : 0.042);
-      this.thump(up ? 164 : 202, 0.054 + 0.067 * s.gas, 0.105);
+      this.thump((up ? 164 : 202)*profile.tone, 0.054 + 0.067 * s.gas, 0.105);
       this.burst(up ? 410 : 740, 0.12 + 0.19 * s.gas, 0.088);
       this.lastPop = t;
     }
-    if (s.offThrottleLift && s.rpm > 4150 && t - this.lastLift > 0.42) {
+    if (profile.tone>=1 && s.offThrottleLift && s.rpm > 4150 && t - this.lastLift > 0.42) {
       this.burst(350, 0.175, 0.105);
       this.thump(136, 0.055, 0.086);
     }
@@ -221,22 +249,23 @@ export class CarAudio {
         fade(g, 0);
       return;
     }
-    const rpm = Math.max(550, s.rpm);
-    const rev = Math.min(1, rpm / Math.max(1000, s.maxRpm));
+    const v=sounds[this.current];
+    const rpm=voiceRpm(this.current,s.rpm,s.gas,s.speedMs);
+    const rev=rpm/v.redline;
     const load = t < this.cutUntil ? 0.06 : s.gas;
     const flutter =
       1 +
-      (0.004 + 0.009 * (1 - rev)) * Math.sin(t * 27) +
+      (0.004 + v.flutter * (1 - rev)) * Math.sin(t * 27) +
       0.004 * Math.sin(t * 43);
     for (let j = 0; j < this.voices.length; j++) {
       this.voices[j].frequency.setTargetAtTime(
-        (rpm * flutter) / (j === 2 ? 30 : 120),
+        (rpm*flutter/120)*(j===2?Math.max(2,v.firing*.5):1),
         t,
         0.019,
       );
     }
     this.tone.frequency.setTargetAtTime(
-      (260 + rev * 870 + load * 1460) * (cockpit ? 0.63 : 1),
+      v.tone*(260 + rev * 870 + load * 1460) * (cockpit ? 0.63 : 1),
       t,
       0.031,
     );
@@ -245,7 +274,7 @@ export class CarAudio {
       t,
       0.018,
     );
-    this.resonance.frequency.setTargetAtTime(260 + rev * 970, t, 0.026);
+    this.resonance.frequency.setTargetAtTime(v.tone*(260 + rev * 970), t, 0.026);
     fade(this.intake, (0.025 + 0.2 * rev) * load * (cockpit ? 0.64 : 1));
     const wet = s.surface === "asphalt_wet",
       loose = s.surface === "gravel" || s.surface === "grass",

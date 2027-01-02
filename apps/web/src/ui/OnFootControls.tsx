@@ -100,7 +100,13 @@ export function OnFootControls({ session: r }: { session: FreeRoam }) {
           >
             <CarFront size={18} />
             <span>
-              {g.settings.showTouch ? "Drive" : "F · Drive"}{" "}
+              {g.settings.showTouch
+                ? onFoot.nearbyCar.kind === "traffic"
+                  ? "Take"
+                  : "Drive"
+                : onFoot.nearbyCar.kind === "traffic"
+                  ? "F · Take"
+                  : "F · Drive"}{" "}
               {onFoot.nearbyCar.label}
             </span>
           </button>
@@ -122,13 +128,14 @@ export function OnFootControls({ session: r }: { session: FreeRoam }) {
             </span>
           </button>
         )}
-        {!onFoot.nearbyCar && !onFoot.nearbyVenue && !g.settings.showTouch && (
+        {r.canGreet && <button className="gta-prompt venue" onClick={()=>r.greet()}>{(g.settings.showTouch?"":"G · ")+r.greetAction}</button>}
+        {!r.canGreet && !onFoot.nearbyCar && !onFoot.nearbyVenue && !g.settings.showTouch && (
           <div className="onfoot-hint">
             <Footprints size={14} />
             <span>
               On foot with partner · Car {carDist} m away
               {!g.settings.showTouch &&
-                " · Drag to look · WASD / Shift · Space to jump"}
+                " · Drag to look · WASD / Shift / Alt · Space to jump"}
             </span>
           </div>
         )}

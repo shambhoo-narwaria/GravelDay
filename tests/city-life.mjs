@@ -30,7 +30,7 @@ try {
   for (const [width, height] of [
     [844, 390],
     [390, 844],
-    [1440, 900],
+    [1280, 720],
   ]) {
     await p.setViewportSize({ width, height });
     await p.waitForTimeout(1200);
@@ -82,6 +82,27 @@ try {
   assert.equal(await p.evaluate(() => game.roam.life.heat.stars), 0);
   await p.keyboard.press("f");
   await p.waitForFunction(() => game.roam.onFoot.phase === "on_foot");
+  await p.waitForFunction(() => game.roam.life.walkersVisible > 0);
+  await p.evaluate(() => {
+    const r = game.roam,
+      f = r.onFoot,
+      w = r.life.walkers[0];
+    f.boy.x = w.x + 2;
+    f.boy.z = w.z;
+    f.boy.speed = 0;
+    f.nearbyCar = null;
+    f.nearbyVenue = null;
+    r.greet();
+    if (!r.life.walkers.some((x) => x.greetUntil > r.life.time))
+      throw Error("No wave response");
+  });
+  await p.waitForTimeout(700);
+  await shot("wave");
+  await tap("Ask a local");
+  await p.waitForTimeout(350);
+  await shot("tip");
+  await tap("Show route");
+  assert(await p.evaluate(()=>!!game.roam.gps && !game.roam.life.speaker));
   await p.keyboard.press("m");
   await p.waitForSelector(".city-map");
   await shot("walking-map");

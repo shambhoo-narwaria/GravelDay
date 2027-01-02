@@ -20,6 +20,7 @@ type Edge = { a: number; b: number; way: number; len: number; yaw: number };
 export type Driver = XY & {
   kind: Kind;
   paint: number;
+  boarding?: boolean;
   speed: number;
   cruise: number;
   at: number;
@@ -80,6 +81,7 @@ function pose(v: Driver) {
       Math.max(0, 1 - (v.at - a.at) / 3);
 }
 export class TrafficFlow {
+  playerShape?: { radius: number; length: number; mass: number };
   readonly cars: Driver[] = [];
   readonly special: Driver[] = [];
   profile?: import("../story/MissionEngine").Mission["trafficProfile"];
@@ -262,7 +264,7 @@ export class TrafficFlow {
           ? clamp(
               (p.x - r.x(e.a)) * Math.sin(e.yaw) -
                 (p.z - r.z(e.a)) * Math.cos(e.yaw) +
-                (initial ? 22 : 105),
+                (initial ? 22 : 78),
               5,
               e.len - 3,
             )
@@ -273,8 +275,8 @@ export class TrafficFlow {
       };
       const distance = dist(p, a);
       if (
-        distance > (kind === "bus" ? 295 : 245) ||
-        distance < (initial ? 14 : 92)
+        distance > (kind === "bus" ? 235 : 195) ||
+        distance < (initial ? 14 : 62)
       )
         continue;
       if (
@@ -295,7 +297,7 @@ export class TrafficFlow {
         kind,
         yaw: e.yaw,
         at: along,
-        paint: this.serial % 5,
+        paint: this.serial % 15,
         cruise,
         speed: cruise * 0.66,
         brake: false,
@@ -350,8 +352,11 @@ export class TrafficFlow {
         side = x * cos + z * sin;
       const dot = Math.cos(v.yaw - c.yaw);
       const closing = c.forwardSpeedKmh / 3.6 - v.speed * dot;
-      const gap = Math.abs(side) - 0.92 - dynamics[v.kind].radius;
-      const length = 2.04 + sizes[v.kind] / 2;
+      const gap =
+        Math.abs(side) -
+        (this.playerShape?.radius ?? 0.92) -
+        dynamics[v.kind].radius;
+      const length = (this.playerShape?.length ?? 4.08) / 2 + sizes[v.kind] / 2;
       if (
         feel.drafting &&
         (v.kind === "bus" || v.kind === "car") &&
@@ -393,11 +398,35 @@ export class TrafficFlow {
   }
   contact(c: Vehicle, mass = 1060) {
     for (const v of this.cars)
-      collide(c, v, mass, 4.08, sizes[v.kind], this.onImpact);
+      collide(
+        c,
+        v,
+        this.playerShape?.mass ?? mass,
+        this.playerShape?.length ?? 4.08,
+        sizes[v.kind],
+        this.onImpact,
+        this.playerShape?.radius,
+      );
     for (const v of this.special)
-      collide(c, v, mass, 4.08, sizes[v.kind], this.onImpact);
+      collide(
+        c,
+        v,
+        this.playerShape?.mass ?? mass,
+        this.playerShape?.length ?? 4.08,
+        sizes[v.kind],
+        this.onImpact,
+        this.playerShape?.radius,
+      );
     for (const v of this.parked)
-      collide(c, v, mass, 4.08, sizes[v.kind], this.onImpact);
+      collide(
+        c,
+        v,
+        this.playerShape?.mass ?? mass,
+        this.playerShape?.length ?? 4.08,
+        sizes[v.kind],
+        this.onImpact,
+        this.playerShape?.radius,
+      );
     if (c.hit) this.combo = 0;
   }
   step(p: XY, yaw: number, dt: number, cap: number, wet = false) {
@@ -421,7 +450,7 @@ export class TrafficFlow {
     }
     if (this.time >= this.next || moved > 125) {
       this.next = this.time + 0.45;
-      const tries = moved > 125 ? cap * 2 : 3;
+      const tries = moved > 125 ? cap * 2 : 5;
       for (
         let n = 0;
         n < tries && this.cars.length < cap && this.pool.length;
@@ -430,6 +459,11 @@ export class TrafficFlow {
         this.spawn(p, moved > 125);
     }
     for (const v of this.cars) {
+      if (v.boarding) {
+        v.speed = 0;
+        v.brake = true;
+        continue;
+      }
       const spec = dynamics[v.kind];
       const m = (v.motion ??= motion());
       m.cooldown = Math.max(0, m.cooldown - dt);

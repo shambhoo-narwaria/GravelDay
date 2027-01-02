@@ -57,6 +57,7 @@ export class CameraRig {
     reduced = false,
     dt = 1 / 60,
     driver?: T.Object3D,
+    chaseSize?:readonly [number,number],
   ) {
     if (reduced && id === -1) time = 0;
     const cam = this.camera,
@@ -205,8 +206,8 @@ export class CameraRig {
         response,
       );
       const inset = mobile ? Math.min(1.6, (0.91 - cam.aspect) * 3.4) : 0;
-      const baseH = (far ? 3.6 : 2.64) + inset * 0.25;
-      const baseDist = (far ? 7.4 : 6.15) + inset + this.surge;
+      const baseH = (chaseSize?.[1] ?? 2.64) + (far ? .96 : 0) + inset * 0.25;
+      const baseDist = (chaseSize?.[0] ?? 6.15) + (far ? 1.25 : 0) + inset + this.surge;
       const orbitAmt = Math.min(
         1,
         Math.hypot(this.lookYaw, this.lookPitch) * 2.2,

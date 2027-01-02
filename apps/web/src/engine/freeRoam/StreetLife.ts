@@ -206,7 +206,7 @@ export function streetscape({
       polygons.push(
         [at(-w, -d), at(w, -d), at(w, d), at(-w, d)].flatMap((p) => [p.x, p.z]),
       );
-    if (!simple && kind !== 1 && kind !== 5) {
+    if (!simple && kind !== 1 && kind !== 3 && kind !== 4 && kind !== 5) {
       const [sizeX, sizeZ] = [
         [10, 8],
         [3.25, 4.9],
@@ -232,6 +232,14 @@ export function streetscape({
     }
     if (kind === 1) {
       parked.place("auto", center.x, center.z, yaw, seed);
+      return;
+    }
+    if (kind === 3) {
+      parked.place("bike", center.x, center.z, yaw, seed);
+      return;
+    }
+    if (kind === 4) {
+      parked.place("bus", center.x, center.z, yaw, seed);
       return;
     }
     if (kind === 0) {
@@ -329,90 +337,6 @@ export function streetscape({
         pink ? 0xdb79a1 : 0x39804d,
         leaves,
       );
-    } else if (kind === 4) {
-      // A blue and cream city bus at a recessed roadside stop. The local
-      // front faces the street so the doors open towards the pavement.
-      const blue = 0x007eb8,
-        glass = 0x172b40;
-      part(0, 1.58, 0, 9.8, 2.42, 2.4, 0xebeee4);
-      part(0, 0.86, 0, 9.87, 0.9, 2.46, blue);
-      part(0, 1.32, 0, 9.9, 0.13, 2.48, 0xffcc32);
-      part(0, 2.85, 0, 9.9, 0.17, 2.45, 0xe1e8ed);
-      part(1, 3.01, 0, 3, 0.23, 1.74, 0xb1bfc7);
-      for (const s of [-1, 1]) {
-        for (let i = 0; i < 8; i++) {
-          part(-4.16 + i * 1.17, 2.05, s * 1.219, 1.09, 1.09, 0.065, glass);
-          part(-4.16 + i * 1.17, 2.33, s * 1.26, 1.05, 0.053, 0.05, 0x7a8a9a);
-        }
-        part(s * 4.91, 2, 0, 0.08, 1.12, 2.28, glass);
-        part(s * 4.97, 2.34, 0, 0.07, 0.23, 1.62, 0x0c1929);
-        for (let i = -4; i <= 4; i++)
-          part(s * 5.02, 2.34, i * 0.15, 0.025, 0.11, 0.09, 0xffbf44, lights);
-        part(s * 4.93, 0.48, 0, 0.19, 0.21, 2.45, 0x222438);
-        for (const x of [-3.18, 3.12]) {
-          part(
-            x,
-            0.49,
-            s * 1.16,
-            1.02,
-            1.02,
-            0.34,
-            0x1a1b26,
-            wheels,
-            Math.PI / 2,
-          );
-          part(
-            x,
-            0.49,
-            s * 1.342,
-            0.52,
-            0.52,
-            0.05,
-            0x7f8293,
-            wheels,
-            Math.PI / 2,
-          );
-        }
-        part(4.966, 0.82, s * 0.89, 0.076, 0.19, 0.35, 0xffebb6);
-        part(-4.966, 0.86, s * 0.98, 0.076, 0.3, 0.19, 0xff3234);
-      }
-      for (const x of [-1.9, 4.05]) {
-        part(x, 1.6, 1.28, 1.12, 2.25, 0.05, 0x233144);
-        part(x, 1.58, 1.32, 0.055, 2.3, 0.035, 0x808795);
-      }
-      block(5, 1.3);
-    } else {
-      for (const side of [-1, 1]) {
-        part(
-          side * 0.58,
-          0.235,
-          0,
-          0.16,
-          0.47,
-          0.47,
-          0x20212b,
-          wheels,
-          Math.PI / 2,
-        );
-        part(
-          side * 0.58,
-          0.235,
-          0,
-          0.18,
-          0.24,
-          0.24,
-          0x858582,
-          wheels,
-          Math.PI / 2,
-        );
-      }
-      const paint = [0xeedec8, 0xd4413f, 0x2589b1][seed % 3];
-      part(-0.27, 0.54, 0, 0.96, 0.38, 0.47, paint);
-      part(-0.31, 0.78, 0, 0.9, 0.15, 0.46, 0x292331);
-      part(0.21, 0.33, 0, 0.71, 0.11, 0.42, 0x454453);
-      part(0.52, 0.63, 0, 0.22, 0.64, 0.4, paint);
-      part(0.55, 1.02, 0, 0.15, 0.11, 0.71, 0x30313a);
-      part(0.63, 0.96, 0, 0.12, 0.16, 0.25, 0xffedba);
     }
   }
 
@@ -497,7 +421,7 @@ export function streetscape({
             ? [2, 2, 1, 2]
             : [0, 1, 2, 3, 0, 2, 1, 0, 3, 2, 0];
           let kind = preference[pick % preference.length];
-          if (high && kind === 1 && pick % 5 < 2) kind = 5;
+          if (!simple && kind === 1 && pick % 5 < 2) kind = 5;
           if (transit && !simple && buses < 2 && pick % 8 === 1) kind = 4;
           else if (road.highway === "service" && kind === 0)
             kind = pick % 3 === 0 ? 1 : 2;
@@ -520,7 +444,11 @@ export function streetscape({
             const yaw =
               angle +
               (side > 0 ? Math.PI : 0) +
-              (kind === 1 || kind === 5 ? Math.PI / 2 : kind === 3 ? 0.5 : 0);
+              (kind === 1 || kind === 4 || kind === 5
+                ? Math.PI / 2
+                : kind === 3
+                  ? 0.5
+                  : 0);
             if (kind === 4) buses++;
             place(pos, yaw, kind, pick);
             break;

@@ -40,6 +40,21 @@ self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise
 self.addEventListener('fetch',e=>{
  const u=new URL(e.request.url)
  if(e.request.method!=='GET'||u.origin!==location.origin||u.pathname.startsWith('/api/')||u.pathname==='/ws')return
- e.respondWith(caches.open(cache).then(c=>c.match(e.request.mode==='navigate'?'/':e.request)).then(r=>r||fetch(e.request)))
+ // Prefer the current HTML on launch so a cached entry point doesn't
+ // keep pointing at an older Free Roam chunk after a deployment.
+ if(e.request.mode==='navigate'){
+   e.respondWith((async()=>{
+     const controller=new AbortController()
+     const timer=setTimeout(()=>controller.abort(),3000)
+     try{
+       const response=await fetch(e.request,{cache:'no-cache',signal:controller.signal})
+       if(response.ok) return response
+     }catch{}finally{clearTimeout(timer)}
+     const fallback=await (await caches.open(cache)).match('/')
+     return fallback || fetch(e.request)
+   })())
+   return
+ }
+ e.respondWith(caches.open(cache).then(c=>c.match(e.request)).then(r=>r||fetch(e.request)))
 })`,
 );

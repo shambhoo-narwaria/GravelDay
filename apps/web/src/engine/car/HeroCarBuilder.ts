@@ -94,6 +94,143 @@ export function ambientModel(kind: "auto" | "sedan") {
     ? readModel(file).catch(() => undefined)
     : undefined;
 }
+
+// Build a lightweight parked visual clone of the player's hero coupe (no lights,
+// no occupants, no door rig) so the red Ferrari remains physically parked on the
+// street whenever Dante & Layla borrow another vehicle.
+export async function parkedHeroModel(
+  paintHex: string,
+  matte = false,
+): Promise<{ group: T.Group; release: () => void } | null> {
+  if (!heroFile) return null;
+  const compact =
+    heroFile === "hero-car.glb" &&
+    assets.includes("hero-car-mobile.glb") &&
+    (!navigator.onLine ||
+      navigator.maxTouchPoints > 0 ||
+      matchMedia("(any-pointer: coarse)").matches);
+  const file = compact ? "hero-car-mobile.glb" : heroFile;
+  try {
+    if (
+      !navigator.onLine &&
+      !(await globalThis.caches?.match("/models/cars/" + file))
+    )
+      return null;
+    const config: Config = assets.includes("hero-car.json")
+      ? await fetch("/models/cars/hero-car.json")
+          .then((r) => r.json())
+          .catch(() => ({}))
+      : {};
+    const scene = await playerModel(file);
+    const detailed = scene.userData.profile === "gd458";
+    const anchor = new T.Group(),
+      orient = new T.Group();
+    anchor.name = "ParkedPersonalHero";
+    orient.add(scene);
+    anchor.add(orient);
+    if (config.rotation) orient.rotation.set(...config.rotation);
+    const box = new T.Box3().setFromObject(orient, true),
+      size = box.getSize(new T.Vector3());
+    if (
+      !Number.isFinite(size.length()) ||
+      Math.min(size.x, size.y, size.z) < 0.01
+    ) {
+      if (!detailed) dispose(scene);
+      return null;
+    }
+    const center = box.getCenter(new T.Vector3());
+    orient.position.set(-center.x, -box.min.y, -center.z);
+    anchor.scale.setScalar(
+      config.scale ?? Math.min(2.1 / size.x, (2 * 2.12) / size.z),
+    );
+    anchor.updateMatrixWorld(true);
+
+    const createdMaterials = new Set<T.Material>();
+    const changed = new Map<T.Material, T.Material>();
+    const targetColor = new T.Color(paintHex);
+    const keepOrig = originalPaint();
+
+    anchor.traverse((o) => {
+      if (!(o instanceof T.Mesh)) return;
+      o.userData.sharedHeroGeometry = detailed;
+      o.castShadow = !compact || /^(body|tire)/.test(o.name);
+      o.receiveShadow = !compact || o.name === "body";
+      const upgrade = (src: T.Material) => {
+        if (changed.has(src)) return changed.get(src)!;
+        if (!(src instanceof T.MeshStandardMaterial)) return src;
+        const m =
+          detailed && !/Body_Color|Glass_Gray/.test(src.name)
+            ? new T.MeshStandardMaterial()
+            : new T.MeshPhysicalMaterial();
+        T.MeshStandardMaterial.prototype.copy.call(m, src);
+        if (
+          src instanceof T.MeshPhysicalMaterial &&
+          m instanceof T.MeshPhysicalMaterial
+        )
+          m.copy(src);
+        const name = src.name + " " + o.name;
+        if (
+          m instanceof T.MeshPhysicalMaterial &&
+          /glass|window|windscreen|windshield/i.test(name)
+        ) {
+          m.color.setHex(0x080d12);
+          m.clearcoat = 1;
+          m.metalness = 0.1;
+          m.roughness = 0.03;
+          m.transparent = true;
+          m.opacity = detailed ? 0.36 : 0.72;
+          m.depthWrite = false;
+          m.envMapIntensity = detailed ? 0.84 : 1.6;
+          m.forceSinglePass = true;
+        } else if (/tyre|tire|rubber/i.test(name)) {
+          m.metalness = 0;
+          m.roughness = 0.86;
+          m.envMapIntensity = 0.4;
+        } else if (/chrome|alloy|rim|exhaust|metal|disc|rotor/i.test(name)) {
+          m.metalness = 0.94;
+          m.roughness = 0.17;
+          m.envMapIntensity = 1.4;
+        } else if (
+          config.paintMaterial
+            ? src.name === config.paintMaterial
+            : /paint|body|chassis|exterior/i.test(name)
+        ) {
+          if (m instanceof T.MeshPhysicalMaterial) {
+            m.color.copy(
+              matte ? new T.Color(0x292a30) : keepOrig ? src.color : targetColor,
+            );
+            m.metalness = 0.62;
+            m.roughness = matte ? 0.65 : 0.22;
+            m.clearcoat = matte ? 0.14 : 1;
+            m.clearcoatRoughness = 0.064;
+            m.envMapIntensity = 1.4;
+          }
+        }
+        if (detailed) tuneBerlinetta(m);
+        changed.set(src, m);
+        createdMaterials.add(m);
+        return m;
+      };
+      o.material = Array.isArray(o.material)
+        ? o.material.map(upgrade)
+        : upgrade(o.material);
+    });
+
+    const release = () => {
+      anchor.removeFromParent();
+      if (!detailed) {
+        dispose(anchor);
+        return;
+      }
+      // Shared gd458 clone: dispose only our newly created materials, never shared geometries/textures.
+      for (const m of createdMaterials) m.dispose();
+      createdMaterials.clear();
+    };
+    return { group: anchor, release };
+  } catch {
+    return null;
+  }
+}
 function corner(o: T.Object3D) {
   const name = o.name.toLowerCase().replace(/[ .-]/g, "_");
   const part = "(?:wheel|tire|tyre|rim|disc|rotor|caliper)";

@@ -1,6 +1,23 @@
 import { test, expect } from "vitest";
 import { spawn } from "@gravelday/shared";
 import { DrivePulses } from "../src/engine/DrivePulses";
+test("bus pedals signal more strongly than scooter pedals without repeated buzzing",()=>{
+  function pedals(slot:"bus"|"scooter"){
+    const p=new DrivePulses(), s=car();
+    s.gas=1;
+    const launch=p.sample(s,0,false,slot);
+    s.gas=0;
+    s.speedMs=14;
+    s.isBraking=true;
+    const brake=p.sample(s,1,false,slot);
+    expect(p.sample(s,2,false,slot)).toBe(0);
+    return {launch,brake};
+  }
+  const heavy=pedals("bus"),light=pedals("scooter");
+  expect(light.brake).toBeGreaterThan(0);
+  expect(heavy.brake).toBeGreaterThan(light.brake);
+  expect(heavy.launch).toBeGreaterThan(light.launch);
+});
 const car = () =>
   spawn({ x: 0, y: 0, z: 0, h: 0, width: 7, bank: 0, curve: 0 });
 test("vibration marks launches, shifts and changes in grip without continuous buzzing", () => {

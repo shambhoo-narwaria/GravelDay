@@ -332,6 +332,7 @@ export function solveTwoBoneArmIK(
   targetWorld: T.Vector3,
   poleDirWorld: T.Vector3,
   blend: number,
+  maxBend = 1.15,
 ) {
   if (blend <= 0.001 || !upper.parent) return;
   upper.updateWorldMatrix(true, true);
@@ -351,8 +352,8 @@ export function solveTwoBoneArmIK(
   if (rawD < 1e-5) return;
   const d = clamp(rawD, Math.abs(l1 - l2) + 0.04, (l1 + l2) * 0.99);
   const cosElbow = clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1);
-  // Keep elbow within a comfortable anatomical walking bend (8°..66°)
-  const bendAngle = clamp(Math.PI - Math.acos(cosElbow), 0.14, 1.15);
+  // Keep elbow within an anatomical bend range (8°..maxBend)
+  const bendAngle = clamp(Math.PI - Math.acos(cosElbow), 0.14, maxBend);
 
   // 1. Pure 1-axis Mixamo elbow hinge around local Z (zero X/Y twist on the forearm!)
   fore.quaternion.setFromAxisAngle(
@@ -511,6 +512,15 @@ export class CharacterActor {
   private torso?: T.Object3D;
   private torsoBase = new T.Quaternion();
   private leaning = false;
+  plant(ground: number, jumpTime: number, bank: number, speed: number) {
+    const t = clamp(jumpTime, 0, 0.48);
+    const impact = clamp((jumpTime - 0.48) / 0.16, 0, 1);
+    const compress = Math.sin(Math.PI * impact) * (1 - impact);
+    this.root.position.y = ground + 4.905 * t * (0.48 - t);
+    this.root.rotation.z = clamp(bank, -0.11, 0.11);
+    this.root.rotation.x = -0.014 * speed - 0.15 * compress;
+  }
+
   leanIntoSeat(amount: number) {
     if (!this.glbRoot || amount <= 0) return;
     this.torso ??= findMixamoBone(this.glbRoot, "Spine") ?? undefined;
@@ -556,7 +566,7 @@ export class CharacterActor {
       this.leaning = false;
     }
     this.root.position.set(x, 0, z);
-    this.root.rotation.y = -yaw;
+    this.root.rotation.set(0, -yaw, 0, "YXZ");
 
     if (this.emoteTimer > 0) {
       this.emoteTimer = Math.max(0, this.emoteTimer - dt);
@@ -566,20 +576,20 @@ export class CharacterActor {
     const desired: AnimState =
       this.emoteTimer > 0
         ? "emote"
-        : speedMs > 2.75
+        : speedMs > (this.currentAnim === "run" ? 3.25 : 3.6)
           ? "run"
           : speedMs > 0.18
             ? "walk"
             : "idle";
 
     if (this.mixer) {
-      this.transition(desired, 0.26);
+      this.transition(desired, 0.22);
       const active = this.actions[this.currentAnim];
       if (active) {
         if (desired === "walk")
-          active.timeScale = clamp(speedMs / 1.75, 0.72, 1.32);
+          active.timeScale = clamp(speedMs / 1.75, 0.1, 2.06);
         else if (desired === "run")
-          active.timeScale = clamp(speedMs / 3.9, 0.78, 1.22);
+          active.timeScale = clamp(speedMs / 3.9, 0.78, 1.75);
         else active.timeScale = 1;
       }
       this.mixer.update(dt);
@@ -677,7 +687,7 @@ export function stepCompanionAI(
   // expanding to comfortable breathing room (0.82m right, 0.85m back) while jogging
   const sin = Math.sin(leader.yaw);
   const cos = Math.cos(leader.yaw);
-  const sprinting = leader.speed > 2.8;
+  const sprinting = leader.speed > 3.3;
   const backOffset = sprinting ? 0.85 : 0.0;
   const sideOffset = sprinting ? 0.82 : 0.56;
   const tx = leader.x - sin * backOffset + cos * sideOffset;
@@ -708,9 +718,9 @@ export function stepCompanionAI(
         ? leader.speed + catchUp
         : Math.min(3.0, 0.75 + distToTarget * 1.45),
       0.45,
-      4.75,
+      6.8,
     );
-    gf.speed += (targetSpeed - gf.speed) * Math.min(1, dt * 11);
+    gf.speed += (targetSpeed - gf.speed) * (1 - Math.exp(-dt * 11));
     const step = Math.min(distToTarget, gf.speed * dt);
     const baseDirX = dx / distToTarget;
     const baseDirZ = dz / distToTarget;

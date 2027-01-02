@@ -1,3 +1,4 @@
+import {sounds,type VoiceId} from "./audio/EngineVoices";
 import type { CarTelemetry } from "@gravelday/shared";
 
 // Return a single pulse per event. Use simulation time for transitions,
@@ -7,17 +8,19 @@ export class DrivePulses {
   private hit = 0;
   private last = -1;
   private pulling = false;
+  private braking=false;
   private sliding = false;
   private abs = false;
   private road = false;
   reset() {
     this.last = -1;
     this.next = this.hit = 0;
-    this.pulling = this.sliding = this.abs = this.road = false;
+    this.braking=this.pulling = this.sliding = this.abs = this.road = false;
   }
-  sample(v: CarTelemetry, time: number, stone: boolean) {
+  sample(v: CarTelemetry, time: number, stone: boolean,id:VoiceId="hero") {
     if (time < this.last) this.reset();
     this.last = time;
+    const strength=sounds[id].pulse;
     const speed = Math.abs(v.speedMs);
     const pulling = v.gas > 0.62 && !v.isBraking;
     const sliding =
@@ -37,13 +40,15 @@ export class DrivePulses {
     } else if (v.justShifted && speed > 2 && time >= this.hit) {
       ms = v.justShifted === "up" ? Math.round(10 + 11 * v.gas) : 12;
     } else if (time >= this.next) {
-      if (pulling && !this.pulling && speed < 4) ms = 19;
+      if (pulling && !this.pulling && speed < 4) ms = strength;
+      else if(v.isBraking&&!this.braking&&speed>6)ms=Math.round(strength*.72);
       else if (abs && !this.abs) ms = 17;
       else if (sliding && !this.sliding) ms = 15;
       else if (road && !this.road) ms = 12;
       else if (v.surface === "curb" && speed > 3) ms = 8;
       else if (road && speed > 6) ms = 6;
     }
+    this.braking=v.isBraking;
     this.pulling = pulling;
     this.sliding = sliding;
     this.abs = abs;
@@ -56,7 +61,8 @@ export class DrivePulses {
           : ms === 8
             ? 0.2
             : 0.16);
-    return ms;
+    // Preserve crash priority, scale the shifter and surface sensation only.
+    return ms&&v.impactIntensity<=.07&&ms!==strength?Math.max(4,Math.round(ms*(.55+.45*strength/19))):ms;
   }
 }
 
