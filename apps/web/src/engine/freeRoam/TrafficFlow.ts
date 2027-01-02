@@ -44,6 +44,7 @@ export type Driver = XY & {
   role?: "patrol" | "pursuer" | "escort" | "tail" | "boss" | "rival" | "pace";
   integrity?: number;
   parked?: boolean;
+  stolen?: boolean;
   detach?: () => void;
   dent?: { x: number; z: number; level: number };
   pass?: number;
@@ -367,6 +368,7 @@ export class TrafficFlow {
     for (const tile of tiles.values()) {
       if (!tile.parked) continue;
       for (const v of tile.parked) {
+        if (v.stolen) continue;
         if (Math.abs(v.x - focus.x) > 65 || Math.abs(v.z - focus.z) > 65)
           continue;
         moveParked(v, dt);
@@ -459,7 +461,8 @@ export class TrafficFlow {
         this.onImpact,
         this.playerShape?.radius,
       );
-    for (const v of this.parked)
+    for (const v of this.parked) {
+      if (v.stolen) continue;
       collide(
         c,
         v,
@@ -469,6 +472,7 @@ export class TrafficFlow {
         this.onImpact,
         this.playerShape?.radius,
       );
+    }
     for (const v of this.extraParked)
       collide(
         c,

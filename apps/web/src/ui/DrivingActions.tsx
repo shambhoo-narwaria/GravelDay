@@ -141,6 +141,14 @@ export function DrivingActions({ city, multiplayer, tune }: Props) {
             {city && !city.story && (
               <>
                 <button
+                  onClick={() => {
+                    dismiss();
+                    city.goHome();
+                  }}
+                >
+                  Go Home
+                </button>
+                <button
                   title="Reset to road"
                   onClick={() => {
                     dismiss();

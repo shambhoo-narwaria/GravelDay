@@ -1,3 +1,7 @@
+import { driverReaction } from "./VehicleHijack";
+import { Suspension } from "./GroundedPhysics";
+import { DRIVEWAY } from "./Safehouse";
+import { HOME, setHomeInteriorVisible, updateHomeDoors } from "./SharedHome";
 import { voiceFor } from "../audio/EngineVoices";
 import { cabinView } from "./FleetCabin";
 import { fleet } from "./FleetProfile";
@@ -22,15 +26,13 @@ import type { GameEngine } from "../GameEngine";
 import { buildCar } from "../CarBuilder";
 import { parkedHeroModel, type Wheels } from "../car/HeroCarBuilder";
 import { syncVehicleWheels } from "../car/wheelSync";
-import {
-  isFourWheelSlot,
-  wheelSteerLimitForSlot,
-} from "./WheelRigSplitter";
+import { isFourWheelSlot, wheelSteerLimitForSlot } from "./WheelRigSplitter";
 import { dispose, texture } from "../Renderer";
 import {
   Traffic,
   TRAFFIC_VEHICLE_SPECS,
   createBorrowedVehicleMesh,
+  createBorrowedVehicleMeshSync,
   trafficPaintTint,
   type TrafficGlbSlot,
 } from "./Traffic";
@@ -119,6 +121,7 @@ export class FreeRoam {
     shell.traverse((o) => {
       if (!(o instanceof T.Mesh)) return;
       if (o.userData.sharedHeroGeometry) return;
+      if (o instanceof T.InstancedMesh) o.dispose();
       if (!o.userData.sharedFleetGeometry) o.geometry.dispose();
       if (o.userData.sharedPoolMaterial) return;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
@@ -127,7 +130,7 @@ export class FreeRoam {
       }
     });
   }
-  private clearBorrowedShell() {
+  private clearBorrowedShell(restoreHero = true) {
     this.shellVersion++;
     this.cockpit = undefined;
     this.eye.removeFromParent();
@@ -144,19 +147,21 @@ export class FreeRoam {
       this.releaseShell(this.borrowedShell);
       this.borrowedShell = undefined;
     }
-    for (const part of this.hiddenCarParts) part.visible = true;
-    this.hiddenCarParts.length = 0;
     this.borrowedSlot = undefined;
     this.borrowedVariantId = undefined;
-    const occ = this.game.model.root.userData.occupants as
-      | CabinOccupants
-      | undefined;
-    occ?.applyLayout(
-      this.game.model.root.userData.modelName ? HERO_CABIN : STOCK_CABIN,
-    );
-    if (this.onFoot) {
-      this.onFoot.playerVehicleLabel = "Your Car";
-      this.onFoot.playerVehicleReach = 3.7;
+    if (restoreHero) {
+      for (const part of this.hiddenCarParts) part.visible = true;
+      this.hiddenCarParts.length = 0;
+      const occ = this.game.model.root.userData.occupants as
+        | CabinOccupants
+        | undefined;
+      occ?.applyLayout(
+        this.game.model.root.userData.modelName ? HERO_CABIN : STOCK_CABIN,
+      );
+      if (this.onFoot) {
+        this.onFoot.playerVehicleLabel = "Your Car";
+        this.onFoot.playerVehicleReach = 3.7;
+      }
     }
   }
   private makeCollisionProxy(
@@ -226,7 +231,11 @@ export class FreeRoam {
     this.clearPersonalProxy();
     const requestId = ++this.personalBuildId;
     const place = (group: T.Group, release: () => void) => {
-      if (this.disposed || requestId !== this.personalBuildId || !this.personal) {
+      if (
+        this.disposed ||
+        requestId !== this.personalBuildId ||
+        !this.personal
+      ) {
         release();
         return;
       }
@@ -290,17 +299,25 @@ export class FreeRoam {
     entry.driver.variantId = variantId;
     this.abandoned.push(entry);
     this.syncExtraParked();
+    const placeShell = (shell: T.Group) => {
+      shell.position.set(entry.x, entry.y + 0.03, entry.z);
+      shell.rotation.y = -entry.yaw;
+      this.root.add(shell);
+      entry.group = shell;
+      entry.release = () => this.releaseShell(shell);
+    };
+    const syncShell = createBorrowedVehicleMeshSync(slot, paint, variantId);
+    if (syncShell) {
+      placeShell(syncShell);
+      return;
+    }
     void createBorrowedVehicleMesh(slot, paint, variantId).then((shell) => {
       if (!shell) return;
       if (this.disposed || !this.abandoned.includes(entry)) {
         this.releaseShell(shell);
         return;
       }
-      shell.position.set(entry.x, entry.y + 0.03, entry.z);
-      shell.rotation.y = -entry.yaw;
-      this.root.add(shell);
-      entry.group = shell;
-      entry.release = () => this.releaseShell(shell);
+      placeShell(shell);
     });
   }
   private removeAbandonedVehicle(id: number) {
@@ -341,39 +358,7 @@ export class FreeRoam {
     }
     return list;
   }
-  private async mountBorrowedShell(
-    slot: TrafficGlbSlot,
-    paint = 0,
-    variantId?: string,
-  ) {
-    this.clearBorrowedShell();
-    const request = this.shellVersion;
-    this.borrowedSlot = slot;
-    this.borrowedPaint = paint;
-    this.borrowedVariantId = variantId;
-    if (this.onFoot) this.onFoot.slot = slot;
-    if (this.traffic) this.traffic.flow.playerShape = fleet[slot];
-    const spec = TRAFFIC_VEHICLE_SPECS[slot];
-    if (this.onFoot) {
-      this.onFoot.playerVehicleLabel = spec.label;
-      this.onFoot.playerVehicleReach = spec.doorRadius;
-    }
-    const shell = await createBorrowedVehicleMesh(slot, paint, variantId);
-    if (request !== this.shellVersion) {
-      if (shell) this.releaseShell(shell);
-      return;
-    }
-    if (shell?.userData.variantId) {
-      this.borrowedVariantId = shell.userData.variantId as string;
-    }
-    if (!shell) {
-      this.callCar();
-      this.say("Vehicle model unavailable · Your car returned");
-      return;
-    }
-    this.eye.position.fromArray(fleet[slot].eye);
-    this.eye.rotation.x = slot === "bike" || slot === "scooter" ? -0.15 : -0.05;
-    shell.add(this.eye);
+  private hideBaseCarParts(extraKeep?: T.Object3D) {
     const root = this.game.model.root;
     const occ = root.userData.occupants as CabinOccupants | undefined;
     // Mount borrowed vehicle onto the same body group that holds CabinOccupants,
@@ -389,18 +374,70 @@ export class FreeRoam {
         }
       }
     };
-    const keepInHost = new Set<T.Object3D>([shell]);
+    const keepInHost = new Set<T.Object3D>();
+    if (extraKeep) keepInHost.add(extraKeep);
     if (occ) keepInHost.add(occ.group);
     hideSiblings(host, keepInHost);
     if (host !== root) {
       hideSiblings(root, new Set<T.Object3D>([host]));
     }
+    return { host, occ };
+  }
+  private attachBorrowedShell(slot: TrafficGlbSlot, shell: T.Group) {
+    if (shell.userData.variantId) {
+      this.borrowedVariantId = shell.userData.variantId as string;
+    }
+    this.eye.position.fromArray(fleet[slot].eye);
+    this.eye.rotation.x = slot === "bike" || slot === "scooter" ? -0.15 : -0.05;
+    shell.add(this.eye);
+    const { host, occ } = this.hideBaseCarParts(shell);
     this.borrowedShell = shell;
     this.borrowedHost = host;
     host.add(shell);
     if (occ && BORROWED_CABINS[slot]) {
       occ.applyLayout(BORROWED_CABINS[slot]);
     }
+  }
+  private async mountBorrowedShell(
+    slot: TrafficGlbSlot,
+    paint = 0,
+    variantId?: string,
+  ) {
+    // Keep hero car hidden across swaps so it never flashes for a frame while
+    // switching into a borrowed vehicle (even on async fallback slots like supercar).
+    this.clearBorrowedShell(false);
+    const request = this.shellVersion;
+    this.borrowedSlot = slot;
+    this.borrowedPaint = paint;
+    this.borrowedVariantId = variantId;
+    if (this.onFoot) this.onFoot.slot = slot;
+    if (this.traffic) this.traffic.flow.playerShape = fleet[slot];
+    const spec = TRAFFIC_VEHICLE_SPECS[slot];
+    if (this.onFoot) {
+      this.onFoot.playerVehicleLabel = spec.label;
+      this.onFoot.playerVehicleReach = spec.doorRadius;
+    }
+    // Hide the stock/hero car synchronously BEFORE any await so g.model.root
+    // can never render the hero car at the stolen vehicle's position.
+    this.hideBaseCarParts();
+
+    const syncShell = createBorrowedVehicleMeshSync(slot, paint, variantId);
+    if (syncShell) {
+      this.attachBorrowedShell(slot, syncShell);
+      return;
+    }
+
+    const shell = await createBorrowedVehicleMesh(slot, paint, variantId);
+    if (request !== this.shellVersion) {
+      if (shell) this.releaseShell(shell);
+      return;
+    }
+    if (!shell) {
+      this.callCar();
+      this.say("Vehicle model unavailable · Your car returned");
+      return;
+    }
+    this.attachBorrowedShell(slot, shell);
   }
   get service() {
     return this.life && !this.onFoot?.active
@@ -751,10 +788,76 @@ export class FreeRoam {
       };
       const foot = this.onFoot;
       foot.avoid = this.life.avoid;
+      foot.onAim = (p, yaw) => this.life?.aim(p, yaw) ?? yaw;
+      foot.onSwing = (heavy) => game.audio.punchWhoosh(heavy);
+      foot.onStrike = (actor, yaw, power, reach) => {
+        const hit = this.life?.strike(
+          actor,
+          yaw,
+          this.streamer.loaded,
+          power,
+          reach,
+        );
+        if (!hit) return false;
+        const heavyHit = foot.melee.heavy || foot.melee.move === "kick";
+        game.audio.punchHit(heavyHit, hit.ko);
+        game.effects.burst(
+          hit.x,
+          hit.z,
+          hit.ko ? 0.52 : heavyHit ? 0.34 : 0.2,
+          foot.ground + 1.05,
+        );
+        tap(hit.ko ? 22 : heavyHit ? 16 : 11);
+        const prog = foot.melee.recordLanded(hit.ko);
+        if (prog.leveledUp) {
+          game.audio.reward("gate");
+          this.say(
+            `Fighting Lv ${prog.tier.level} · ${prog.tier.title} — ${prog.tier.unlockNote}`,
+          );
+        } else if (hit.ko) {
+          this.say(
+            hit.brawler
+              ? "KNOCKOUT! Street brawler down"
+              : "KNOCKOUT!",
+          );
+        }
+        game.update();
+        return true;
+      };
+      this.life.onPush = () => {
+        if (foot.phase !== "on_foot") return;
+        if (!foot.melee.hit(15)) {
+          if (foot.melee.counter) {
+            game.audio.beep(940, 0.09, 0.14);
+            this.say("Perfect dodge · Counter now");
+          }
+          return;
+        }
+        foot.recovery.impact(
+          -Math.sin(foot.boy.yaw),
+          Math.cos(foot.boy.yaw),
+          1.7,
+        );
+        foot.stamina = Math.max(0, foot.stamina - 0.055);
+        foot.flash = 0.2;
+        tap(8);
+        this.say("Back off!");
+      };
       foot.onChirp = () => game.audio.horn(true);
       foot.onPullOut = (v) => {
         if (v.kind !== "traffic" || v.driver.driverEjected) return;
         v.driver.driverEjected = true;
+        const reaction = driverReaction(
+          v.driver.driverSeed ?? driverSeedOf(v.driver),
+        );
+        this.say(
+          reaction === "flee"
+            ? "Hey, my ride!"
+            : reaction === "shocked"
+              ? "Wait… my keys!"
+              : "Get out of my car!",
+        );
+        this.life?.heat.raise();
         const side: -1 | 1 = fleet[v.slot].doors[0] < 0 ? -1 : 1;
         this.life?.ejectDriver({
           x: v.x,
@@ -772,6 +875,14 @@ export class FreeRoam {
       };
       foot.onApproach = (v) => this.borrow(v);
       foot.onBoard = (v) => this.board(v);
+      foot.onHomeDoor = (action) =>
+        action === "enter" ? this.enterHome() : this.exitHome();
+      foot.onHomeCoffeeReady = () => {
+        game.audio.beep(1650, 0.14, 0.08);
+        if (this.life && this.life.heat.stars <= 2) this.life.heat.clear();
+        this.say("Fresh filter coffee is ready! Enjoy your cup.");
+        game.update();
+      };
       foot.onLand = () => {
         game.audio.footstep(true);
         if (!game.settings.reducedMotion)
@@ -792,18 +903,32 @@ export class FreeRoam {
           game.settings.mood === "Monsoon Dusk" ? "wet" : surface,
         );
       };
-      this.onFoot.onDoor = (entering) => game.audio.doorThud(entering);
+      this.onFoot.onDoor = (entering) => {
+        this.suspension.v -= entering ? 0.78 : 0.36;
+        game.audio.doorThud(entering);
+      };
       this.onFoot.onTrafficBump = () => {
+        tap(12);
         game.audio.beep(420, 0.2, 0.16, false, 0, "triangle");
         game.audio.beep(520, 0.2, 0.14, false, 0, "triangle");
       };
     }
   }
+  private coast = { throttle: 0, brake: 0.79, steer: 0, handbrake: 1 as const };
   toggleOnFoot() {
     if (this.story || !this.onFoot || this.loading || this.mapOpen) return;
     const g = this.game,
       c = this.car;
     if (!this.onFoot.active) {
+      if (this.onFoot.bail(c, this.streamer.loaded)) {
+        this.onFoot.blendFrom(g.renderer.camera, 0.22);
+        g.input.clear();
+        g.audio.ignition(false);
+        if (g.settings.haptics)
+          pulse(20, g.settings.pulseStrength * feel.haptic, g.input.mobile);
+        g.update();
+        return;
+      }
       if (!this.onFoot.canExit(c)) {
         this.say("Slow down to step out of the car");
         return;
@@ -920,8 +1045,15 @@ export class FreeRoam {
         paint = entered.driver.paint;
         variantId = entered.driver.variantId;
         targetY = entered.driver.y ?? targetY;
+        entered.driver.stolen = true;
         entered.driver.detach?.();
         entered.driver.detach = undefined;
+        for (const tile of this.streamer.loaded.values()) {
+          const tileParked = tile.parked;
+          if (!tileParked) continue;
+          const ti = tileParked.indexOf(entered.driver);
+          if (ti >= 0) tileParked.splice(ti, 1);
+        }
         const pList = this.traffic?.flow.parked;
         if (pList) {
           const idx = pList.indexOf(entered.driver);
@@ -989,11 +1121,17 @@ export class FreeRoam {
   }
   private suggestion?: Label;
   get greetAction() {
+    if (this.onFoot?.insideHome && this.onFoot.canAskGirlCoffee) {
+      return "Ask her to make coffee";
+    }
     if (!this.onFoot || !this.life?.talkingTo(this.onFoot.boy)) return "Wave";
     return this.suggestion && !this.gps ? "Show route" : "Ask a local";
   }
   get canGreet() {
     const f = this.onFoot;
+    if (f?.phase === "on_foot" && f.insideHome && f.canAskGirlCoffee) {
+      return f.nearbyVenue?.homeAction !== "ask_girl_coffee";
+    }
     return (
       f?.phase === "on_foot" &&
       !f.nearbyVenue &&
@@ -1005,6 +1143,14 @@ export class FreeRoam {
   greet() {
     const foot = this.onFoot;
     if (!foot || !this.canGreet) return;
+    if (foot.insideHome && foot.canAskGirlCoffee) {
+      if (foot.askGirlForCoffee()) {
+        this.game.audio.beep(1480, 0.12, 0.07);
+        this.say("Sure! Heading to the kitchen to make filter coffee.");
+        this.game.update();
+      }
+      return;
+    }
     const speaker = this.life?.talkingTo(foot.boy);
     if (speaker) {
       if (this.suggestion && !this.gps) {
@@ -1049,12 +1195,77 @@ export class FreeRoam {
       this.say("Namaskara!");
     }
   }
+  private suspension = new Suspension();
+  garage = false;
+  goHome() {
+    if (this.story) return;
+    this.garage = false;
+    setHomeInteriorVisible(false);
+    if (this.onFoot) this.onFoot.insideHome = false;
+    if (this.borrowedSlot) this.callCar();
+    this.suspension.v = this.suspension.y = 0;
+    this.travel(DRIVEWAY);
+  }
+  private enterHome() {
+    if (!this.onFoot || this.onFoot.insideHome) return;
+    this.onFoot.enterHomeInterior();
+    this.onFoot.blendFrom(this.game.renderer.camera, 0.35);
+    this.game.audio.doorThud(true);
+    if (this.life && this.life.heat.stars <= 2) this.life.heat.clear();
+    this.say("Welcome home · Explore Lounge, Kitchen & Bedroom");
+    this.game.update();
+  }
+  private exitHome() {
+    if (!this.onFoot || !this.onFoot.insideHome) return;
+    this.onFoot.exitHomeInterior();
+    this.onFoot.blendFrom(this.game.renderer.camera, 0.35);
+    this.game.audio.doorThud(false);
+    this.say("Stepped outside to New BEL Road");
+    this.game.update();
+  }
   interactVenue() {
     if (!this.onFoot?.active || !this.onFoot.nearbyVenue) return;
     const venue = this.onFoot.nearbyVenue;
     if (this.onFoot.phase !== "on_foot") return;
     this.game.audio.reward("gate");
-    if (venue.isCafeNarwaria) {
+    if (venue.name === HOME.name) {
+      if (this.onFoot.scene) this.onFoot.standUp();
+      else if (venue.action === "Enter Home") {
+        this.enterHome();
+        return;
+      } else if (
+        venue.action === "Exit Home" ||
+        venue.homeAction === "exit_home"
+      ) {
+        this.exitHome();
+        return;
+      } else if (
+        venue.homeAction === "stand_up" ||
+        venue.homeAction === "get_up" ||
+        venue.homeAction === "put_down_coffee"
+      ) {
+        this.onFoot.standUpBoy();
+        this.say("Up and moving");
+      } else if (venue.homeAction === "sit_sofa") {
+        this.onFoot.sitBoyOnSofa();
+        if (this.life && this.life.heat.stars <= 2) this.life.heat.clear();
+        this.say("Relaxing on the sofa · Press E or WASD to stand");
+      } else if (venue.homeAction === "lie_bed") {
+        this.onFoot.lieBoyOnBed();
+        if (this.life && this.life.heat.stars <= 2) this.life.heat.clear();
+        this.say("Resting on the bed · Press E or WASD to get up");
+      } else if (venue.homeAction === "make_coffee") {
+        this.onFoot.makeBoyCoffee();
+        this.game.audio.beep(1750, 0.14, 0.08);
+        if (this.life && this.life.heat.stars <= 2) this.life.heat.clear();
+        this.say("Brewing fresh filter coffee…");
+      } else if (venue.homeAction === "ask_girl_coffee") {
+        if (this.onFoot.askGirlForCoffee()) {
+          this.game.audio.beep(1480, 0.12, 0.07);
+          this.say("Sure! Heading to the kitchen to make filter coffee.");
+        }
+      } else if (venue.action === "Garage") this.garage = !this.garage;
+    } else if (venue.isCafeNarwaria) {
       this.onFoot.coffeeBreak();
       this.game.audio.beep(1800, 0.18, 0.09);
       if (dist(this.car, venue) < 22) this.crashes.reset();
@@ -1067,15 +1278,19 @@ export class FreeRoam {
   }
   private say(msg: string) {
     this.notice = msg;
-    this.messageUntil = performance.now() + 3200;
+    this.messageUntil = performance.now() + 2800;
   }
   private snap(pos: XY) {
     let hit = this.streamer.nearestRoad(pos);
     // Start a short drive before a selected hub. Map pins and R use the
     // closest road point directly, and never teleport to a model's centre.
     const start =
-      this.pending &&
-      (this.story?.m.id === 3 ? pointAt(this.route!, 35) : this.route?.start);
+      this.pending && !this.route && dist(pos, DRIVEWAY) < 0.1
+        ? DRIVEWAY
+        : this.pending &&
+          (this.story?.m.id === 3
+            ? pointAt(this.route!, 35)
+            : this.route?.start);
     const h =
       !start &&
       this.pending &&
@@ -1156,6 +1371,7 @@ export class FreeRoam {
   }
   travel(at: XY, destination?: Label, route?: Route) {
     this.onFoot?.reset();
+    this.garage = false;
     this.life?.resetStreet();
     this.setGuide(destination, route);
     const start = this.route?.start ?? at;
@@ -1210,6 +1426,25 @@ export class FreeRoam {
       this.mapOpen = !this.mapOpen;
       g.paused = false;
     } else if (!this.mapOpen && !g.paused && !this.loading) {
+      if (key === "KeyH" && this.onFoot?.canHold) {
+        this.onFoot.handsEnabled = !this.onFoot.handsEnabled;
+        return;
+      }
+      if (key === "KeyL" && this.onFoot?.active) {
+        this.onFoot.startStrike(false, true);
+        return;
+      }
+      if (key === "KeyX" && this.onFoot?.active) {
+        this.onFoot.evade();
+        return;
+      }
+      if ((key === "KeyJ" || key === "KeyK") && this.onFoot?.active) {
+        const shiftHeavy =
+          key === "KeyJ" &&
+          (g.input.keys.has("ShiftLeft") || g.input.keys.has("ShiftRight"));
+        this.onFoot.startStrike(key === "KeyK", shiftHeavy);
+        return;
+      }
       if (key === "Space" && this.onFoot?.active) {
         this.onFoot.jump();
         return;
@@ -1454,6 +1689,24 @@ export class FreeRoam {
             new CustomEvent("slipstream", { detail: draft }),
           );
         }
+        if (this.onFoot?.coasting) {
+          this.physics.step(
+            this.coast,
+            this.streamer.loaded,
+            this.heroes.blocks,
+            rain,
+          );
+          if (Math.abs(c.speedMs) < 0.65 || dist(c, this.onFoot.boy) > 45) {
+            c.vx =
+              c.vz =
+              c.yawRate =
+              c.speedMs =
+              c.speedKmh =
+              c.forwardSpeedKmh =
+                0;
+            this.onFoot.coasting = false;
+          }
+        }
         if (this.traffic) {
           if (this.onFoot?.active) {
             const slot = this.borrowedSlot;
@@ -1525,6 +1778,8 @@ export class FreeRoam {
             names.some((n) => keys.has(n)) ? 1 : 0;
           const look =
             (k("KeyE") && !this.onFoot.nearbyVenue ? 1 : 0) - k("KeyQ");
+          this.onFoot.melee.guard =
+            !this.onFoot.room && (this.onFoot.touchGuard || keys.has("KeyX"));
           this.onFoot.step(
             FIXED_DT,
             {
@@ -1541,6 +1796,10 @@ export class FreeRoam {
             this.atlas,
             this.extraWorldVehicles(),
           );
+          if (!this.onFoot.melee.hp) {
+            this.goHome();
+            break;
+          }
           if (q !== "Potato") g.effects.update(c, 0.072);
         } else {
           const control = g.controls();
@@ -1637,7 +1896,9 @@ export class FreeRoam {
           const brakeLights = shell.userData.brakeLights as T.Group | undefined;
           if (headLights)
             headLights.visible =
-              !firstPerson && !walking && (g.headlights > 0.05 || s.lamps > 0.25);
+              !firstPerson &&
+              !walking &&
+              (g.headlights > 0.05 || s.lamps > 0.25);
           if (brakeLights)
             brakeLights.visible = !firstPerson && !walking && visual.braking;
           if (slot !== "bike" && slot !== "scooter") {
@@ -1656,7 +1917,10 @@ export class FreeRoam {
           }
         }
       }
-      g.model.root.position.y = visual.y + 0.05;
+      g.model.root.position.y =
+        visual.y +
+        0.05 +
+        (this.story ? 0 : this.suspension.step(paused ? 0 : dt));
       this.matte();
       this.crashes.draw(g.model.root, paused ? 0 : dt);
       g.rig.draft = walking ? 0 : (this.traffic?.flow.draft ?? 0);
@@ -1720,6 +1984,7 @@ export class FreeRoam {
         : g.model.root.position;
       this.city.applyMood(s, focusPos, this.playerYaw, g.headlights, q);
       this.heroes.update(this.playerPos, s, q);
+      if (!paused) updateHomeDoors(this.playerPos, c, dt);
       if (!paused) this.traffic?.update(this.playerPos, dt, q, g.input.mobile);
       g.renderer.draw(focusPos, this.city.lighting, true);
     }
@@ -1760,6 +2025,7 @@ export class FreeRoam {
   dispose() {
     const r = this.game.renderer;
     this.disposed = true;
+    setHomeInteriorVisible(false);
     this.clearPersonalProxy();
     this.clearAllAbandoned();
     this.clearBorrowedShell();

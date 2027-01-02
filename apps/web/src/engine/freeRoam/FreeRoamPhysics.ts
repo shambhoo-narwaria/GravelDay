@@ -50,6 +50,7 @@ const flat: ReturnType<Query> = {
 // Track the current level by continuity, including where two roads cross in plan.
 export function deckAt(roads: Iterable<Road>, p: XY, yaw: number) {
   let score = Infinity;
+  let bestRoad: Road | undefined;
   const result = { ...flat };
   for (const r of roads) {
     if (!r.heights) continue;
@@ -61,6 +62,7 @@ export function deckAt(roads: Iterable<Road>, p: XY, yaw: number) {
     const cost = q.distance + dy * 3;
     if (cost >= score) continue;
     score = cost;
+    bestRoad = r;
     const h = q.yaw,
       dx = r.p[i + 2] - r.p[i],
       dz = r.p[i + 3] - r.p[i + 1];
@@ -74,6 +76,25 @@ export function deckAt(roads: Iterable<Road>, p: XY, yaw: number) {
       Math.cos(yaw - h);
     result.d = (p.x - q.x) * Math.cos(h) + (p.z - q.z) * Math.sin(h);
     result.width = y > 0.65 ? r.widthM / 2 - 0.8 - 4.5 : Infinity;
+  }
+  // At flyover ramp merges / interchanges where another same-elevation deck adjoins
+  // the side the vehicle is steering toward, suppress the invisible inner guardrail
+  // while keeping outer drop-off guardrails solid!
+  if (bestRoad && result.y > 0.65 && Math.abs(result.d) > 0.25) {
+    const side = Math.sign(result.d);
+    const probeX = p.x + Math.cos(result.h) * side * 1.4;
+    const probeZ = p.z + Math.sin(result.h) * side * 1.4;
+    for (const other of roads) {
+      if (other === bestRoad || !other.heights) continue;
+      const oq = nearest(other.p, { x: probeX, z: probeZ });
+      if (
+        oq.distance <= other.widthM / 2 + 0.65 &&
+        Math.abs(deckHeight(other, oq) - result.y) <= 0.75
+      ) {
+        result.width = Infinity;
+        break;
+      }
+    }
   }
   return result;
 }

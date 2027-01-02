@@ -61,10 +61,10 @@ test("jump, delayed companion landing, fatigue, coffee and sharp turns", () => {
   const { c, step } = walk();
   c.jump();
   step(24);
-  // The 0.48 s jump reaches its apex after 0.24 s under normal gravity.
-  expect(c.boyActor.root.position.y).toBeCloseTo(0.5 * 9.81 * 0.24 ** 2, 4);
-  expect(c.girlActor.root.position.y).toBeCloseTo(0.5 * 9.81 * 0.09 * 0.39, 4);
-  step(41);
+  // The 0.56 s jump is sampled after 0.24 s under normal gravity.
+  expect(c.boyActor.root.position.y).toBeCloseTo(0.5 * 9.81 * 0.24 * 0.32, 4);
+  expect(c.girlActor.root.position.y).toBeCloseTo(0.5 * 9.81 * 0.09 * 0.47, 4);
+  step(51);
   expect(c.girlActor.root.position.y).toBe(0);
   expect(c.boyActor.root.position.y).toBe(0);
   step(180, 1);
@@ -359,4 +359,44 @@ test("GTA carjack pull-out ejects the seated driver stumbling and fleeing away f
   c.enterCar();
   step(180);
   expect(order).toEqual(["pull", "approach", "board"]);
+});
+test("each short strike lands once and jumping cancels the opportunity to strike", () => {
+  const { c, step } = walk(),
+    hit = vi.fn((_p: unknown, _yaw: number) => true);
+  c.onStrike = hit;
+  expect(c.startStrike(false)).toBe(true);
+  expect(c.startStrike(true)).toBe(false);
+  step(60);
+  expect(hit).toHaveBeenCalledTimes(1);
+  expect(hit.mock.calls[0][0]).toBe(c.boy);
+  c.startStrike(true);
+  step(60);
+  expect(hit.mock.calls[1][0]).toBe(c.girl);
+  c.jump();
+  expect(c.startStrike(false)).toBe(false);
+});
+test("a resident out of reach or behind the pair is safe and a nearby one retreats", () => {
+  const w = {
+    x: 0,
+    z: 1,
+    id: 4,
+    hitUntil: 0,
+    a: { x: 0, z: -5 },
+    b: { x: 0, z: 5 },
+    fleeUntil: 0,
+  };
+  const city = Object.assign(Object.create(CityLife.prototype), {
+    walkers: [w],
+    walkersVisible: 1,
+    time: 2,
+    heat: new Heat(),
+  }) as CityLife;
+  const hit = () => city.strike({ x: 0, z: 0 }, 0, new Map());
+  expect(hit()).toBeNull();
+  w.z = -2.2;
+  expect(hit()).toBeNull();
+  w.z = -0.95;
+  expect(hit()).toBeTruthy();
+  expect(w.fleeUntil).toBeGreaterThan(3);
+  expect(hit()).toBeNull();
 });

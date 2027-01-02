@@ -17,40 +17,67 @@ export type SplitVehicleGeometry = {
   tier: "islands" | "hybrid" | "cylindrical";
 };
 
-type AxleCylinderSpec = {
-  cx: number;
-  cy: number;
-  cz: number;
-  radius: number;
-  halfWidth: number;
-  front: boolean;
-  maxY?: number;
-};
-
+const hubFinish = new T.MeshStandardMaterial({
+  vertexColors: true,
+  metalness: 0.65,
+  roughness: 0.39,
+});
 export const MIN_EXTRACTED_WHEEL_TRIS = 40;
 
-// Measured directly from raw single-mesh GLB vertex buffers (unscaled local space).
-const WATERTIGHT_AXLE_SPECS: Partial<Record<string, readonly AxleCylinderSpec[]>> = {
-  bus: [
-    { cx: -1.04, cy: 0.415, cz: -2.51, radius: 0.46, halfWidth: 0.22, front: true, maxY: 0.84 },
-    { cx: 1.04, cy: 0.415, cz: -2.51, radius: 0.46, halfWidth: 0.22, front: true, maxY: 0.84 },
-    { cx: -0.88, cy: 0.415, cz: 2.13, radius: 0.46, halfWidth: 0.36, front: false, maxY: 0.82 },
-    { cx: 0.88, cy: 0.415, cz: 2.13, radius: 0.46, halfWidth: 0.36, front: false, maxY: 0.82 },
-  ],
-  auto: [
-    { cx: 0.0, cy: 0.24, cz: -0.95, radius: 0.255, halfWidth: 0.12, front: true, maxY: 0.51 },
-    { cx: -0.51, cy: 0.24, cz: 0.83, radius: 0.255, halfWidth: 0.12, front: false, maxY: 0.49 },
-    { cx: 0.51, cy: 0.24, cz: 0.83, radius: 0.255, halfWidth: 0.12, front: false, maxY: 0.49 },
-  ],
-  scooter: [
-    { cx: 0.0, cy: 0.23, cz: -0.71, radius: 0.255, halfWidth: 0.11, front: true, maxY: 0.47 },
-    { cx: 0.0, cy: 0.22, cz: 0.63, radius: 0.255, halfWidth: 0.11, front: false, maxY: 0.42 },
-  ],
-  // Rear wheel spec for ride-bike.glb (front wheel is already a clean detached island!)
-  bike_rear: [
-    { cx: 0.0, cy: 0.34, cz: 0.69, radius: 0.355, halfWidth: 0.14, front: false, maxY: 0.71 },
-  ],
-};
+// The tyre, fork and body are welded on these GLBs. Cutting by radius
+// leaves holes as soon as the wheel rotates. Spin a shallow hub instead.
+function hub(
+  cx: number,
+  cy: number,
+  cz: number,
+  width: number,
+  r: number,
+): SplitWheelPart {
+  const geometry = new T.CylinderGeometry(r, r, width, 24);
+  geometry.rotateZ(Math.PI / 2);
+  const pos = geometry.getAttribute("position"),
+    colors: number[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    const sector = Math.atan2(pos.getY(i), pos.getZ(i));
+    const tint = Math.cos(6 * sector) > 0.1 ? 0.32 : 0.08;
+    colors.push(tint, tint, tint);
+  }
+  geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  return {
+    geometry,
+    center: [cx, cy, cz],
+    radius: cy,
+    width,
+    front: cz < 0,
+    extractedTris: 0,
+    usedFallbackCap: true,
+  };
+}
+// Measured in unscaled model space. Axle height gives the rolling radius.
+function fusedHubs(slot: string) {
+  switch (slot) {
+    case "auto":
+      return [
+        hub(0, 0.24, -1, 0.108, 0.102),
+        hub(-0.51, 0.24, 0.864, 0.102, 0.102),
+        hub(0.51, 0.24, 0.864, 0.102, 0.102),
+      ];
+    case "bike":
+      return [hub(0, 0.318, 0.7, 0.18, 0.111)];
+    case "scooter":
+      return [
+        hub(0, 0.22, -0.685, 0.094, 0.09),
+        hub(0, 0.219, 0.65, 0.104, 0.092),
+      ];
+    case "bus":
+      return [-1, 1].flatMap((side) => [
+        hub(side * 1.232, 0.415, -2.46, 0.018, 0.19),
+        hub(side * 1.099, 0.415, 2.127, 0.02, 0.19),
+      ]);
+    default:
+      return [];
+  }
+}
 
 // Steering angle clamps per slot so front tires never clip into frozen forks/wells
 export function wheelSteerLimitForSlot(slot: string): number {
@@ -155,15 +182,6 @@ function buildSubGeometry(
   out.computeBoundingBox();
   out.computeBoundingSphere();
   return out;
-}
-
-// Fallback clean spinning tire + recessed hubcap cylinder if a watertight wheel yields < 40 tris
-function buildFallbackWheelGeometry(radius: number, width: number): T.BufferGeometry {
-  const geo = new T.CylinderGeometry(radius * 0.96, radius * 0.96, width * 0.92, 16);
-  geo.rotateZ(Math.PI / 2);
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
-  return geo;
 }
 
 // Detect topologically detached wheel islands (e.g. traffic-suv, traffic-patrol, bike front wheel)
@@ -341,8 +359,16 @@ export function splitVehicleWheels(
   const posAttr = source.getAttribute("position");
   const srcIndex = source.getIndex();
   const triCount = Math.floor((srcIndex ? srcIndex.count : posAttr.count) / 3);
-  const getV = (raw: number) => (srcIndex ? srcIndex.getX(raw) : raw);
-
+  const caps = fusedHubs(slotKey);
+  if (caps.length && slotKey !== "bike") {
+    const result: SplitVehicleGeometry = {
+      chassisGeo: source.clone(),
+      wheels: caps,
+      tier: "cylindrical",
+    };
+    if (useCache) splitCache.set(slotKey, result);
+    return result;
+  }
   const { wheelTris: islandGroups, usedTriFlags } =
     findDetachedWheelIslands(source);
   const wheels: SplitWheelPart[] = [];
@@ -360,70 +386,7 @@ export function splitVehicleWheels(
     });
   }
 
-  // For watertight single-shell vehicles (bus, auto, scooter) or bike rear wheel,
-  // extract triangles strictly inside each measured axle cylinder.
-  const cylSpecs =
-    slotKey === "bike"
-      ? WATERTIGHT_AXLE_SPECS.bike_rear
-      : islandGroups.length === 0
-        ? WATERTIGHT_AXLE_SPECS[slotKey]
-        : undefined;
-
-  if (cylSpecs) {
-    for (const spec of cylSpecs) {
-      const tris: number[] = [];
-      const maxR = spec.radius * 1.04;
-      const maxY = spec.maxY ?? spec.cy + spec.radius * 1.06;
-      const inCyl = (vi: number) => {
-        const x = posAttr.getX(vi);
-        const y = posAttr.getY(vi);
-        const z = posAttr.getZ(vi);
-        return (
-          y <= maxY &&
-          Math.abs(x - spec.cx) <= spec.halfWidth &&
-          Math.hypot(y - spec.cy, z - spec.cz) <= maxR
-        );
-      };
-      for (let t = 0; t < triCount; t++) {
-        if (usedTriFlags[t]) continue;
-        const a = getV(t * 3);
-        const b = getV(t * 3 + 1);
-        const c = getV(t * 3 + 2);
-        // Require ALL 3 vertices strictly inside the wheel cylinder so bridge
-        // triangles attached to wheel arches/forks stay safely on the chassis.
-        if (inCyl(a) && inCyl(b) && inCyl(c)) {
-          tris.push(t);
-          usedTriFlags[t] = 1;
-        }
-      }
-
-      if (tris.length >= MIN_EXTRACTED_WHEEL_TRIS) {
-        const m = measureTrisBounds(source, tris);
-        wheels.push({
-          geometry: buildSubGeometry(source, tris, m.center),
-          center: m.center,
-          radius: m.radius,
-          width: m.width,
-          front: spec.front,
-          extractedTris: tris.length,
-          usedFallbackCap: false,
-        });
-      } else {
-        // Fallback clean spinning tire cap slightly recessed inside well to avoid Z-fighting
-        const insetX = spec.cx === 0 ? 0 : Math.sign(spec.cx) * -0.015;
-        wheels.push({
-          geometry: buildFallbackWheelGeometry(spec.radius, spec.halfWidth * 1.6),
-          center: [spec.cx + insetX, spec.cy, spec.cz],
-          radius: spec.radius,
-          width: spec.halfWidth * 1.6,
-          front: spec.front,
-          extractedTris: tris.length,
-          usedFallbackCap: true,
-        });
-      }
-    }
-  }
-
+  wheels.push(...caps);
   const chassisTris: number[] = [];
   for (let t = 0; t < triCount; t++) {
     if (!usedTriFlags[t]) chassisTris.push(t);
@@ -431,7 +394,7 @@ export function splitVehicleWheels(
   const chassisGeo = buildSubGeometry(source, chassisTris);
 
   const tier: SplitVehicleGeometry["tier"] =
-    islandGroups.length > 0 && cylSpecs
+    islandGroups.length > 0 && caps.length
       ? "hybrid"
       : islandGroups.length > 0
         ? "islands"
@@ -466,7 +429,8 @@ export function attachSplitWheelMeshes(
   }
   chassisMesh.castShadow = true;
   chassisMesh.receiveShadow = true;
-  if (opts.renderOrder !== undefined) chassisMesh.renderOrder = opts.renderOrder;
+  if (opts.renderOrder !== undefined)
+    chassisMesh.renderOrder = opts.renderOrder;
   parent.add(chassisMesh);
 
   const wheels: Wheels = [];
@@ -478,7 +442,11 @@ export function attachSplitWheelMeshes(
     const spin = new T.Group();
     spin.name = `WheelSpin_${idx}`;
 
-    const wheelMesh = new T.Mesh(part.geometry, wheelMaterial);
+    const cap = part.usedFallbackCap && !!part.geometry.getAttribute("color");
+    const wheelMesh = new T.Mesh(
+      part.geometry,
+      cap ? hubFinish : wheelMaterial,
+    );
     wheelMesh.name = `WheelMesh_${idx}`;
     wheelMesh.userData.sharedFleetGeometry = true;
     wheelMesh.userData.sharedPoolMaterial = true;

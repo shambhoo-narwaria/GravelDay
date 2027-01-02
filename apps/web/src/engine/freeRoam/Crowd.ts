@@ -1,5 +1,7 @@
 import * as T from "three";
 import {
+  findMixamoBone,
+  solveTwoBoneArmIK,
   cloneCharacterScene,
   matchAnimationClip,
   type CharacterRole,
@@ -21,7 +23,8 @@ async function bake(role: CharacterRole) {
     true,
   ) as T.SkinnedMesh;
   const { bones, boneInverses } = mesh.skeleton;
-  const matrices = new Float32Array(16 * bones.length * frames * 4);
+  const poses = frames * 4 + 7;
+  const matrices = new Float32Array(16 * bones.length * poses);
   const mixer = new T.AnimationMixer(scene),
     m = new T.Matrix4();
   for (const [clipId, state] of (
@@ -42,11 +45,37 @@ async function bake(role: CharacterRole) {
     }
   }
   mixer.stopAllAction();
+  // Seven one-time samples of a defensive push, shared by all residents.
+  // No per-resident skeleton update or additional draw call.
+  mixer.clipAction(matchAnimationClip(animations, "idle", role)!).play();
+  const upper = findMixamoBone(scene, "RightArm"),
+    fore = findMixamoBone(scene, "RightForeArm"),
+    hand = findMixamoBone(scene, "RightHand");
+  const palm = new T.Vector3(),
+    pole = new T.Vector3(-0.45, -0.88, 0);
+  for (let j = 0; j < 7; j++) {
+    mixer.setTime(0.2 + j * 0.01);
+    scene.updateMatrixWorld(true);
+    if (upper && fore && hand) {
+      upper.getWorldPosition(palm);
+      const swing = Math.sin((j * Math.PI) / 6);
+      palm.z += 0.23 + 0.21 * swing;
+      palm.y -= 0.1;
+      solveTwoBoneArmIK(upper, fore, hand, "right", palm, pole, swing, 2.26);
+    }
+    bones.forEach((bone, i) =>
+      m
+        .multiplyMatrices(bone.matrixWorld, boneInverses[i])
+        .multiply(mesh.bindMatrix)
+        .toArray(matrices, ((4 * frames + j) * bones.length + i) * 16),
+    );
+  }
+  mixer.stopAllAction();
   mixer.uncacheRoot(scene);
   const texture = new T.DataTexture(
     matrices,
     bones.length * 4,
-    frames * 4,
+    poses,
     T.RGBAFormat,
     T.FloatType,
   );
@@ -183,6 +212,8 @@ export class Crowd {
     greeting = 0,
     running = false,
     recoil = 0,
+    push = 0,
+    knockdown = 0,
   ) {
     if (!this.models.length || this.count >= this.limit) return;
     const { batch, gait } = this.models[seed % this.models.length];
@@ -191,8 +222,12 @@ export class Crowd {
     this.count++;
     const h = 0.92 + ((seed * 7) % 11) * 0.014;
     o.scale.set(h * (0.9 + ((seed * 5) % 9) * 0.027), h, h);
-    o.position.set(p.x, 0.055, p.z);
-    o.rotation.set(-0.37 * Math.sin(Math.PI * recoil), Math.PI - yaw, 0, "YXZ");
+    o.position.set(p.x, 0.055 + 0.09 * knockdown, p.z);
+    const tiltX =
+      knockdown > 0
+        ? -(Math.PI / 2) * knockdown
+        : -0.37 * Math.sin(Math.PI * recoil);
+    o.rotation.set(tiltX, Math.PI - yaw, 0, "YXZ");
     o.updateMatrix();
     batch.setMatrixAt(slot, o.matrix);
     batch.setColorAt(
@@ -213,9 +248,11 @@ export class Crowd {
       seed * 0.381;
     gait.setX(
       slot,
-      greeting > 0
-        ? 2 * frames + Math.floor(Math.min(0.999, greeting) * frames)
-        : (walking ? (running ? 3 : 1) * frames : 0) +
+      push > 0
+        ? 4 * frames + Math.round((1 - push) * 6)
+        : greeting > 0
+          ? 2 * frames + Math.floor(Math.min(0.999, greeting) * frames)
+          : (walking ? (running ? 3 : 1) * frames : 0) +
             Math.floor((cycle % 1) * frames),
     );
   }

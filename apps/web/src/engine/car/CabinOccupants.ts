@@ -9,7 +9,7 @@ import {
   solveTwoBoneArmIK,
 } from "../freeRoam/CharacterActor";
 import { collectMixamoBones, type FullMixamoBones } from "./mixamoIK";
-import { CouplePoseSystem } from "./CouplePoseSystem";
+import { CouplePoseSystem,type CoupleMotionInput } from "./CouplePoseSystem";
 import { AUTO_COUPLE_CONFIG, BIKE_COUPLE_CONFIG } from "./couplePoseConfig";
 
 export type CabinLayout = {
@@ -1078,6 +1078,7 @@ export class CabinOccupants {
   private girlGlb?: SeatedGlbRig;
   private glbRequested = false;
   private readonly couplePose = new CouplePoseSystem();
+  private readonly rideMotion:CoupleMotionInput={vehicleKind:"bike",speedMs:0,steerAngle:0,accelMs2:0,bodyRollRad:0,bodyPitchRad:0,dt:0};
   private lastSpeedMs = 0;
   private lastUpdateNow = 0;
   private readonly toTorso = new T.Matrix4();
@@ -1333,16 +1334,16 @@ export class CabinOccupants {
         this.girl.root.visible = false;
         this.girlGlb.holder.visible = true;
       }
-      this.couplePose.update(this.group, this.boyGlb, this.girlGlb, {
-        vehicleKind: this.layout === BORROWED_CABINS.bike ? "bike" : "auto",
-        speedMs: speed,
-        steerAngle: steer,
-        accelMs2,
-        bodyRollRad: v.bodyRollRad,
-        bodyPitchRad: v.bodyPitchRad,
-        dt,
-        reducedMotion: reduced,
-      });
+      const motion=this.rideMotion;
+      motion.vehicleKind=this.layout===BORROWED_CABINS.bike?"bike":"auto";
+      motion.speedMs=speed;
+      motion.steerAngle=steer;
+      motion.accelMs2=accelMs2;
+      motion.bodyRollRad=motion.vehicleKind==="bike"?-v.suspensionRoll:v.bodyRollRad;
+      motion.bodyPitchRad=v.bodyPitchRad;
+      motion.dt=dt;
+      motion.reducedMotion=reduced;
+      this.couplePose.update(this.group,this.boyGlb,this.girlGlb,motion);
       return;
     }
 

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { clamp } from "@gravelday/shared";
 import { bays } from "../engine/freeRoam/CityLife";
+import { HOME } from "../engine/freeRoam/SharedHome";
 import { CAFE_NARWARIA_SPOT } from "../engine/freeRoam/OnFootController";
 import { nightlife } from "../engine/freeRoam/nightlife";
 import { game as g, modal, toast } from "../store";
@@ -404,7 +405,7 @@ export function MapScreen({
     const role = start ? "start" : "destination";
     const p = start ? from : to,
       label = start ? "Start" : "Destination";
-    const options: Label[] = [...heroes, ...bays, CAFE_NARWARIA_SPOT];
+    const options: Label[] = [...heroes, HOME, ...bays, CAFE_NARWARIA_SPOT];
     if (start && current) options.unshift(current);
     const places: Label[] = [...options, ...nightlife];
     if (p && !places.some((h) => h.name === p.name)) options.unshift(p);
@@ -562,6 +563,26 @@ export function MapScreen({
           </b>
         </div>
         <div className="roam-hubs">
+          <button
+            key="our-home"
+            aria-label={HOME.name}
+            aria-pressed={(editing === "start" ? from : to)?.name === HOME.name}
+            onClick={() => choose(HOME)}
+            style={{
+              borderColor: "rgba(24, 214, 126, 0.45)",
+              background: "rgba(24, 214, 126, 0.12)",
+            }}
+          >
+            <Home size={13} style={{ color: "#18d67e", flexShrink: 0 }} />
+            <span style={{ color: "#8cffc8", fontWeight: 700 }}>
+              {HOME.name}
+            </span>
+            {from.name === HOME.name ? (
+              <b style={{ background: "#18d67e", color: "#052618" }}>A</b>
+            ) : to?.name === HOME.name ? (
+              <b style={{ background: "#18d67e", color: "#052618" }}>B</b>
+            ) : null}
+          </button>
           {heroes.map((h) => (
             <button
               key={h.id}
@@ -720,7 +741,8 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
     );
 
   const walking = !!r.onFoot?.active;
-  const canStepOut = !r.story && !walking && !!r.onFoot?.canExit(r.car);
+  const canBail=!!r.onFoot&&r.car.y<=1.4&&Math.abs(r.car.speedMs)>=5;
+  const canStepOut = !r.story && !walking && (canBail||!!r.onFoot?.canExit(r.car));
   return (
     <div
       dir="ltr"
@@ -814,7 +836,7 @@ export function FreeRoamHUD({ session: r }: { session: FreeRoam }) {
                 onClick={() => r.toggleOnFoot()}
               >
                 <Footprints size={16} />
-                {g.settings.showTouch?"":"F · "}{r.borrowedSlot==="bike"||r.borrowedSlot==="scooter"?"Hop Off":r.borrowedSlot?"Exit Vehicle":"Exit Car"}
+                {g.settings.showTouch?"":"F · "}{canBail?"Bail out":r.borrowedSlot==="bike"||r.borrowedSlot==="scooter"?"Hop Off":r.borrowedSlot?"Exit Vehicle":"Exit Car"}
               </button>
             )}
             {r.service && (

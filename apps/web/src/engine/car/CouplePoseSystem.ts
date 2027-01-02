@@ -70,6 +70,25 @@ const _vHipLocal = new T.Vector3();
 const _vTmp = new T.Vector3();
 const _vTmp2 = new T.Vector3();
 
+function barTarget(
+  veh: T.Object3D,
+  pt: Vec3,
+  cx: number,
+  cz: number,
+  cos: number,
+  sin: number,
+  out: T.Vector3,
+) {
+  const dx = pt[0] - cx,
+    dz = pt[2] - cz;
+  return vehPointToWorld(
+    veh,
+    cx + dx * cos + dz * sin,
+    pt[1],
+    cz - dx * sin + dz * cos,
+    out,
+  );
+}
 function vehPointToWorld(
   vehRoot: T.Object3D,
   x: number,
@@ -240,12 +259,18 @@ export class CouplePoseSystem {
         ? 1
         : 0;
     this.stopFootBlend +=
-      (wantPlant - this.stopFootBlend) * (1 - Math.exp(-dt * (wantPlant ? 7 : 10)));
+      (wantPlant - this.stopFootBlend) *
+      (1 - Math.exp(-dt * (wantPlant ? 7 : 10)));
 
     // Auto passenger slow-cruise cozy lean-in (< 6 m/s) vs fast-cruise relaxed (>= 6 m/s)
     const wantAutoLean =
       input.vehicleKind === "auto"
-        ? 1 - T.MathUtils.smoothstep(speed, 4.5, AUTO_COUPLE_CONFIG.slowCruiseSpeedMs + 0.5)
+        ? 1 -
+          T.MathUtils.smoothstep(
+            speed,
+            4.5,
+            AUTO_COUPLE_CONFIG.slowCruiseSpeedMs + 0.5,
+          )
         : 0;
     this.autoLeanBlend +=
       (wantAutoLean - this.autoLeanBlend) * (1 - Math.exp(-dt * 3.8));
@@ -261,9 +286,23 @@ export class CouplePoseSystem {
     vehicleRoot.updateWorldMatrix(true, false);
 
     if (input.vehicleKind === "bike") {
-      this.updateBike(vehicleRoot, driver, passenger, input, clampedRoll, clampedPitch);
+      this.updateBike(
+        vehicleRoot,
+        driver,
+        passenger,
+        input,
+        clampedRoll,
+        clampedPitch,
+      );
     } else {
-      this.updateAuto(vehicleRoot, driver, passenger, input, clampedRoll, clampedPitch);
+      this.updateAuto(
+        vehicleRoot,
+        driver,
+        passenger,
+        input,
+        clampedRoll,
+        clampedPitch,
+      );
     }
   }
 
@@ -289,7 +328,7 @@ export class CouplePoseSystem {
         0.02;
 
     // === STEP 2: DRIVER (BF) ===
-    if (driver && driver.holder.visible) {
+    if (driver && (driver.holder.visible || passenger?.holder.visible)) {
       resetMixamoRestPose(driver.bones);
       anchorHipsToSeat(
         driver,
@@ -301,7 +340,8 @@ export class CouplePoseSystem {
       );
 
       // Lean subtly deeper under acceleration; upright slightly under gentle braking
-      const lean = cfg.driverLeanRad + accelFactor * 0.065 + breathD - pitch * 0.4;
+      const lean =
+        cfg.driverLeanRad + accelFactor * 0.065 + breathD - pitch * 0.4;
       applySpineAndClavicle(
         driver.bones,
         veh,
@@ -319,18 +359,27 @@ export class CouplePoseSystem {
       applyHeadGaze(driver.bones, veh, headPitch, headYaw, headRoll);
 
       // Handlebar wrist targets rotate subtly with front fork steerAngle
-      const barYaw = -steer * 0.55;
+      const barYaw = -clamp(steer, -0.26, 0.26) * 0.28;
       const cosB = Math.cos(barYaw);
       const sinB = Math.sin(barYaw);
-      const rotateAroundBar = (pt: Vec3, out: T.Vector3) => {
-        const dx = pt[0] - cfg.handlebarCenter[0];
-        const dz = pt[2] - cfg.handlebarCenter[2];
-        const rx = cfg.handlebarCenter[0] + dx * cosB + dz * sinB;
-        const rz = cfg.handlebarCenter[2] - dx * sinB + dz * cosB;
-        return vehPointToWorld(veh, rx, pt[1], rz, out);
-      };
-      rotateAroundBar(cfg.leftWristTarget, _vDLH);
-      rotateAroundBar(cfg.rightWristTarget, _vDRH);
+      barTarget(
+        veh,
+        cfg.leftWristTarget,
+        cfg.handlebarCenter[0],
+        cfg.handlebarCenter[2],
+        cosB,
+        sinB,
+        _vDLH,
+      );
+      barTarget(
+        veh,
+        cfg.rightWristTarget,
+        cfg.handlebarCenter[0],
+        cfg.handlebarCenter[2],
+        cosB,
+        sinB,
+        _vDRH,
+      );
       this.gizmos.driverLeftHand.copy(_vDLH);
       this.gizmos.driverRightHand.copy(_vDRH);
 
@@ -430,7 +479,7 @@ export class CouplePoseSystem {
         _vDLF,
         _vPoleL,
         1,
-        2.35,
+        2.72,
       );
       solveTwoBoneLimbIK(
         driver.bones.rightUpLeg,
@@ -440,12 +489,22 @@ export class CouplePoseSystem {
         _vDRF,
         _vPoleR,
         1,
-        2.35,
+        2.72,
       );
       vehDirToWorld(veh, 0, 0, -1, _vFwd);
       vehDirToWorld(veh, 0, 1, 0, _vUp);
-      alignFootToSurface(driver.bones.leftFoot, driver.bones.leftToe, _vFwd, _vUp);
-      alignFootToSurface(driver.bones.rightFoot, driver.bones.rightToe, _vFwd, _vUp);
+      alignFootToSurface(
+        driver.bones.leftFoot,
+        driver.bones.leftToe,
+        _vFwd,
+        _vUp,
+      );
+      alignFootToSurface(
+        driver.bones.rightFoot,
+        driver.bones.rightToe,
+        _vFwd,
+        _vUp,
+      );
 
       // === STEP 3: COMMIT LIVE DRIVER WORLD MATRICES BEFORE SOLVING PASSENGER ===
       driver.holder.updateMatrixWorld(true);
@@ -469,12 +528,12 @@ export class CouplePoseSystem {
         cfg.passengerLeanRad +
         Math.max(0, accelFactor) * 0.06 +
         breathP -
-        this.laggedPitch * 0.45;
+        this.laggedPitch * 0.12;
       applySpineAndClavicle(
         passenger.bones,
         veh,
         pLean,
-        -this.laggedRoll * 0.65,
+        -0.12 - this.laggedRoll * 0.36,
         0.04,
         0.12,
       );
@@ -493,7 +552,7 @@ export class CouplePoseSystem {
 
       // Live waist-hug hand targets parented directly to BF's live Spine1 bone!
       const anchorBone = driver?.bones.spine1 ?? driver?.bones.spine;
-      if (anchorBone && driver?.holder.visible) {
+      if (anchorBone) {
         _vPLH
           .set(...cfg.waistLeftInDriverSpine1)
           .applyMatrix4(anchorBone.matrixWorld);
@@ -531,7 +590,7 @@ export class CouplePoseSystem {
       );
 
       // Soft curved hands resting flat against the sides/front of BF's jacket
-      vehDirToWorld(veh, 0.38, -0.05, -0.92, _vFwd);
+      vehDirToWorld(veh, 0.68, -0.05, -0.74, _vFwd);
       vehDirToWorld(veh, 0.85, -0.35, 0.38, _vDown);
       alignWristToTarget(
         passenger.bones.leftHand,
@@ -539,7 +598,7 @@ export class CouplePoseSystem {
         _vFwd,
         _vDown,
       );
-      vehDirToWorld(veh, -0.38, -0.05, -0.92, _vFwd);
+      vehDirToWorld(veh, -0.68, -0.05, -0.74, _vFwd);
       vehDirToWorld(veh, -0.85, -0.35, 0.38, _vDown);
       alignWristToTarget(
         passenger.bones.rightHand,
@@ -601,10 +660,20 @@ export class CouplePoseSystem {
         1,
         2.4,
       );
-      vehDirToWorld(veh, 0, -0.1, -1, _vFwd);
+      vehDirToWorld(veh, 0, 0, -1, _vFwd);
       vehDirToWorld(veh, 0, 1, 0, _vUp);
-      alignFootToSurface(passenger.bones.leftFoot, passenger.bones.leftToe, _vFwd, _vUp);
-      alignFootToSurface(passenger.bones.rightFoot, passenger.bones.rightToe, _vFwd, _vUp);
+      alignFootToSurface(
+        passenger.bones.leftFoot,
+        passenger.bones.leftToe,
+        _vFwd,
+        _vUp,
+      );
+      alignFootToSurface(
+        passenger.bones.rightFoot,
+        passenger.bones.rightToe,
+        _vFwd,
+        _vUp,
+      );
 
       passenger.holder.updateMatrixWorld(true);
     }
@@ -642,7 +711,7 @@ export class CouplePoseSystem {
         cfg.driverScale,
       );
 
-      const dLean = cfg.driverLeanRad + breathD - pitch * 0.35;
+      const dLean = cfg.driverLeanRad + breathD - pitch * 0.13;
       applySpineAndClavicle(
         driver.bones,
         veh,
@@ -660,23 +729,12 @@ export class CouplePoseSystem {
       );
 
       // Interior auto handlebar grips (steer rotation around steering column)
-      const barYaw = -steer * 0.5;
+      const barYaw = -clamp(steer, -0.3, 0.3) * 0.14;
       const cosB = Math.cos(barYaw);
       const sinB = Math.sin(barYaw);
       const colZ = -0.61;
-      const aimBar = (pt: Vec3, out: T.Vector3) => {
-        const dx = pt[0];
-        const dz = pt[2] - colZ;
-        return vehPointToWorld(
-          veh,
-          dx * cosB + dz * sinB,
-          pt[1],
-          colZ - dx * sinB + dz * cosB,
-          out,
-        );
-      };
-      aimBar(cfg.leftWristTarget, _vDLH);
-      aimBar(cfg.rightWristTarget, _vDRH);
+      barTarget(veh, cfg.leftWristTarget, 0, colZ, cosB, sinB, _vDLH);
+      barTarget(veh, cfg.rightWristTarget, 0, colZ, cosB, sinB, _vDRH);
       this.gizmos.driverLeftHand.copy(_vDLH);
       this.gizmos.driverRightHand.copy(_vDRH);
 
@@ -758,7 +816,7 @@ export class CouplePoseSystem {
         _vDLF,
         _vPoleL,
         1,
-        2.35,
+        2.72,
       );
       solveTwoBoneLimbIK(
         driver.bones.rightUpLeg,
@@ -768,12 +826,22 @@ export class CouplePoseSystem {
         _vDRF,
         _vPoleR,
         1,
-        2.35,
+        2.72,
       );
       vehDirToWorld(veh, 0, 0, -1, _vFwd);
       vehDirToWorld(veh, 0, 1, 0, _vUp);
-      alignFootToSurface(driver.bones.leftFoot, driver.bones.leftToe, _vFwd, _vUp);
-      alignFootToSurface(driver.bones.rightFoot, driver.bones.rightToe, _vFwd, _vUp);
+      alignFootToSurface(
+        driver.bones.leftFoot,
+        driver.bones.leftToe,
+        _vFwd,
+        _vUp,
+      );
+      alignFootToSurface(
+        driver.bones.rightFoot,
+        driver.bones.rightToe,
+        _vFwd,
+        _vUp,
+      );
 
       // === STEP 3: COMMIT LIVE DRIVER MATRICES ===
       driver.holder.updateMatrixWorld(true);
@@ -785,9 +853,21 @@ export class CouplePoseSystem {
       const t = this.autoLeanBlend; // 1 = slow/stopped cozy lean-in, 0 = fast relaxed cruise
 
       // Smoothly slide GF's hips forward on the bench during slow-cruise lean-in (z: 0.74 -> 0.59)
-      const px = T.MathUtils.lerp(cfg.passengerBenchFast[0], cfg.passengerBenchSlow[0], t);
-      const py = T.MathUtils.lerp(cfg.passengerBenchFast[1], cfg.passengerBenchSlow[1], t);
-      const pz = T.MathUtils.lerp(cfg.passengerBenchFast[2], cfg.passengerBenchSlow[2], t);
+      const px = T.MathUtils.lerp(
+        cfg.passengerBenchFast[0],
+        cfg.passengerBenchSlow[0],
+        t,
+      );
+      const py = T.MathUtils.lerp(
+        cfg.passengerBenchFast[1],
+        cfg.passengerBenchSlow[1],
+        t,
+      );
+      const pz = T.MathUtils.lerp(
+        cfg.passengerBenchFast[2],
+        cfg.passengerBenchSlow[2],
+        t,
+      );
       anchorHipsToSeat(
         passenger,
         px,
@@ -799,15 +879,19 @@ export class CouplePoseSystem {
 
       // Blend warm ~32 deg forward lean + clavicle protraction (slow) <-> ~4 deg relaxed (fast)
       const pLean =
-        T.MathUtils.lerp(cfg.passengerFastLeanRad, cfg.passengerSlowLeanRad, t) +
+        T.MathUtils.lerp(
+          cfg.passengerFastLeanRad,
+          cfg.passengerSlowLeanRad,
+          t,
+        ) +
         breathP -
-        this.laggedPitch * 0.4;
+        this.laggedPitch * 0.15;
       const pClav = cfg.passengerSlowClavicleRad * t;
       applySpineAndClavicle(
         passenger.bones,
         veh,
         pLean,
-        -this.laggedRoll * 0.5,
+        -this.laggedRoll * 0.27,
         0.08 * (1 - t),
         pClav,
       );
@@ -824,17 +908,75 @@ export class CouplePoseSystem {
         this.glanceBlend * chem.idlePassengerTiltRollRad;
       applyHeadGaze(passenger.bones, veh, pHeadPitch, pHeadYaw, pHeadRoll);
 
-      // Smoothly blend both hands between divider top edge (slow) and relaxed lap/side rail (fast)
-      _vTmp.set(...cfg.fastLeftHandTarget);
-      _vTmp2.set(...cfg.dividerLeftHandTarget);
-      _vTmp.lerp(_vTmp2, t);
-      vehPointToWorld(veh, _vTmp.x, _vTmp.y, _vTmp.z, _vPLH);
+      // Passenger Leg IK: Feet flat on rear floorboard strictly behind partition Z (+0.18)
+      const pAnkleOff = passenger.bones.rawAnkleHeight * cfg.passengerScale;
+      vehPointToWorld(
+        veh,
+        cfg.rearFloorLeftSurface[0],
+        cfg.rearFloorLeftSurface[1] + pAnkleOff,
+        cfg.rearFloorLeftSurface[2],
+        _vPLF,
+      );
+      vehPointToWorld(
+        veh,
+        cfg.rearFloorRightSurface[0],
+        cfg.rearFloorRightSurface[1] + pAnkleOff,
+        cfg.rearFloorRightSurface[2],
+        _vPRF,
+      );
+      this.gizmos.passengerLeftFoot.copy(_vPLF);
+      this.gizmos.passengerRightFoot.copy(_vPRF);
 
-      _vTmp.set(...cfg.fastRightHandTarget);
-      _vTmp2.set(...cfg.dividerRightHandTarget);
-      _vTmp.lerp(_vTmp2, t);
-      vehPointToWorld(veh, _vTmp.x, _vTmp.y, _vTmp.z, _vPRH);
+      vehDirToWorld(veh, ...cfg.passengerKneePoleLeft, _vPoleL);
+      vehDirToWorld(veh, ...cfg.passengerKneePoleRight, _vPoleR);
+      solveTwoBoneLimbIK(
+        passenger.bones.leftUpLeg,
+        passenger.bones.leftLeg,
+        passenger.bones.leftFoot,
+        "leg",
+        _vPLF,
+        _vPoleL,
+        1,
+        2.72,
+      );
+      solveTwoBoneLimbIK(
+        passenger.bones.rightUpLeg,
+        passenger.bones.rightLeg,
+        passenger.bones.rightFoot,
+        "leg",
+        _vPRF,
+        _vPoleR,
+        1,
+        2.72,
+      );
+      vehDirToWorld(veh, 0, 0, -1, _vFwd);
+      vehDirToWorld(veh, 0, 1, 0, _vUp);
+      alignFootToSurface(
+        passenger.bones.leftFoot,
+        passenger.bones.leftToe,
+        _vFwd,
+        _vUp,
+      );
+      alignFootToSurface(
+        passenger.bones.rightFoot,
+        passenger.bones.rightToe,
+        _vFwd,
+        _vUp,
+      );
 
+      // Wrist supported by the live thigh. Move the contact point along
+      // the femur as she leans in, without crossing empty space.
+      const b = passenger.bones;
+      if (!b.leftUpLeg || !b.leftLeg || !b.rightUpLeg || !b.rightLeg) return;
+      const reach = 0.35 + 0.14 * t;
+      _vPLH
+        .setFromMatrixPosition(b.leftUpLeg.matrixWorld)
+        .lerp(_vTmp.setFromMatrixPosition(b.leftLeg.matrixWorld), reach)
+        .addScaledVector(_vUp, 0.093);
+      _vPRH
+        .setFromMatrixPosition(b.rightUpLeg.matrixWorld)
+        .lerp(_vTmp.setFromMatrixPosition(b.rightLeg.matrixWorld), reach)
+        .addScaledVector(_vUp, 0.093);
       this.gizmos.passengerLeftHand.copy(_vPLH);
       this.gizmos.passengerRightHand.copy(_vPRH);
 
@@ -889,52 +1031,6 @@ export class CouplePoseSystem {
         pFingerPreset,
         passenger.bones.allRestPose,
       );
-
-      // Passenger Leg IK: Feet flat on rear floorboard strictly behind partition Z (+0.18)
-      const pAnkleOff = passenger.bones.rawAnkleHeight * cfg.passengerScale;
-      vehPointToWorld(
-        veh,
-        cfg.rearFloorLeftSurface[0],
-        cfg.rearFloorLeftSurface[1] + pAnkleOff,
-        cfg.rearFloorLeftSurface[2],
-        _vPLF,
-      );
-      vehPointToWorld(
-        veh,
-        cfg.rearFloorRightSurface[0],
-        cfg.rearFloorRightSurface[1] + pAnkleOff,
-        cfg.rearFloorRightSurface[2],
-        _vPRF,
-      );
-      this.gizmos.passengerLeftFoot.copy(_vPLF);
-      this.gizmos.passengerRightFoot.copy(_vPRF);
-
-      vehDirToWorld(veh, ...cfg.passengerKneePoleLeft, _vPoleL);
-      vehDirToWorld(veh, ...cfg.passengerKneePoleRight, _vPoleR);
-      solveTwoBoneLimbIK(
-        passenger.bones.leftUpLeg,
-        passenger.bones.leftLeg,
-        passenger.bones.leftFoot,
-        "leg",
-        _vPLF,
-        _vPoleL,
-        1,
-        2.35,
-      );
-      solveTwoBoneLimbIK(
-        passenger.bones.rightUpLeg,
-        passenger.bones.rightLeg,
-        passenger.bones.rightFoot,
-        "leg",
-        _vPRF,
-        _vPoleR,
-        1,
-        2.35,
-      );
-      vehDirToWorld(veh, 0, 0, -1, _vFwd);
-      vehDirToWorld(veh, 0, 1, 0, _vUp);
-      alignFootToSurface(passenger.bones.leftFoot, passenger.bones.leftToe, _vFwd, _vUp);
-      alignFootToSurface(passenger.bones.rightFoot, passenger.bones.rightToe, _vFwd, _vUp);
 
       passenger.holder.updateMatrixWorld(true);
     }

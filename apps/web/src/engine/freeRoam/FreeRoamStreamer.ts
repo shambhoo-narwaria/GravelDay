@@ -1,3 +1,4 @@
+import { buildHome, collectHomeMaterials, PORCH } from "./SharedHome";
 import * as T from "three";
 import { VisibleProps } from "./VisibleProps";
 import {
@@ -110,13 +111,17 @@ export class FreeRoamStreamer {
           data,
           quality,
         );
+        if (k === tileKey(PORCH, this.manifest.tileSize)) {
+          buildHome(root, polygons);
+          collectHomeMaterials(root, this.builder.homeMaterials);
+        }
         // Gate rendering only. The full collidable neighbourhood stays live.
         // Include overhanging buildings and Metro spans outside the tile.
         const bounds = new T.Box3().setFromObject(root);
         root.userData.bounds = bounds;
         root.updateMatrixWorld(true);
         root.traverse((o) => {
-          o.matrixAutoUpdate = false;
+          if (!o.userData.dynamicHomePart) o.matrixAutoUpdate = false;
         });
         this.props.invalidate();
         this.loaded.set(k, {

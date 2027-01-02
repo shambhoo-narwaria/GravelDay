@@ -1,3 +1,9 @@
+import {
+  applyFingerCurlPreset,
+  collectMixamoBones,
+  type FullMixamoBones,
+} from "../car/mixamoIK";
+import type { StrikeMove } from "./FightingSkill";
 import * as T from "three";
 import { angle, clamp } from "@gravelday/shared";
 import { dispose } from "../Renderer";
@@ -36,7 +42,11 @@ const SHARED_ANIM_URLS: Record<string, string> = {
 const loadCache = new Map<CharacterRole, Promise<LoadedTemplate>>();
 const cityLoadCache = new Map<
   CharacterRole,
-  Promise<{ scene: T.Group; sharedMaterial: T.Material; animations: T.AnimationClip[] }>
+  Promise<{
+    scene: T.Group;
+    sharedMaterial: T.Material;
+    animations: T.AnimationClip[];
+  }>
 >();
 let sharedAnimsCache: Promise<T.AnimationClip[]> | undefined;
 
@@ -156,14 +166,12 @@ export async function loadCityCharacterGltf(role: CharacterRole): Promise<{
     const low = await new GLTFLoader().loadAsync(
       "/models/characters/city-" + role + ".glb",
     );
-    const source = template.scene.getObjectByProperty(
-      "isSkinnedMesh",
-      true,
-    ) as T.SkinnedMesh | undefined;
-    const actor = low.scene.getObjectByProperty(
-      "isSkinnedMesh",
-      true,
-    ) as T.SkinnedMesh | undefined;
+    const source = template.scene.getObjectByProperty("isSkinnedMesh", true) as
+      | T.SkinnedMesh
+      | undefined;
+    const actor = low.scene.getObjectByProperty("isSkinnedMesh", true) as
+      | T.SkinnedMesh
+      | undefined;
     const sharedMaterial =
       source?.material instanceof T.Material
         ? source.material
@@ -524,6 +532,15 @@ export class CharacterActor {
         }
         return { upper, fore, hand, fingers };
       };
+      for (const name of ["LeftUpLeg", "LeftLeg", "RightUpLeg", "RightLeg"]) {
+        const bone = findMixamoBone(scene, name);
+        if (bone) {
+          this.legs.push(bone);
+          this.legBase.push(new T.Quaternion());
+        }
+      }
+      this.bones = collectMixamoBones(scene);
+      this.face = findMixamoBone(scene, "Head") ?? undefined;
       this.leftArm = collectArm("Left");
       this.rightArm = collectArm("Right");
 
@@ -548,18 +565,377 @@ export class CharacterActor {
     }
   }
 
+  private bones?: FullMixamoBones;
   private torso?: T.Object3D;
   private torsoBase = new T.Quaternion();
   private leaning = false;
+  private face?: T.Object3D;
+  private gazeClock = 0;
+  private faceBase = new T.Quaternion();
+  private turned = false;
+  private legs: T.Object3D[] = [];
+  private legBase: T.Quaternion[] = [];
+  private posed = false;
+  private fist = new T.Vector3();
+  private elbow = new T.Vector3();
+  private coffeeCup?: T.Group;
+  private handWorld = new T.Vector3();
+  private ensureCoffeeCup(): T.Group {
+    if (this.coffeeCup) return this.coffeeCup;
+    const cup = new T.Group();
+    cup.name = "FilterCoffeeCup";
+    const brass = new T.MeshStandardMaterial({
+      color: 0xd9a74a,
+      metalness: 0.72,
+      roughness: 0.28,
+    });
+    const coffee = new T.MeshStandardMaterial({
+      color: 0x3b2114,
+      roughness: 0.22,
+      metalness: 0.08,
+    });
+    const body = new T.Mesh(new T.CylinderGeometry(0.036, 0.03, 0.1, 12), brass);
+    const rim = new T.Mesh(new T.CylinderGeometry(0.039, 0.036, 0.012, 12), brass);
+    rim.position.y = 0.052;
+    const brew = new T.Mesh(new T.CylinderGeometry(0.033, 0.033, 0.008, 12), coffee);
+    brew.position.y = 0.047;
+    cup.add(body, rim, brew);
+    cup.visible = false;
+    this.root.add(cup);
+    this.coffeeCup = cup;
+    return cup;
+  }
+  setCoffeeCupVisible(visible: boolean) {
+    if (!visible) {
+      if (this.coffeeCup) this.coffeeCup.visible = false;
+      return;
+    }
+    const cup = this.ensureCoffeeCup();
+    cup.visible = true;
+    this.root.updateMatrixWorld(true);
+    if (this.rightArm?.hand) {
+      this.handWorld.setFromMatrixPosition(this.rightArm.hand.matrixWorld);
+      this.root.worldToLocal(this.handWorld);
+      cup.position.copy(this.handWorld);
+      cup.position.y += 0.03;
+      cup.position.z -= 0.035;
+    } else {
+      cup.position.set(0.24, 1.15, -0.22);
+    }
+  }
+  react(tilt: number, guard: boolean, dodge: number, combatStance = 0) {
+    if (tilt > 0) {
+      this.root.rotation.x += tilt;
+      this.root.position.y += 0.05 * Math.sin(tilt);
+    } else if (dodge) {
+      this.root.rotation.z += 0.24 * Math.sin((Math.PI * dodge) / 0.3);
+    } else if (guard || combatStance > 0.05) {
+      const a = this.root.rotation.y;
+      const forward = guard ? 0.28 : 0.32;
+      const lift = guard ? 0.14 : 0.04;
+      const w = guard ? 1 : combatStance * 0.85;
+      for (let i = 0; i < 2; i++) {
+        const side = i ? "right" : "left";
+        if (!this.getShoulderWorld(side, this.fist)) continue;
+        // Lead left fist slightly further forward in boxer stance; both high when blocking
+        const reach = forward + (!guard && i === 0 ? 0.09 : 0);
+        this.fist.x -=
+          Math.sin(a) * reach + (i ? 1 : -1) * Math.cos(a) * (guard ? 0.09 : 0.13);
+        this.fist.z -=
+          Math.cos(a) * reach - (i ? 1 : -1) * Math.sin(a) * (guard ? 0.09 : 0.13);
+        this.fist.y += lift + (!guard && i === 1 ? 0.05 : 0);
+        this.applyHandHold(side, this.fist, this.elbow.set(0, -1, 0), w);
+        if (this.bones) {
+          applyFingerCurlPreset(
+            side === "left" ? this.bones.leftFingers : this.bones.rightFingers,
+            side,
+            "grip_tight",
+            this.bones.allRestPose,
+          );
+        }
+      }
+    }
+  }
+  strike(
+    yaw: number,
+    phase: number,
+    combo = 1,
+    heavy = false,
+    move: StrikeMove = heavy ? "uppercut" : combo === 3 ? "hook" : combo === 2 ? "cross" : "jab",
+  ) {
+    const sn = Math.sin(yaw),
+      cs = Math.cos(yaw);
+
+    // High front / martial-arts kick finisher (Lv 3+ Combo Hit 3)
+    if (move === "kick" && this.legs.length === 4) {
+      const snap = Math.sin(Math.PI * Math.min(1, phase * 1.12));
+      const ext = Math.sin(Math.PI * clamp((phase - 0.15) / 0.72, 0, 1));
+      for (let i = 0; i < 4; i++) {
+        this.legBase[i].copy(this.legs[i].quaternion);
+      }
+      // Drive right thigh up and snap shin straight out toward target while leaning torso back
+      this.legs[2].rotateX(-1.42 * snap);
+      this.legs[3].rotateX(0.32 * snap - 0.25 * ext);
+      this.legs[0].rotateX(0.16 * snap);
+      this.posed = true;
+      this.root.rotation.y -= 0.36 * snap;
+      this.root.rotation.x += 0.19 * snap;
+      // Raise fists into defensive martial-arts balance during the kick
+      this.react(0, false, 0, 0.9 * snap);
+      this.root.updateMatrixWorld(true);
+      return;
+    }
+
+    const left =
+      move === "jab"
+        ? this.role === "boy"
+        : move === "cross" || move === "hook" || move === "uppercut" || move === "counter"
+          ? false
+          : combo === 1
+            ? this.role === "boy"
+            : this.role === "girl";
+    const arm = left ? this.leftArm : this.rightArm;
+    const punch = Math.sin(Math.PI * phase);
+    if (!arm || !this.getShoulderWorld(left ? "left" : "right", this.fist))
+      return;
+    const side = left ? -1 : 1;
+
+    if (move === "uppercut" || move === "counter") {
+      // Crouch/wind-up early, then explosive rising uppercut drive!
+      const rise = clamp((phase - 0.16) / 0.65, 0, 1);
+      const arc = Math.sin(Math.PI * rise);
+      const dip = phase < 0.28 ? Math.sin((phase / 0.28) * Math.PI) : 0;
+      this.root.position.y -= 0.14 * dip;
+      this.root.rotation.y += side * arc * 0.56;
+      const ext = 0.22 + 0.38 * arc;
+      this.fist.x += sn * ext - side * cs * 0.06;
+      this.fist.z -= cs * ext + side * sn * 0.06;
+      this.fist.y += -0.26 * dip + 0.36 * arc;
+      this.elbow.set(side * cs * 0.25, -1, side * sn * 0.25);
+      solveTwoBoneArmIK(
+        arm.upper,
+        arm.fore,
+        arm.hand,
+        left ? "left" : "right",
+        this.fist,
+        this.elbow,
+        Math.min(1, punch * 3.2),
+        2.4,
+      );
+    } else if (move === "hook") {
+      // Sweeping wide horizontal power hook with strong torso twist
+      const sweep = Math.sin(Math.PI * phase);
+      const curve = Math.cos(Math.PI * phase);
+      this.root.rotation.y += side * sweep * 0.52;
+      const forward = 0.24 + 0.34 * sweep;
+      const lateral = side * (0.28 * Math.max(0, curve) - 0.16 * sweep);
+      this.fist.x += sn * forward + cs * lateral;
+      this.fist.z -= cs * forward - sn * lateral;
+      this.fist.y += 0.05 * sweep;
+      this.elbow.set(side * cs * 0.9, -0.25, side * sn * 0.9);
+      solveTwoBoneArmIK(
+        arm.upper,
+        arm.fore,
+        arm.hand,
+        left ? "left" : "right",
+        this.fist,
+        this.elbow,
+        Math.min(1, sweep * 3.2),
+        2.35,
+      );
+    } else {
+      // Fast crisp jab or heavy straight cross
+      const extension = 0.22 + (move === "cross" ? 0.42 : 0.34) * punch;
+      this.root.rotation.y += side * punch * (move === "cross" ? 0.34 : 0.18);
+      this.fist.x += sn * extension - side * cs * 0.07;
+      this.fist.z -= cs * extension + side * sn * 0.07;
+      this.fist.y += left ? 0.09 * punch - 0.03 : 0.03 * punch;
+      this.elbow.set(side * cs * 0.5, -0.85, side * sn * 0.5);
+      solveTwoBoneArmIK(
+        arm.upper,
+        arm.fore,
+        arm.hand,
+        left ? "left" : "right",
+        this.fist,
+        this.elbow,
+        Math.min(1, punch * 3.2),
+        2.35,
+      );
+    }
+
+    // Keep clenched fist during strike
+    if (this.bones) {
+      applyFingerCurlPreset(
+        left ? this.bones.leftFingers : this.bones.rightFingers,
+        left ? "left" : "right",
+        "grip_tight",
+        this.bones.allRestPose,
+      );
+    } else {
+      for (const finger of arm.fingers) finger.rotation.x += punch * 0.95;
+    }
+    this.root.updateMatrixWorld(true);
+  }
   plant(ground: number, jumpTime: number, bank: number, speed: number) {
-    const t = clamp(jumpTime, 0, 0.48);
-    const impact = clamp((jumpTime - 0.48) / 0.16, 0, 1);
+    const t = clamp(jumpTime, 0, 0.56);
+    const impact = clamp((jumpTime - 0.56) / 0.16, 0, 1);
     const compress = Math.sin(Math.PI * impact) * (1 - impact);
-    this.root.position.y = ground + 4.905 * t * (0.48 - t);
+    this.root.position.y = ground + 4.905 * t * (0.56 - t);
+    const lift = Math.sin((Math.PI * t) / 0.56);
+    if (this.legs.length === 4 && (lift > 0.001 || compress > 0.001)) {
+      for (let i = 0; i < 4; i++) {
+        const bone = this.legs[i];
+        this.legBase[i].copy(bone.quaternion);
+        const leading = i < 2 === (this.role === "boy");
+        bone.rotateX(
+          i % 2
+            ? -(leading ? 0.72 : 0.56) * lift - 0.32 * compress
+            : (leading ? 0.62 : 0.17) * lift + 0.16 * compress,
+        );
+      }
+      this.posed = true;
+    }
     this.root.rotation.z = clamp(bank, -0.11, 0.11);
     this.root.rotation.x = -0.014 * speed - 0.15 * compress;
   }
 
+  relax(weight: number, seatHeight: number, time: number) {
+    const side = this.role === "boy" ? 1 : -1;
+    if (seatHeight && this.legs.length === 4) {
+      this.root.position.y -= (0.94 - seatHeight) * weight;
+      for (let i = 0; i < 4; i++) {
+        const b = this.legs[i];
+        this.legBase[i].copy(b.quaternion);
+        b.rotateX((i % 2 ? -1.44 : 1.49) * weight);
+      }
+      this.posed = true;
+    }
+    this.leanIntoSeat(weight * (0.12 + 0.035 * Math.sin(time * 2 + side)));
+    this.torso?.rotateZ(-side * weight * (seatHeight ? 0.16 : 0.055));
+    if (this.face && !this.turned) {
+      this.faceBase.copy(this.face.quaternion);
+      this.turned = true;
+      this.face.rotateY(-side * weight * (0.31 + 0.21 * Math.cos(time + side)));
+      this.face.rotateZ(side * 0.09 * weight);
+    }
+  }
+
+  // Natural solo/cozy sofa sitting pose facing forward (-Z toward TV/room)
+  poseSit(weight: number, seatHeight: number, time: number) {
+    const w = clamp(weight, 0, 1);
+    if (w <= 0.001) return;
+    if (this.legs.length === 4) {
+      this.root.position.y = -(0.92 - seatHeight) * w;
+      for (let i = 0; i < 4; i++) {
+        const b = this.legs[i];
+        this.legBase[i].copy(b.quaternion);
+        b.rotateX((i % 2 ? -1.42 : 1.48) * w);
+      }
+      this.posed = true;
+    } else {
+      this.root.position.y = -(0.45 - seatHeight * 0.35) * w;
+    }
+    const phase = this.role === "boy" ? 0 : 1.4;
+    this.leanIntoSeat(w * (0.08 + 0.025 * Math.sin(time * 1.4 + phase)));
+    if (this.face && !this.turned) {
+      this.faceBase.copy(this.face.quaternion);
+      this.turned = true;
+      this.face.rotateY(0.14 * Math.sin(time * 0.55 + phase) * w);
+      this.face.rotateX(-0.04 * w);
+    }
+  }
+
+  // Relaxed face-up lying pose on the bedroom mattress (head resting on +Z pillow, feet toward -Z)
+  poseLie(weight: number, bedY: number, time: number) {
+    const w = clamp(weight, 0, 1);
+    if (w <= 0.001) return;
+    // Rotate +PI/2 around local +X so standing +Y (head) moves to +Z (pillow)
+    // and front -Z (face/chest) points +Y (up toward the ceiling).
+    this.root.position.y = (bedY + 0.13) * w;
+    this.root.rotation.x = (Math.PI / 2) * w;
+    if (this.legs.length === 4) {
+      for (let i = 0; i < 4; i++) {
+        const b = this.legs[i];
+        this.legBase[i].copy(b.quaternion);
+        // Subtle comfortable knee relaxation
+        b.rotateX((i % 2 ? -0.22 : 0.18) * w);
+      }
+      this.posed = true;
+    }
+    const phase = this.role === "boy" ? 0.6 : 0;
+    this.leanIntoSeat(w * (0.04 + 0.02 * Math.sin(time * 1.2 + phase)));
+    if (this.face && !this.turned) {
+      this.faceBase.copy(this.face.quaternion);
+      this.turned = true;
+      this.face.rotateY(0.18 * Math.sin(time * 0.4 + phase) * w);
+      this.face.rotateX(0.18 * w); // slight pillow head lift
+    }
+  }
+
+  // Animated filter coffee brewing (at counter) or sipping (holding warm brass tumbler)
+  poseCoffee(
+    time: number,
+    mode: "brew" | "sip" | "carry",
+    counterWorld?: { x: number; y: number; z: number },
+  ) {
+    if (mode === "brew" && counterWorld) {
+      const pour = 0.5 + 0.5 * Math.sin(time * 2.6);
+      this.fist.set(
+        counterWorld.x,
+        counterWorld.y + 0.08 + pour * 0.16,
+        counterWorld.z,
+      );
+      this.applyHandHold("right", this.fist, this.elbow.set(-0.8, -0.7, 0.2), 1);
+      this.setCoffeeCupVisible(true);
+      return;
+    }
+    const yaw = -this.root.rotation.y;
+    const sn = Math.sin(yaw);
+    const cs = Math.cos(yaw);
+    const baseY = this.role === "girl" ? 1.18 : 1.26;
+    if (mode === "carry") {
+      this.fist.set(
+        this.root.position.x + sn * 0.34 + cs * 0.16,
+        this.root.position.y + baseY - 0.12,
+        this.root.position.z - cs * 0.34 + sn * 0.16,
+      );
+      this.applyHandHold(
+        "right",
+        this.fist,
+        this.elbow.set(cs * 0.65, -0.85, sn * 0.65),
+        0.92,
+      );
+      this.setCoffeeCupVisible(true);
+      return;
+    }
+    // Smooth cyclical sipping: raise brass tumbler toward lips, pause, lower to chest
+    const cycle = (time * 0.45) % 1;
+    const sip =
+      cycle < 0.25
+        ? cycle / 0.25
+        : cycle < 0.58
+          ? 1
+          : cycle < 0.82
+            ? 1 - (cycle - 0.58) / 0.24
+            : 0;
+    const smoothSip = sip * sip * (3 - 2 * sip);
+    this.fist.set(
+      this.root.position.x +
+      sn * (0.31 - smoothSip * 0.08) +
+      cs * (0.14 - smoothSip * 0.09),
+      this.root.position.y + baseY - 0.08 + smoothSip * 0.3,
+      this.root.position.z -
+      cs * (0.31 - smoothSip * 0.08) +
+      sn * (0.14 - smoothSip * 0.09),
+    );
+    this.applyHandHold(
+      "right",
+      this.fist,
+      this.elbow.set(cs * 0.75, -0.75, sn * 0.75),
+      0.95,
+    );
+    this.setCoffeeCupVisible(true);
+  }
   leanIntoSeat(amount: number) {
     if (!this.glbRoot || amount <= 0) return;
     this.torso ??= findMixamoBone(this.glbRoot, "Spine") ?? undefined;
@@ -600,10 +976,19 @@ export class CharacterActor {
     dt: number,
     _glanceAt?: { x: number; z: number },
   ) {
+    if (this.face && this.turned) {
+      this.face.quaternion.copy(this.faceBase);
+      this.turned = false;
+    }
+    if (this.posed) {
+      for (let i = 0; i < 4; i++) this.legs[i].quaternion.copy(this.legBase[i]);
+      this.posed = false;
+    }
     if (this.leaning && this.torso) {
       this.torso.quaternion.copy(this.torsoBase);
       this.leaning = false;
     }
+    if (this.coffeeCup) this.coffeeCup.visible = false;
     this.root.position.set(x, 0, z);
     this.root.rotation.set(0, -yaw, 0, "YXZ");
 
@@ -632,6 +1017,24 @@ export class CharacterActor {
         else active.timeScale = 1;
       }
       this.mixer.update(dt);
+      this.gazeClock += dt;
+      // Brief eye-line exchange, with the second glance following the first.
+      if (this.face && _glanceAt && speedMs < 3 && this.emoteTimer <= 0) {
+        const dx = _glanceAt.x - x,
+          dz = _glanceAt.z - z;
+        const beat = (this.gazeClock + (this.role === "boy" ? 0.42 : 0)) % 7.2;
+        if (dx * dx + dz * dz < 3.24 && beat < 1.8) {
+          const amount = Math.sin((Math.PI * beat) / 1.8) ** 2;
+          this.faceBase.copy(this.face.quaternion);
+          this.turned = true;
+          const delta = Math.atan2(dx, -dz) - yaw;
+          this.face.rotateY(
+            -clamp(Math.atan2(Math.sin(delta), Math.cos(delta)), -0.58, 0.58) *
+            amount,
+          );
+          this.face.rotateZ((this.role === "boy" ? -0.06 : 0.112) * amount);
+        }
+      }
       return;
     }
 
@@ -679,11 +1082,13 @@ export class CharacterActor {
         poleDirWorld,
         blend,
       );
-      // Softly curl inner fingers toward palm (+X local axis) without twisting the wrist
-      const curl = blend * 0.48;
-      for (const finger of arm.fingers) {
-        finger.rotation.x += curl;
-      }
+      if (this.bones)
+        applyFingerCurlPreset(
+          side === "left" ? this.bones.leftFingers : this.bones.rightFingers,
+          side,
+          "hold_soft",
+          this.bones.allRestPose,
+        );
       this.root.updateMatrixWorld(true);
       return;
     }
@@ -722,13 +1127,12 @@ export function stepCompanionAI(
   dt: number,
   resolve: (x: number, z: number, r: number) => { x: number; z: number },
 ) {
-  // Exact side-by-side hand-holding stroll (0.56m right, 0.0m back) when walking,
-  // expanding to comfortable breathing room (0.82m right, 0.85m back) while jogging
+  // Narrow formation through doors, trailing when running.
   const sin = Math.sin(leader.yaw);
   const cos = Math.cos(leader.yaw);
   const sprinting = leader.speed > 3.3;
-  const backOffset = sprinting ? 0.85 : 0.0;
-  const sideOffset = sprinting ? 0.82 : 0.56;
+  const backOffset = sprinting ? 1.36 : 0.04;
+  const sideOffset = sprinting ? 0.82 : 0.69;
   const tx = leader.x - sin * backOffset + cos * sideOffset;
   const tz = leader.z + cos * backOffset + sin * sideOffset;
 

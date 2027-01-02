@@ -56,7 +56,9 @@ function loadRawGlbGeometry(filename: string): T.BufferGeometry {
     ? new Uint16Array(idxAcc.count)
     : new Uint32Array(idxAcc.count);
   for (let i = 0; i < idxAcc.count; i++) {
-    idxArr[i] = is16 ? buf.readUInt16LE(iOff + i * 2) : buf.readUInt32LE(iOff + i * 4);
+    idxArr[i] = is16
+      ? buf.readUInt16LE(iOff + i * 2)
+      : buf.readUInt32LE(iOff + i * 4);
   }
   geo.setIndex(new T.BufferAttribute(idxArr, 1));
   return geo;
@@ -96,7 +98,9 @@ describe("3-Tier Wheel Rigging & Sync", () => {
       expect(extractedTotal).toBe(srcTris);
       for (const w of split.wheels) {
         expect(w.usedFallbackCap).toBe(false);
-        expect(w.extractedTris).toBeGreaterThanOrEqual(MIN_EXTRACTED_WHEEL_TRIS);
+        expect(w.extractedTris).toBeGreaterThanOrEqual(
+          MIN_EXTRACTED_WHEEL_TRIS,
+        );
         expect(w.radius).toBeGreaterThan(0.3);
         expect(w.radius).toBeLessThan(0.45);
       }
@@ -106,12 +110,36 @@ describe("3-Tier Wheel Rigging & Sync", () => {
     }
   });
 
-  it("extracts clean real wheels on watertight bus, auto, scooter, and hybrid bike GLBs", () => {
+  it("keeps welded tyre shells intact on bus, auto, scooter, and hybrid bike GLBs", () => {
     const cases = [
-      { slot: "bus", file: "traffic-bus.glb", expected: 4, front: 2, tier: "cylindrical" },
-      { slot: "auto", file: "traffic-auto.glb", expected: 3, front: 1, tier: "cylindrical" },
-      { slot: "scooter", file: "ride-scooter.glb", expected: 2, front: 1, tier: "cylindrical" },
-      { slot: "bike", file: "ride-bike.glb", expected: 2, front: 1, tier: "hybrid" },
+      {
+        slot: "bus",
+        file: "traffic-bus.glb",
+        expected: 4,
+        front: 2,
+        tier: "cylindrical",
+      },
+      {
+        slot: "auto",
+        file: "traffic-auto.glb",
+        expected: 3,
+        front: 1,
+        tier: "cylindrical",
+      },
+      {
+        slot: "scooter",
+        file: "ride-scooter.glb",
+        expected: 2,
+        front: 1,
+        tier: "cylindrical",
+      },
+      {
+        slot: "bike",
+        file: "ride-bike.glb",
+        expected: 2,
+        front: 1,
+        tier: "hybrid",
+      },
     ] as const;
 
     for (const c of cases) {
@@ -121,13 +149,29 @@ describe("3-Tier Wheel Rigging & Sync", () => {
       expect(split.tier).toBe(c.tier);
       expect(split.wheels).toHaveLength(c.expected);
       expect(split.wheels.filter((w) => w.front)).toHaveLength(c.front);
-      for (const w of split.wheels) {
-        expect(w.usedFallbackCap).toBe(false);
-        expect(w.extractedTris).toBeGreaterThanOrEqual(MIN_EXTRACTED_WHEEL_TRIS);
+      expect(splitVehicleWheels(c.slot, src)).toBe(split);
+      if (c.slot !== "bike")
+        expect(split.chassisGeo.getAttribute("position").array).toEqual(
+          src.getAttribute("position").array,
+        );
+      let total = triCount(split.chassisGeo);
+      for (const part of split.wheels) {
+        if (c.slot === "bike" && part.front) {
+          expect(part.usedFallbackCap).toBe(false);
+          expect(part.extractedTris).toBeGreaterThanOrEqual(
+            MIN_EXTRACTED_WHEEL_TRIS,
+          );
+          total += triCount(part.geometry);
+          continue;
+        }
+        expect(part.extractedTris).toBe(0);
+        expect(part.usedFallbackCap).toBe(true);
+        const pos = part.geometry.getAttribute("position");
+        for (let j = 0; j < pos.count; j++)
+          expect(Math.hypot(pos.getY(j), pos.getZ(j))).toBeLessThan(
+            part.radius * 0.55,
+          );
       }
-      const total =
-        triCount(split.chassisGeo) +
-        split.wheels.reduce((s, w) => s + triCount(w.geometry), 0);
       expect(total).toBe(srcTris);
     }
   });
@@ -173,8 +217,12 @@ describe("3-Tier Wheel Rigging & Sync", () => {
     expect(w1).toHaveLength(4);
     expect(w2).toHaveLength(4);
     // Cached geometry attributes are still intact after two steal/release cycles
-    expect(first.chassisGeo.getAttribute("position").count).toBeGreaterThan(100);
-    expect(first.wheels[0].geometry.getAttribute("position").count).toBeGreaterThan(50);
+    expect(first.chassisGeo.getAttribute("position").count).toBeGreaterThan(
+      100,
+    );
+    expect(
+      first.wheels[0].geometry.getAttribute("position").count,
+    ).toBeGreaterThan(50);
   });
 
   it("syncVehicleWheels uses hero-radian scaling (0.34 / worldRadius), exact signs, and tight 2/3-wheeler steer clamps", () => {

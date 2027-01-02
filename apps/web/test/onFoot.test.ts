@@ -759,6 +759,9 @@ describe("GTA-style On-Foot Mode & Companion AI", () => {
       [],
       mockAtlas,
     );
+    expect(ctrl.nearbyCar?.kind).not.toBe("traffic");
+    passingBike.speed=7.9;
+    ctrl.step(1/60,{moveX:0,moveY:0,sprint:false},car,loaded,[passingBike],[],mockAtlas);
     expect(ctrl.nearbyCar?.kind).toBe("traffic");
     if (ctrl.nearbyCar?.kind === "traffic") {
       expect(ctrl.nearbyCar.slot).toBe("bike");

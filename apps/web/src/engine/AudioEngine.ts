@@ -297,6 +297,29 @@ export class AudioEngine {
     o.start(t + 0.035);
     o.stop(t + 0.19);
   }
+  punchWhoosh(heavy = false) {
+    const c = this.ctx;
+    if (!c || this.options.muted) return;
+    this.hiss(heavy ? 620 : 980, heavy ? 0.11 : 0.075, heavy ? 0.18 : 0.12);
+  }
+  punchHit(heavy = false, ko = false) {
+    const c = this.ctx;
+    if (!c || this.options.muted) return;
+    const t = c.currentTime;
+    // Crisp impact snap + deep chest/jaw sub-thump
+    this.hiss(ko ? 1400 : heavy ? 1900 : 2400, ko ? 0.095 : 0.055, ko ? 0.34 : heavy ? 0.26 : 0.18);
+    const o = c.createOscillator(),
+      g = c.createGain();
+    o.type = "triangle";
+    o.frequency.setValueAtTime(ko ? 160 : heavy ? 190 : 225, t);
+    o.frequency.exponentialRampToValueAtTime(ko ? 32 : 48, t + (ko ? 0.22 : 0.11));
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(ko ? 0.42 : heavy ? 0.32 : 0.22, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (ko ? 0.24 : 0.125));
+    o.connect(g).connect(this.fx);
+    o.start(t);
+    o.stop(t + (ko ? 0.25 : 0.13));
+  }
   update(car?: CarTelemetry, stone = false, cockpit = false) {
     const c = this.ctx;
     if (!c) return;

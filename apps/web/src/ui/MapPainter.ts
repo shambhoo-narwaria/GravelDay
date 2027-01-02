@@ -1,3 +1,4 @@
+import { HOME, PORCH } from "../engine/freeRoam/SharedHome";
 import { bays } from "../engine/freeRoam/CityLife";
 import { CAFE_NARWARIA_SPOT } from "../engine/freeRoam/OnFootController";
 import { nightlife } from "../engine/freeRoam/nightlife";
@@ -279,6 +280,16 @@ export function paintMap(
     c.fill();
     stroke("#10192b", 1.7);
   };
+  if (session && !session.story) {
+    dot(PORCH, 7, "#ffc664");
+    c.fillStyle = "#27190e";
+    c.beginPath();
+    c.moveTo(PORCH.x - 4 / a, PORCH.z);
+    c.lineTo(PORCH.x, PORCH.z - 4 / a);
+    c.lineTo(PORCH.x + 4 / a, PORCH.z);
+    c.fill();
+    c.fillRect(PORCH.x - 2.6 / a, PORCH.z, 5.2 / a, 3 / a);
+  }
   if (radar && session?.story) {
     for (const actor of session.story.ai.actors) {
       if (actor.role === "pace") continue;
@@ -315,6 +326,30 @@ export function paintMap(
         dot(door, radar ? 3.5 : 5.7, "#b682ff");
         if (!radar) hits.push({ ...project(door), w: 9, h: 9, place: club });
       }
+    // Distinct Emerald-Green Safehouse pin for "Our Home" — visible immediately on both
+    // initial map open, in-game full map, and live radar minimap!
+    dot(HOME, radar ? 7.4 : 10.5, "#b8ffde");
+    dot(HOME, radar ? 6.2 : 8.8, "#18d67e");
+    c.save();
+    c.translate(HOME.x, HOME.z);
+    if (radar) c.rotate(onFoot?.camYaw ?? car?.yaw ?? 0);
+    c.scale(1 / a, 1 / a);
+    c.fillStyle = "#06291a";
+    c.strokeStyle = "#06291a";
+    c.lineWidth = 1.6;
+    c.lineJoin = "round";
+    // Crisp vector house icon (pitched roof + walls + doorway)
+    c.beginPath();
+    c.moveTo(-4.8, -0.4);
+    c.lineTo(0, -4.8);
+    c.lineTo(4.8, -0.4);
+    c.closePath();
+    c.fill();
+    c.fillRect(-3.4, -0.5, 6.8, 4.7);
+    c.fillStyle = "#b8ffde";
+    c.fillRect(-1.1, 1.1, 2.2, 3.1);
+    c.restore();
+    if (!radar) hits.push({ ...project(HOME), w: 12, h: 12, place: HOME });
   }
   if (radar && destination) dot(route?.end ?? destination, 6, "#ffbc36");
   if (session?.life) {
@@ -546,6 +581,9 @@ export function paintMap(
     c.fillText(name, 0, 0, 160);
     c.restore();
     return true;
+  }
+  if (start?.name !== HOME.name && destination?.name !== HOME.name) {
+    label(HOME, "Our Home", "#7effbe", 13, 0, -18, HOME);
   }
   for (const hub of atlas.manifest.heroes) {
     if (start?.name !== hub.name && destination?.name !== hub.name)

@@ -1,3 +1,5 @@
+import { driverReaction } from "./VehicleHijack";
+import { isInsideHomeCompound } from "./SharedHome";
 import * as T from "three";
 import { StreetDanger } from "./StreetDanger";
 import { Crowd } from "./Crowd";
@@ -61,6 +63,8 @@ type Walker = XY & {
   yaw: number;
   traveled: number;
   greetUntil: number;
+  pushUntil?: number;
+  reaction?: ReturnType<typeof driverReaction>;
   nextLook: number;
   passing: number;
   chat?: Walker;
@@ -71,6 +75,20 @@ type Walker = XY & {
   hitUntil: number;
   lookX: number;
   lookZ: number;
+  hp?: number;
+  maxHp?: number;
+  brawlUntil?: number;
+  nextSwingAt?: number;
+  knockoutUntil?: number;
+};
+
+export type StrikeResult = {
+  x: number;
+  z: number;
+  ko: boolean;
+  brawler: boolean;
+  hp: number;
+  maxHp: number;
 };
 type Cop = { v: Driver; route?: Route; at: number; next: number };
 export class CityLife {
@@ -79,8 +97,8 @@ export class CityLife {
   bustProgress = 0;
   onBusted?: () => void;
   private nextWalker = 0;
-  onContact?: (speed:number)=>void;
-  private contactAfter=0;
+  onContact?: (speed: number) => void;
+  private contactAfter = 0;
   private danger = new StreetDanger();
   private walkers: Walker[] = [];
   private walkersVisible = 0;
@@ -150,6 +168,138 @@ export class CityLife {
     return near;
   }
   private speaker?: Walker;
+  private reply?: { w: Walker; target: XY; at: number };
+  onPush?: () => void;
+  aim(p: XY, yaw: number) {
+    let nearest = 4.2,
+      result = yaw;
+    for (let i = 0; i < this.walkersVisible; i++) {
+      const w = this.walkers[i];
+      if (w.knockoutUntil && w.knockoutUntil > this.time) continue;
+      const d = dist(w, p);
+      if (d >= nearest) continue;
+      const bearing = Math.atan2(w.x - p.x, p.z - w.z);
+      if (Math.cos(bearing - yaw) < 0.55) continue;
+      nearest = d;
+      result = bearing;
+    }
+    return result;
+  }
+  strike(
+    p: XY,
+    yaw: number,
+    tiles: Map<string, Loaded>,
+    power = 1,
+    reach = 1.6,
+  ): StrikeResult | null {
+    let target: Walker | undefined,
+      closest = reach + 0.18 * Math.max(0, power - 1);
+    const sn = Math.sin(yaw),
+      cs = Math.cos(yaw);
+    for (let i = 0; i < this.walkersVisible; i++) {
+      const w = this.walkers[i];
+      if (w.knockoutUntil && w.knockoutUntil > this.time) continue;
+      const d = dist(w, p);
+      if (
+        d >= closest ||
+        w.hitUntil > this.time ||
+        (w.x - p.x) * sn - (w.z - p.z) * cs < 0.42 * d
+      )
+        continue;
+      let wall = false;
+      for (const { blocks } of tiles.values())
+        if (blocks.contains({ x: (p.x + w.x) / 2, z: (p.z + w.z) / 2 })) {
+          wall = true;
+          break;
+        }
+      if (!wall) {
+        closest = d;
+        target = w;
+      }
+    }
+    if (!target) return null;
+    this.endConversation();
+    const w = target;
+    if (w.chat) {
+      w.chat.chat = undefined;
+      w.chat = undefined;
+    }
+    const isBrawler =
+      w.id % 3 === 0 ||
+      w.reaction === "confront" ||
+      (w.brawlUntil !== undefined && w.brawlUntil > this.time);
+    if (w.maxHp === undefined || w.hp === undefined || w.hp <= 0) {
+      w.maxHp = isBrawler ? 58 + (w.id % 3) * 14 : 28;
+      w.hp = w.maxHp;
+    }
+    const damage = Math.max(14, Math.round(22 * power));
+    w.hp = Math.max(0, w.hp - damage);
+    const ko = w.hp <= 0;
+
+    // Knockback along punch direction (safe against building walls & home compound)
+    const kb = ko ? 0.95 : Math.min(0.65, 0.28 * power);
+    const kx = w.x + sn * kb;
+    const kz = w.z - cs * kb;
+    let kbBlocked = isInsideHomeCompound({ x: kx, z: kz }, 0.55);
+    if (!kbBlocked) {
+      for (const { blocks } of tiles.values()) {
+        if (blocks.contains({ x: kx, z: kz })) {
+          kbBlocked = true;
+          break;
+        }
+      }
+    }
+    if (!kbBlocked) {
+      w.x = kx;
+      w.z = kz;
+    }
+
+    w.lookX = p.x;
+    w.lookZ = p.z;
+    w.wait = 0;
+    w.greetUntil = -1;
+    w.alertUntil = this.time + 4.5;
+    w.hitUntil = this.time + Math.min(0.52, 0.3 * power);
+
+    for (let i = 0; i < this.walkersVisible; i++) {
+      const a = this.walkers[i];
+      if (a === w || dist(w, a) > 12) continue;
+      a.alertUntil = this.time + 2.3;
+      a.lookX = w.x;
+      a.lookZ = w.z;
+      if (a.id % 20 < 15 && !(a.brawlUntil && a.brawlUntil > this.time)) {
+        a.fleeUntil = this.time + 1.6;
+      }
+    }
+
+    w.dir =
+      (w.x - p.x) * (w.b.x - w.a.x) + (w.z - p.z) * (w.b.z - w.a.z) > 0
+        ? 1
+        : -1;
+
+    if (ko) {
+      w.knockoutUntil = this.time + 7.5;
+      w.brawlUntil = 0;
+      w.fleeUntil = 0;
+      w.pushUntil = 0;
+      if (this.reply?.w === w) this.reply = undefined;
+    } else if (isBrawler) {
+      w.brawlUntil = this.time + 14;
+      w.fleeUntil = 0;
+      w.nextSwingAt = Math.max(w.nextSwingAt ?? 0, this.time + 0.72);
+    } else {
+      w.fleeUntil = this.time + 2.4;
+    }
+    this.heat.raise();
+    return {
+      x: w.x,
+      z: w.z,
+      ko,
+      brawler: isBrawler,
+      hp: w.hp,
+      maxHp: w.maxHp,
+    };
+  }
   talkingTo(p: XY) {
     const w = this.speaker;
     if (!w || (p.y ?? 0) >= 1.4 || dist(w, p) >= 4.5 || w.wait <= 0) return;
@@ -194,7 +344,9 @@ export class CityLife {
       z: start.z + outZ * 18 + cos * 12,
     };
     const fleeYaw = Math.atan2(end.x - start.x, -(end.z - start.z));
+    const reaction = driverReaction(opts.seed);
     const ejected: Walker = {
+      reaction,
       a: start,
       b: end,
       x: start.x,
@@ -211,7 +363,7 @@ export class CityLife {
       passing: 0,
       outside: side,
       alertUntil: this.time + 8.5,
-      fleeUntil: this.time + 7.5,
+      fleeUntil: reaction === "flee" ? this.time + 7.5 : 0,
       hitUntil: this.time + 0.52,
       lookX: opts.x,
       lookZ: opts.z,
@@ -233,13 +385,14 @@ export class CityLife {
     this.clear();
     this.burst = 0.65;
   }
-  resetStreet(){
+  resetStreet() {
     this.clear();
-    this.contactAfter=0;
+    this.contactAfter = 0;
     this.walkers.length = this.walkersVisible = 0;
     this.refresh = -1;
   }
   clear() {
+    this.reply = undefined;
     this.danger.clear();
     this.endConversation();
     this.siren = 0;
@@ -370,6 +523,7 @@ export class CityLife {
           z = a.z + (b.z - a.z) * f;
         if (this.walkers.some((w) => Math.hypot(w.x - x, w.z - z) < 4))
           continue;
+        if (isInsideHomeCompound({ x, z }, 0.75)) continue;
         let blocked = false;
         for (const { blocks, data } of tiles.values())
           if (
@@ -598,16 +752,123 @@ export class CityLife {
         }
       }
     }
+    if (this.reply && this.time >= this.reply.at) {
+      const { w, target } = this.reply;
+      this.reply = undefined;
+      const stillStanding = !(w.knockoutUntil && w.knockoutUntil > this.time);
+      if (!vehicle && stillStanding && this.walkers.includes(w) && w.fleeUntil < this.time) {
+        if (dist(target, w) < 1.62) {
+          this.onPush?.();
+          w.pushUntil = this.time + 0.34;
+        }
+        if (!(w.brawlUntil && w.brawlUntil > this.time)) {
+          w.fleeUntil = this.time + 1.5;
+        }
+      }
+    }
     this.danger.prepare(vehicle, this.flow?.playerShape);
     this.walkersVisible = this.crowd.ready
       ? Math.min(this.walkers.length, cap - this.crowd.count)
       : 0;
     if (this.speaker && !this.talkingTo(p)) this.endConversation();
     for (const [i, w] of this.walkers.entries()) {
+      const d = (p.y ?? 0) > 1.5 ? Infinity : dist(w, p);
+      // Knocked-out fighter stays down on the ground until recovery timer expires
+      if (w.knockoutUntil && w.knockoutUntil > this.time) {
+        const rem = w.knockoutUntil - this.time;
+        const elapsed = 7.5 - rem;
+        const down =
+          elapsed < 0.28
+            ? elapsed / 0.28
+            : rem < 0.55
+              ? rem / 0.55
+              : 1;
+        if (i < this.walkersVisible && d < 62) {
+          this.crowd.add(w, w.yaw, w.id, false, this.time, 0, false, 0, 0, down);
+        }
+        continue;
+      }
+
+      // Active street brawler squares up, steps into range, and telegraphs punches
+      if (w.brawlUntil && w.brawlUntil > this.time) {
+        if (vehicle || d > 16) {
+          w.brawlUntil = 0;
+        } else {
+          w.lookX = p.x;
+          w.lookZ = p.z;
+          w.alertUntil = this.time + 0.4;
+          const hit = w.hitUntil > this.time;
+          let moved = 0;
+          if (!hit && d > 1.32) {
+            const stepDist = Math.min(d - 1.25, 2.25 * dt);
+            const nx = w.x + ((p.x - w.x) / d) * stepDist;
+            const nz = w.z + ((p.z - w.z) / d) * stepDist;
+            let wallHit = isInsideHomeCompound({ x: nx, z: nz }, 0.55);
+            if (!wallHit) {
+              for (const { blocks } of tiles.values()) {
+                if (blocks.contains({ x: nx, z: nz })) {
+                  wallHit = true;
+                  break;
+                }
+              }
+            }
+            if (!wallHit) {
+              w.x = nx;
+              w.z = nz;
+              w.traveled += stepDist;
+              moved = stepDist;
+            }
+          }
+          if (
+            !hit &&
+            d <= 1.62 &&
+            !this.reply &&
+            this.time >= (w.nextSwingAt ?? 0)
+          ) {
+            w.pushUntil = this.time + 0.36;
+            this.reply = { w, target: p, at: this.time + 0.3 };
+            w.nextSwingAt = this.time + 1.35 + (w.id % 3) * 0.15;
+          }
+          const wantYaw = Math.atan2(p.x - w.x, w.z - p.z);
+          const turn = wantYaw - w.yaw;
+          w.yaw +=
+            Math.atan2(Math.sin(turn), Math.cos(turn)) *
+            (1 - Math.exp(-dt * 10));
+          const walking = moved > dt * 0.12;
+          if (i < this.walkersVisible && d < 62) {
+            this.crowd.add(
+              w,
+              w.yaw,
+              w.id,
+              walking,
+              walking ? w.traveled : this.time,
+              0,
+              false,
+              hit ? Math.min(1, (w.hitUntil - this.time) / 0.34) : 0,
+              w.pushUntil && w.pushUntil > this.time
+                ? (w.pushUntil - this.time) / 0.36
+                : 0,
+            );
+          }
+          continue;
+        }
+      }
+
       const len = dist(w.a, w.b),
         dx = (w.b.x - w.a.x) / len,
         dz = (w.b.z - w.a.z) / len;
-      const d = (p.y ?? 0) > 1.5 ? Infinity : dist(w, p);
+      if (w.reaction && this.time > w.hitUntil) {
+        const until =
+          w.alertUntil - 8.5 + (w.reaction === "confront" ? 1.4 : 2.5);
+        if (w.reaction === "confront" && !vehicle && d < 2.6) {
+          w.brawlUntil = this.time + 14;
+          w.nextSwingAt = this.time + 0.6;
+          w.reaction = undefined;
+        } else if (this.time >= until) {
+          w.fleeUntil = this.time + 4;
+          w.reaction = undefined;
+        } else if (w.reaction === "confront") w.pushUntil = this.time + 0.22;
+      }
       const risk = this.danger.check(w, this.time);
       if (risk) {
         const source = this.danger.source;
@@ -627,16 +888,17 @@ export class CityLife {
           w.wait = 0;
         }
         if (risk === 3 && (!w.hitUntil || this.time > w.hitUntil + 0.45)) {
-          if(vehicle && this.time>=this.contactAfter){
-            this.onContact?.(Math.hypot(vehicle.vx,vehicle.vz));
-            this.contactAfter=this.time+.38;
+          if (vehicle && this.time >= this.contactAfter) {
+            this.onContact?.(Math.hypot(vehicle.vx, vehicle.vz));
+            this.contactAfter = this.time + 0.38;
           }
           w.hitUntil = this.time + 0.34;
           w.fleeUntil = this.time + 1.48;
         }
       }
       const alert = w.alertUntil > this.time,
-        running = w.fleeUntil > this.time,
+        running =
+          w.fleeUntil > this.time && !(w.pushUntil && w.pushUntil > this.time),
         hit = w.hitUntil > this.time;
       const startled =
         alert ||
@@ -676,12 +938,14 @@ export class CityLife {
       const side = w.dodge;
       let x = w.a.x + dx * w.along * len - dz * side,
         z = w.a.z + dz * w.along * len + dx * side;
-      let blocked = false;
-      for (const { blocks } of tiles.values())
-        if (blocks.contains({ x, z })) {
-          blocked = true;
-          break;
-        }
+      let blocked = isInsideHomeCompound({ x, z }, 0.55);
+      if (!blocked) {
+        for (const { blocks } of tiles.values())
+          if (blocks.contains({ x, z })) {
+            blocked = true;
+            break;
+          }
+      }
       if (!blocked && this.flow) {
         const hitParkedCar = (car: {
           x: number;
@@ -694,11 +958,19 @@ export class CityLife {
         }) => {
           if (Math.abs((car.y ?? 0) - (p.y ?? 0)) > 2) return false;
           const halfLen =
-            (car.length ?? (car.kind === "bus" ? 9.4 : car.kind === "auto" ? 2.5 : car.kind === "bike" ? 1.9 : 4.2)) *
+            (car.length ??
+              (car.kind === "bus"
+                ? 9.4
+                : car.kind === "auto"
+                  ? 2.5
+                  : car.kind === "bike"
+                    ? 1.9
+                    : 4.2)) *
               0.5 +
             0.35;
           const halfW =
-            (car.radius ?? (car.kind === "bus" ? 1.3 : car.kind === "bike" ? 0.55 : 0.96)) +
+            (car.radius ??
+              (car.kind === "bus" ? 1.3 : car.kind === "bike" ? 0.55 : 0.96)) +
             0.35;
           const dxCar = x - car.x;
           const dzCar = z - car.z;
@@ -708,7 +980,10 @@ export class CityLife {
           const sideCar = dxCar * cosCar + dzCar * sinCar;
           return Math.abs(alongCar) < halfLen && Math.abs(sideCar) < halfW;
         };
-        if (this.flow.parkedPlayerCar && hitParkedCar(this.flow.parkedPlayerCar)) {
+        if (
+          this.flow.parkedPlayerCar &&
+          hitParkedCar(this.flow.parkedPlayerCar)
+        ) {
           blocked = true;
         } else {
           for (const ep of this.flow.extraParked) {
@@ -722,14 +997,28 @@ export class CityLife {
       if (blocked) {
         // Keep the character visible at their last safe position. Run along
         // the pavement if a shop wall prevents the sideways step.
-        const oldSide=(w.z-w.a.z)*dx-(w.x-w.a.x)*dz;
-        const test={x:w.a.x+dx*w.along*len-dz*oldSide,z:w.a.z+dz*w.along*len+dx*oldSide};
-        w.dodge=oldSide;
-        x=test.x;z=test.z;
-        for(const {blocks} of tiles.values()) if(blocks.contains(test)){
-          w.dir*=-1;w.wait=.2;
-          w.along=((w.x-w.a.x)*dx+(w.z-w.a.z)*dz)/len;
-          x=w.x;z=w.z;break;
+        const oldSide = (w.z - w.a.z) * dx - (w.x - w.a.x) * dz;
+        const test = {
+          x: w.a.x + dx * w.along * len - dz * oldSide,
+          z: w.a.z + dz * w.along * len + dx * oldSide,
+        };
+        w.dodge = oldSide;
+        x = test.x;
+        z = test.z;
+        let testBlocked = isInsideHomeCompound(test, 0.55);
+        if (!testBlocked) {
+          for (const { blocks } of tiles.values())
+            if (blocks.contains(test)) {
+              testBlocked = true;
+              break;
+            }
+        }
+        if (testBlocked) {
+          w.dir *= -1;
+          w.wait = 0.2;
+          w.along = ((w.x - w.a.x) * dx + (w.z - w.a.z) * dz) / len;
+          x = w.x;
+          z = w.z;
         }
       }
       const moved = Math.hypot(w.x - x, w.z - z);
@@ -738,15 +1027,16 @@ export class CityLife {
       w.x = x;
       w.z = z;
       const face = startled || greeting || w === this.speaker ? p : w.chat;
-      const yaw = alert && (!running||hit)
-        ? Math.atan2(w.lookX-x,z-w.lookZ)
-        : face && !running
-        ? Math.atan2(face.x - x, z - face.z)
-        : w.homeYaw !== undefined && !running && moved < dt * 0.12
-          ? w.homeYaw
-          : moved > dt * 0.12
-            ? movementYaw
-            : Math.atan2(dx * w.dir, -dz * w.dir);
+      const yaw =
+        alert && (!running || hit)
+          ? Math.atan2(w.lookX - x, z - w.lookZ)
+          : face && !running
+            ? Math.atan2(face.x - x, z - face.z)
+            : w.homeYaw !== undefined && !running && moved < dt * 0.12
+              ? w.homeYaw
+              : moved > dt * 0.12
+                ? movementYaw
+                : Math.atan2(dx * w.dir, -dz * w.dir);
       const turn = yaw - w.yaw;
       w.yaw +=
         Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 8));
@@ -760,7 +1050,10 @@ export class CityLife {
           walking ? w.traveled : this.time,
           greeting ? 1 - (w.greetUntil - this.time) / 2.4 : 0,
           running,
-          hit ? (w.hitUntil - this.time) / 0.34 : 0,
+          hit ? Math.min(1, (w.hitUntil - this.time) / 0.34) : 0,
+          w.pushUntil && w.pushUntil > this.time
+            ? (w.pushUntil - this.time) / 0.31
+            : 0,
         );
     }
     this.crowd.end();

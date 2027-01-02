@@ -1,4 +1,5 @@
 import { pubFronts, venueAtlas } from "./PubFronts";
+import { disposeHomeFromTile } from "./SharedHome";
 import { nightlife } from "./nightlife";
 import {
   churchApproaches,
@@ -27,6 +28,7 @@ import { StreetFurniture } from "./StreetFurniture";
 import { RoadLighting } from "../RoadLighting";
 import type { MoodState } from "../moodPresets";
 import {
+  deckHeight,
   extent,
   pointIn,
   nearest,
@@ -36,7 +38,28 @@ import {
   type CityTile,
   type Line,
   type Facade,
+  type Road,
 } from "./mapData";
+
+export function shouldKeepFlyoverParapetPoint(
+  road: Road,
+  otherElevated: readonly Road[],
+  x: number,
+  y: number,
+  z: number,
+): boolean {
+  for (const other of otherElevated) {
+    if (other === road) continue;
+    const q = nearest(other.p, { x, z });
+    // Suppress concrete/yellow parapet walls wherever this edge sits inside or
+    // tightly merges with another elevated flyover deck at matching elevation.
+    if (q.distance < other.widthM * 0.5 + 0.65) {
+      const otherY = deckHeight(other, q);
+      if (Math.abs(otherY - y) < 1.65) return false;
+    }
+  }
+  return true;
+}
 
 const paint: Record<Facade, number> = {
   glass_tower: 0x538fa6,
@@ -251,6 +274,7 @@ export class CityTileBuilder {
           dist(h.sign, { x, z }) > 11,
       );
     const surfaceRoads = churchApproaches(data.roads);
+    const elevatedRoads = surfaceRoads.filter((other) => !!other.heights);
     for (const r of surfaceRoads) {
       const { p, widthM: w } = r,
         major = w >= 11,
@@ -311,7 +335,10 @@ export class CityTileBuilder {
         }
         if (j) {
           const a = road.pos.length / 3 - 4;
-          if (r.heights && Math.max(lift, r.heights[j / 2 - 1]) > 0.15) {
+          const isElevated = !!(
+            r.heights && Math.max(lift, r.heights[j / 2 - 1]) > 0.15
+          );
+          if (isElevated) {
             // Reuse the edge coordinates of the paved strip to keep seams closed.
             const edge = (v: number, dy: number, color: number) =>
               flat.vertex(
@@ -322,18 +349,78 @@ export class CityTileBuilder {
                 0,
                 color,
               );
-            for (const side of [0, 1]) {
-              const i = a + side;
+            const emitParapetSpan = (
+              x0: number,
+              y0: number,
+              z0: number,
+              x1: number,
+              y1: number,
+              z1: number,
+              stripeColor: number,
+            ) => {
               for (const [lo, hi, tint] of [
                 [-0.72, 0.02, 0x717680],
                 [0.02, 0.68, 0xb2b3ab],
-                [0.68, 0.82, j % 4 ? 0xf7b534 : 0x242b39],
+                [0.68, 0.82, stripeColor],
               ]) {
-                edge(i, lo, tint);
-                edge(i + 2, lo, tint);
-                edge(i + 2, hi, tint);
-                edge(i, hi, tint);
+                flat.vertex(x0, y0 + lo, z0, 0, 0, tint);
+                flat.vertex(x1, y1 + lo, z1, 0, 0, tint);
+                flat.vertex(x1, y1 + hi, z1, 0, 0, tint);
+                flat.vertex(x0, y0 + hi, z0, 0, 0, tint);
                 flat.face();
+              }
+            };
+            const stripeColor = j % 4 ? 0xf7b534 : 0x242b39;
+            for (const side of [0, 1]) {
+              const i0 = (a + side) * 3;
+              const i1 = (a + side + 2) * 3;
+              const x0 = road.pos[i0],
+                y0 = road.pos[i0 + 1],
+                z0 = road.pos[i0 + 2];
+              const x1 = road.pos[i1],
+                y1 = road.pos[i1 + 1],
+                z1 = road.pos[i1 + 2];
+              const segLen = Math.hypot(x1 - x0, z1 - z0);
+              const mx = (x0 + x1) * 0.5,
+                mz = (z0 + z1) * 0.5;
+              const nearOthers = elevatedRoads.filter(
+                (other) =>
+                  other !== r &&
+                  nearest(other.p, { x: mx, z: mz }).distance <
+                    other.widthM * 0.5 + segLen * 0.5 + 2.5,
+              );
+              if (nearOthers.length === 0) {
+                emitParapetSpan(x0, y0, z0, x1, y1, z1, stripeColor);
+              } else {
+                const steps = Math.max(1, Math.min(12, Math.ceil(segLen / 1.8)));
+                for (let step = 0; step < steps; step++) {
+                  const t0 = step / steps;
+                  const t1 = (step + 1) / steps;
+                  const tm = (t0 + t1) * 0.5;
+                  const smx = x0 + (x1 - x0) * tm;
+                  const smy = y0 + (y1 - y0) * tm;
+                  const smz = z0 + (z1 - z0) * tm;
+                  if (
+                    !shouldKeepFlyoverParapetPoint(
+                      r,
+                      nearOthers,
+                      smx,
+                      smy,
+                      smz,
+                    )
+                  ) {
+                    continue;
+                  }
+                  emitParapetSpan(
+                    x0 + (x1 - x0) * t0,
+                    y0 + (y1 - y0) * t0,
+                    z0 + (z1 - z0) * t0,
+                    x0 + (x1 - x0) * t1,
+                    y0 + (y1 - y0) * t1,
+                    z0 + (z1 - z0) * t1,
+                    stripeColor,
+                  );
+                }
               }
             }
             for (const v of [a, a + 1, a + 3, a + 2]) edge(v, -0.72, 0x454651);
@@ -354,7 +441,10 @@ export class CityTileBuilder {
               lastPier = meters;
             }
           }
-          shoulder.indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+          // Never extrude ground-level cobblestone sidewalks onto elevated flyovers!
+          if (!isElevated) {
+            shoulder.indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+          }
           road.indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
         }
       }
@@ -436,6 +526,8 @@ export class CityTileBuilder {
     );
     if (!simple) this.furniture.build(root, data, this.hubs, g, boxes, lights);
     for (const [i, b] of data.buildings.entries()) {
+      // The walkable home replaces just this ISRO Road residential footprint.
+      if(b.p[0]===-3495.6 && b.p[1]===684.5)continue;
       let p = cleanRing(b.p);
       const { minX: x, maxX: u, minZ: z, maxZ: v } = extent(p);
       if (simple && Math.max(u - x, v - z) < 28) {
@@ -519,6 +611,22 @@ export class CityTileBuilder {
           const pitch = h / (rows * 8),
             stone = i % 2 ? 0xdecdb1 : 0xcac8c0;
           const residential = style === "residential" || style === "apartment";
+          // Recessed teak doors and sunshades on low-rise homes. Reuse the
+          // facade batch and avoid any ground-level collision footprint.
+          if(residential && h<=13 && w>=5 && j%8===0 && i%3===0){
+            boxes.push([cx,1.14,cz,1.34,2.28,.15,angle,0x653e31],
+              [cx,2.48,cz,2.1,.14,.96,angle,0xa9563e],
+              [cx,2.21,cz,.75,.16,.18,angle,0xddac72]);
+            if(high && w>=8){
+              for(const sign of [-1,1]){
+                const offset=2.03*sign;
+                const wx=cx+Math.cos(angle)*offset,wz=cz-Math.sin(angle)*offset;
+                boxes.push([wx,1.5,wz,1.44,1.15,.14,angle,0x29474c],
+                  [wx,2.17,wz,1.72,.12,.65,angle,0xc58c68],
+                  [wx,1.5,wz,.055,1.15,.18,angle,0xc89d77]);
+              }
+            }
+          }
           const bays =
             style === "glass_tower" ? Math.min(7, Math.floor(w / 4.2)) : 1;
           if (high && bays >= 2)
@@ -1076,6 +1184,10 @@ export class CityTileBuilder {
     g: Graphics,
   ) {
     this.lighting.update(s, pos, yaw, beams, g);
+    for(const m of this.homeMaterials){
+      if(m instanceof T.MeshStandardMaterial)m.emissive.setRGB(.075*s.lamps,.039*s.lamps,.014*s.lamps);
+      else m.color.setRGB(1,.99-.065*s.lamps,.98-.135*s.lamps);
+    }
     if (this.pubs) {
       const friday = T.MathUtils.smoothstep(s.neon, 0.73, 1);
       this.queue.visible = friday > 0.5;
@@ -1097,8 +1209,11 @@ export class CityTileBuilder {
     for (const m of this.boards) m.color.setScalar(0.82 + s.neon * 0.86);
     this.water.emissiveIntensity = 0.1 + s.lamps * 0.83;
   }
+  readonly homeMaterials=new Set<T.MeshStandardMaterial|T.MeshBasicMaterial>();
   unload(root: T.Group) {
+    disposeHomeFromTile(root, this.homeMaterials);
     for (const child of root.children) {
+      if (child.userData.home) continue;
       if (child instanceof T.LineSegments) child.geometry.dispose();
       if (!(child instanceof T.Mesh)) continue;
       if (child instanceof T.InstancedMesh) child.dispose();

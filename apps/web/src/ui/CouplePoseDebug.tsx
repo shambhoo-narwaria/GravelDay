@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { loadSharedCarGlb } from "../engine/car/HeroCarBuilder";
+import { createBorrowedVehicleMesh } from "../engine/freeRoam/Traffic";
 import { cloneCharacterScene } from "../engine/freeRoam/CharacterActor";
 import { collectMixamoBones } from "../engine/car/mixamoIK";
 import {
@@ -238,15 +238,16 @@ export default function CouplePoseDebug() {
     void (async () => {
       try {
         const [bikeGlb, autoGlb, boyRes, girlRes] = await Promise.all([
-          loadSharedCarGlb("ride-bike.glb"),
-          loadSharedCarGlb("traffic-auto.glb"),
+          createBorrowedVehicleMesh("bike"),
+          createBorrowedVehicleMesh("auto"),
           cloneCharacterScene("boy"),
           cloneCharacterScene("girl"),
         ]);
         if (disposed) return;
 
-        bikeMesh = bikeGlb.clone(true);
-        autoMesh = autoGlb.clone(true);
+        if (!bikeGlb || !autoGlb) throw Error("Missing ride geometry");
+        bikeMesh = bikeGlb;
+        autoMesh = autoGlb;
         autoMesh.visible = false;
         vehicleHost.add(bikeMesh, autoMesh);
 
@@ -301,6 +302,42 @@ export default function CouplePoseDebug() {
               ctrlRef.current?.setGizmos(v);
             },
             setPreset: applyPreset,
+            // Sample skinned shoe vertices only on explicit test requests.
+            soleErrors: () => {
+              const errors: number[] = [];
+              for (const rig of [boyRig, girlRig]) {
+                if (!rig) continue;
+                const point = new T.Vector3(),
+                  feet = [rig.bones.leftFoot!, rig.bones.rightFoot!];
+                const low = [Infinity, Infinity];
+                rig.holder.updateWorldMatrix(true, true);
+                rig.scene.traverse((obj) => {
+                  if (!(obj instanceof T.SkinnedMesh)) return;
+                  const indices = obj.geometry.getAttribute("skinIndex"),
+                    weights = obj.geometry.getAttribute("skinWeight");
+                  const ids = feet.map((f) =>
+                    obj.skeleton.bones.indexOf(f as T.Bone),
+                  );
+                  for (let i = 0; i < indices.count; i++)
+                    for (let j = 0; j < 4; j++) {
+                      const side = ids.indexOf(indices.getComponent(i, j));
+                      if (side < 0 || weights.getComponent(i, j) < 0.35)
+                        continue;
+                      obj
+                        .getVertexPosition(i, point)
+                        .applyMatrix4(obj.matrixWorld);
+                      low[side] = Math.min(low[side], point.y);
+                    }
+                });
+                for (let i = 0; i < 2; i++)
+                  errors.push(
+                    low[i] -
+                      feet[i].getWorldPosition(point).y +
+                      rig.bones.rawAnkleHeight * rig.scene.scale.y,
+                  );
+              }
+              return errors;
+            },
             getMetrics: () => {
               const drv = curSwapped ? girlRig : boyRig;
               const pax = curSwapped ? boyRig : girlRig;
@@ -368,13 +405,18 @@ export default function CouplePoseDebug() {
       }
 
       controls.update();
+      const ride = curKind === "bike" ? bikeMesh : autoMesh;
+      if (ride)
+        for (const w of ride.userData.wheels)
+          w.spin.rotation.x -= (STATE_INPUTS[curState].speedMs * dt) / w.radius;
       renderer.render(scene, camera);
     };
     loop();
 
     const onResize = () => {
       if (!container) return;
-      camera.aspect = container.clientWidth / Math.max(1, container.clientHeight);
+      camera.aspect =
+        container.clientWidth / Math.max(1, container.clientHeight);
       camera.updateProjectionMatrix();
       renderer.setSize(container.clientWidth, container.clientHeight);
     };
@@ -400,7 +442,10 @@ export default function CouplePoseDebug() {
         fontFamily: '"Inter Variable", system-ui, sans-serif',
       }}
     >
-      <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />
+      <div
+        ref={mountRef}
+        style={{ position: "absolute", inset: "min(22vh, 162px) 0 0" }}
+      />
       <div
         style={{
           position: "absolute",

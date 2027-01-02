@@ -1,3 +1,4 @@
+import {PORCH, HOME} from "./SharedHome";
 import { texture, type Graphics } from "../Renderer";
 import {
   dist,
@@ -156,6 +157,7 @@ export function streetscape({
   const lots = polygons.map((p) => ({ ...extent(p), p }));
   const used: (XY & { radius: number })[] = [];
   function clear(p: XY, radius: number) {
+    if(Math.abs(p.x-PORCH.x)<5.8+radius && p.z>HOME.z && p.z<PORCH.z+12+radius)return false;
     const { x, z } = p,
       tx = x - Math.floor(x / tileSize) * tileSize,
       tz = z - Math.floor(z / tileSize) * tileSize;

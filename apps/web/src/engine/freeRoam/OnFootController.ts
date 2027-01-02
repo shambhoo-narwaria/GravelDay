@@ -1,3 +1,22 @@
+import { takeover, stage } from "./VehicleHijack";
+import { fight, MeleeCombatSystem } from "./MeleeCombatSystem";
+import { Recovery, impulse } from "./GroundedPhysics";
+import { rooms, roomAt, DRIVEWAY, type Room } from "./Safehouse";
+import {
+  GirlHomeRoutine,
+  HOME_SPOTS,
+  resolveHomePrompt,
+  toWorld,
+  type BoyHomeActivity,
+  type HomeActionKind,
+} from "./HomeLife";
+import {
+  FRONT_DOOR_INSIDE,
+  FRONT_DOOR_OUTSIDE,
+  HOME,
+  PORCH,
+  setHomeInteriorVisible,
+} from "./SharedHome";
 import { fleet, portal } from "./FleetProfile";
 import * as T from "three";
 import { angle, clamp, type Vehicle } from "@gravelday/shared";
@@ -98,6 +117,7 @@ export type NearbyVenue = {
   x: number;
   z: number;
   isCafeNarwaria: boolean;
+  homeAction?: HomeActionKind;
 };
 
 const WALK_SPEED = 2.75;
@@ -148,12 +168,339 @@ export class OnFootController {
   onPullOut?: (v: NearbyVehicle) => void;
   onApproach?: (v: NearbyVehicle) => void;
   onBoard?: (v: NearbyVehicle) => void;
+  onHomeDoor?: (action: "enter" | "exit") => void;
+  onHomeCoffeeReady?: () => void;
   onChirp?: () => void;
   onLand?: () => void;
   avoid?: (p: XY) => void;
   stamina = 1;
   private tired = false;
   private hop = 1;
+  private attack = 0;
+  readonly melee = new MeleeCombatSystem();
+  readonly recovery = new Recovery();
+  readonly partnerRecovery = new Recovery();
+  touchGuard = false;
+  onAim?: (p: XY, yaw: number) => number;
+  evade() {
+    if (
+      this.phase !== "on_foot" ||
+      this.room ||
+      this.attack ||
+      this.hop < 0.72 ||
+      this.recovery.remaining ||
+      !this.melee.evade()
+    )
+      return;
+    this.handHoldBlend = 0;
+    this.vx = -8 * Math.sin(this.camYaw);
+    this.vz = 8 * Math.cos(this.camYaw);
+  }
+  private leftJab = false;
+  get nextFighter() {
+    return !this.leftJab;
+  }
+  private facing = 0;
+  private atHome = 0;
+  private homeDoorCooldown = 0;
+  insideHome = false;
+  boyActivity: BoyHomeActivity = "roaming";
+  private boyActivityTimer = 0;
+  private boyActivityBlend = 0;
+  private boySipTimer = 0;
+  readonly girlRoutine = new GirlHomeRoutine();
+  get canAskGirlCoffee() {
+    return (
+      this.insideHome &&
+      !this.girlRoutine.requestedByBoy &&
+      this.girlRoutine.activity !== "making_coffee" &&
+      this.girlRoutine.activity !== "serving_coffee"
+    );
+  }
+  enterHomeInterior() {
+    this.insideHome = true;
+    this.homeDoorCooldown = 1.0;
+    this.scene = undefined;
+    this.boyActivity = "roaming";
+    this.boyActivityTimer = 0;
+    this.boyActivityBlend = 0;
+    this.boySipTimer = 0;
+    this.atHome = this.coffee = 0;
+    this.holdingHands = false;
+    this.handHoldBlend = 0;
+    this.vx = this.vz = 0;
+    this.boy.x = FRONT_DOOR_INSIDE.x;
+    this.boy.z = FRONT_DOOR_INSIDE.z;
+    this.boy.yaw = Math.PI;
+    this.boy.speed = 0;
+    this.girl.x = FRONT_DOOR_INSIDE.x + 0.65;
+    this.girl.z = FRONT_DOOR_INSIDE.z + 0.15;
+    this.girl.yaw = Math.PI;
+    this.girl.speed = 0;
+    this.girlRoutine.reset(this.girl);
+    this.camYaw = Math.PI;
+    this.camPitch = 0.22;
+    setHomeInteriorVisible(true);
+    this.boyActor.update(this.boy.x, this.boy.z, this.boy.yaw, 0, 0, this.girl);
+    this.girlActor.update(this.girl.x, this.girl.z, this.girl.yaw, 0, 0, this.boy);
+  }
+  exitHomeInterior() {
+    this.insideHome = false;
+    this.homeDoorCooldown = 1.0;
+    this.scene = undefined;
+    this.boyActivity = "roaming";
+    this.boyActivityTimer = 0;
+    this.boyActivityBlend = 0;
+    this.boySipTimer = 0;
+    this.atHome = this.coffee = 0;
+    this.vx = this.vz = 0;
+    this.boy.x = FRONT_DOOR_OUTSIDE.x;
+    this.boy.z = FRONT_DOOR_OUTSIDE.z;
+    this.boy.yaw = 0;
+    this.boy.speed = 0;
+    this.girl.x = FRONT_DOOR_OUTSIDE.x + 0.68;
+    this.girl.z = FRONT_DOOR_OUTSIDE.z + 0.15;
+    this.girl.yaw = 0;
+    this.girl.speed = 0;
+    this.camYaw = 0;
+    this.camPitch = 0.2;
+    setHomeInteriorVisible(false);
+    this.boyActor.update(this.boy.x, this.boy.z, this.boy.yaw, 0, 0, this.girl);
+    this.girlActor.update(this.girl.x, this.girl.z, this.girl.yaw, 0, 0, this.boy);
+  }
+  standUpBoy() {
+    if (this.boyActivity === "sitting_sofa") {
+      const exit = toWorld(HOME_SPOTS.sofaExitBoy);
+      this.boy.x = exit.x;
+      this.boy.z = exit.z;
+      this.boy.yaw = HOME_SPOTS.sofaExitBoy.yaw;
+    } else if (this.boyActivity === "lying_bed") {
+      const exit = toWorld(HOME_SPOTS.bedExitBoy);
+      this.boy.x = exit.x;
+      this.boy.z = exit.z;
+      this.boy.yaw = HOME_SPOTS.bedExitBoy.yaw;
+    }
+    this.boyActivity = "roaming";
+    this.boyActivityTimer = 0;
+    this.boyActivityBlend = 0;
+    this.boySipTimer = 0;
+    this.vx = this.vz = this.boy.speed = 0;
+  }
+  sitBoyOnSofa() {
+    if (!this.insideHome) return;
+    const spot = toWorld(HOME_SPOTS.sofaBoy);
+    this.boy.x = spot.x;
+    this.boy.z = spot.z;
+    this.boy.yaw = HOME_SPOTS.sofaBoy.yaw;
+    this.boy.speed = 0;
+    this.vx = this.vz = 0;
+    this.boyActivity = "sitting_sofa";
+    this.boyActivityTimer = 0;
+    this.boyActivityBlend = 0;
+    this.stamina = 1;
+    this.tired = false;
+  }
+  lieBoyOnBed() {
+    if (!this.insideHome) return;
+    const spot = toWorld(HOME_SPOTS.bedBoy);
+    this.boy.x = spot.x;
+    this.boy.z = spot.z;
+    this.boy.yaw = HOME_SPOTS.bedBoy.yaw;
+    this.boy.speed = 0;
+    this.vx = this.vz = 0;
+    this.boyActivity = "lying_bed";
+    this.boyActivityTimer = 0;
+    this.boyActivityBlend = 0;
+    this.boySipTimer = 0;
+    this.stamina = 1;
+    this.tired = false;
+  }
+  makeBoyCoffee() {
+    if (!this.insideHome) return;
+    const spot = toWorld(HOME_SPOTS.kitchenBoy);
+    this.boy.x = spot.x;
+    this.boy.z = spot.z;
+    this.boy.yaw = HOME_SPOTS.kitchenBoy.yaw;
+    this.boy.speed = 0;
+    this.vx = this.vz = 0;
+    this.boyActivity = "making_coffee";
+    this.boyActivityTimer = 0;
+    this.boyActivityBlend = 0;
+    this.boySipTimer = 0;
+  }
+  giveBoyCoffee() {
+    this.stamina = 1;
+    this.tired = false;
+    if (!this.insideHome) return;
+    if (this.boyActivity === "sitting_sofa") {
+      // Enjoy sipping coffee right on the sofa!
+      this.boySipTimer = 6.0;
+    } else if (this.boyActivity === "roaming") {
+      this.vx = this.vz = this.boy.speed = 0;
+      this.boyActivity = "drinking_coffee";
+      this.boyActivityTimer = 0;
+      this.boyActivityBlend = 1;
+    }
+  }
+  askGirlForCoffee(): boolean {
+    if (!this.insideHome) return false;
+    return this.girlRoutine.requestCoffee(this.girl);
+  }
+  handsEnabled = true;
+  scene?: Room;
+  private elapsed = 0;
+  private cameraTarget = new T.Vector3();
+  get room() {
+    return this.ground < 1
+      ? roomAt(this.boy.x - PORCH.x, this.boy.z - PORCH.z)
+      : undefined;
+  }
+  get canHold() {
+    return (
+      this.phase === "on_foot" &&
+      !this.attack &&
+      !this.scene &&
+      this.boy.speed < 3.3 &&
+      dist(this.boy, this.girl) < 1.6
+    );
+  }
+  standUp() {
+    if (this.scene && this.elapsed > 0.4 && this.active) {
+      const seat = this.scene !== "kitchen",
+        spot = rooms[this.scene];
+      const x = PORCH.x + spot.x - (seat ? 0 : 0.22),
+        z = PORCH.z + spot.z - (seat ? 0.65 : 0);
+      this.boy.x = x - (seat ? 0.36 : 0);
+      this.girl.x = x + (seat ? 0.36 : 0);
+      this.boy.z = z - (seat ? 0 : 0.39);
+      this.girl.z = z + (seat ? 0 : 0.39);
+      this.boy.yaw = this.girl.yaw = this.camYaw = seat ? 0 : Math.PI / 2;
+    }
+    this.scene = undefined;
+    this.atHome = this.coffee = 0;
+    this.elapsed = 0;
+  }
+  private together(dt: number) {
+    if (!this.scene) return;
+    this.elapsed += dt;
+    const t = this.elapsed,
+      seat = this.scene !== "kitchen",
+      spot = rooms[this.scene];
+    const x = PORCH.x + spot.x,
+      z = PORCH.z + spot.z;
+    const w = Math.min(1, t * 1.6);
+    for (let i = 0; i < 2; i++) {
+      const a = i ? this.girlActor : this.boyActor,
+        body = i ? this.girl : this.boy;
+      const side = i ? 1 : -1;
+      const tx = x + (seat ? side * 0.285 : 0),
+        tz = z + (seat ? 0 : side * 0.39);
+      const yaw = seat ? -side * 0.08 : Math.PI / 2 - side * 0.32;
+      a.update(
+        body.x + (tx - body.x) * w,
+        body.z + (tz - body.z) * w,
+        body.yaw + angle(yaw - body.yaw) * w,
+        0,
+        dt,
+      );
+      a.relax(
+        w * w * (3 - 2 * w),
+        this.scene === "bedroom" ? 0.91 : seat ? 0.66 : 0,
+        t,
+      );
+    }
+    if (seat) {
+      if (this.girlActor.getShoulderWorld("right", this.boyHandTarget)) {
+        this.boyHandTarget.y += 0.03;
+        this.boyHandTarget.x -= 0.09;
+        this.boyHandTarget.z += 0.025;
+        this.boyActor.applyHandHold(
+          "right",
+          this.boyHandTarget,
+          this.boyPole.set(0, -0.3, 1),
+          w,
+        );
+      }
+      this.girlActor.applyHandHold(
+        "left",
+        this.girlHandTarget.set(
+          x - 0.11,
+          this.scene === "bedroom" ? 1.03 : 0.77,
+          z - 0.32,
+        ),
+        this.girlPole.set(0.3, -1, 0),
+        w,
+      );
+    } else {
+      const pour = 0.5 + 0.5 * Math.sin(t * 1.8);
+      this.boyActor.applyHandHold(
+        "right",
+        this.boyHandTarget.set(x + 0.7, 1.12 + pour * 0.22, z - 0.13),
+        this.boyPole.set(-1, -0.6, 0),
+        w,
+      );
+      this.girlActor.applyHandHold(
+        "left",
+        this.girlHandTarget.set(x + 0.69, 1.14, z + 0.12),
+        this.girlPole.set(-1, -0.6, 0),
+        w,
+      );
+    }
+  }
+  onStrike?: (p: XY, yaw: number, power: number, reach: number) => boolean;
+  onSwing?: (heavy: boolean) => void;
+  private stanceBlend = 0;
+  startStrike(partner: boolean, heavy = false) {
+    if (
+      this.insideHome ||
+      this.room ||
+      this.recovery.remaining ||
+      this.melee.dodge > 0
+    )
+      return false;
+    if (this.attack > 0 && this.attack <= fight.buffer) {
+      this.melee.queued = Number(partner) + 2 * Number(heavy);
+      return true;
+    }
+    const cost = this.melee.tier.staminaCost;
+    if (
+      this.phase !== "on_foot" ||
+      this.attack > 0 ||
+      this.coffee > 0 ||
+      this.hop < 0.72 ||
+      this.ground > 1.4 ||
+      this.stamina < cost
+    )
+      return false;
+    this.leftJab = partner;
+    this.melee.begin(heavy, partner);
+    this.onSwing?.(this.melee.heavy || this.melee.move === "kick");
+    this.facing =
+      this.onAim?.(partner ? this.girl : this.boy, this.camYaw) ?? this.camYaw;
+    this.attack = this.melee.duration;
+    if (!partner && this.facing !== this.camYaw) {
+      this.vx = Math.sin(this.facing) * 4.4;
+      this.vz = -Math.cos(this.facing) * 4.4;
+    }
+    this.stamina = Math.max(0, this.stamina - cost);
+    this.handHoldBlend = 0;
+    this.idle = 0;
+    return true;
+  }
+  restAtHome() {
+    if (this.phase !== "on_foot" || this.attack > 0 || this.hop < 0.72) return;
+    this.stamina = 1;
+    this.tired = false;
+    this.melee.reset();
+    this.touchGuard = this.touchSprint = false;
+    this.scene = this.room;
+    this.elapsed = 0;
+    this.vx = this.vz = this.boy.speed = this.girl.speed = 0;
+    this.handHoldBlend = 0;
+    this.holdingHands = false;
+    this.atHome = this.coffee = 3.6;
+    this.idle = 0;
+  }
   private idle = 0;
   coffee = 0;
   ground = 0;
@@ -179,7 +526,12 @@ export class OnFootController {
     cam.updateProjectionMatrix();
   }
   jump() {
-    if (this.phase === "on_foot" && this.hop >= 0.64) {
+    if (
+      this.phase === "on_foot" &&
+      this.hop >= 0.73 &&
+      !this.attack &&
+      !this.atHome
+    ) {
       this.hop = 0;
       this.coffee = 0;
     }
@@ -192,7 +544,10 @@ export class OnFootController {
   }
   private closing = [0, 0];
   get canCancel() {
-    return this.phase === "entering" && this.clock < 0.59;
+    return (
+      this.phase === "entering" &&
+      stage(this.clock, this.boarding?.kind === "traffic") === "approach"
+    );
   }
   cancel() {
     if (this.canCancel) {
@@ -269,12 +624,40 @@ export class OnFootController {
     this.lookDelta.y += dyRad;
   }
 
+  coasting = false;
+  bail(car: Vehicle, loaded: Map<string, Loaded>) {
+    if (
+      this.active ||
+      this.cooldown > 0 ||
+      Math.abs(car.speedMs) < takeover.bail ||
+      car.y > 1.4
+    )
+      return false;
+    if (!this.exitCar(car, loaded, true)) return false;
+    this.coasting = true;
+    this.phase = "on_foot";
+    this.boyActor.root.visible = this.girlActor.root.visible = true;
+    Object.assign(this.boy, this.doors![0]);
+    Object.assign(this.girl, this.doors![1]);
+    const x = Math.sin(car.yaw),
+      z = -Math.cos(car.yaw),
+      s = Math.sign(car.forwardSpeedKmh) || 1;
+    this.recovery.impact(x * s - Math.cos(car.yaw) * 0.45, z * s - x * 0.45, 7);
+    this.partnerRecovery.impact(
+      x * s + Math.cos(car.yaw) * 0.45,
+      z * s + x * 0.45,
+      6,
+    );
+    this.melee.hit(Math.min(32, Math.abs(car.speedMs) * 1.3));
+    this.cooldown = 1.9;
+    return true;
+  }
   canExit(car: Vehicle) {
     return !this.active && this.cooldown <= 0 && Math.abs(car.speedKmh) <= 14;
   }
 
-  exitCar(car: Vehicle, loaded: Map<string, Loaded>): boolean {
-    if (!this.canExit(car)) return false;
+  exitCar(car: Vehicle, loaded: Map<string, Loaded>, bailing = false): boolean {
+    if (!bailing && !this.canExit(car)) return false;
 
     const blocked = (x: number, z: number) => this.isPointBlocked(x, z, loaded);
     const boySpot = this.slot
@@ -354,9 +737,20 @@ export class OnFootController {
       this.phase !== "on_foot" ||
       this.cooldown > 0 ||
       !this.nearbyCar ||
-      this.hop < 0.48
+      this.attack > 0 ||
+      this.atHome > 0 ||
+      this.hop < 0.56
     )
       return null;
+    if (
+      this.coasting ||
+      this.recovery.remaining ||
+      (this.nearbyCar.kind === "traffic" &&
+        Math.abs(this.nearbyCar.driver.speed) > takeover.maxSpeed)
+    )
+      return null;
+    this.handHoldBlend = 0;
+    this.holdingHands = false;
     const v = (this.boarding = this.nearbyCar);
     if (v.kind === "traffic") {
       v.driver.boarding = true;
@@ -432,16 +826,16 @@ export class OnFootController {
     if (
       entering &&
       this.boarding?.kind === "traffic" &&
-      before < 0.34 &&
-      this.clock >= 0.34
+      before < takeover.eject &&
+      this.clock >= takeover.eject
     ) {
       this.boyActor.triggerEmote(0.5);
       this.onPullOut?.(this.boarding);
     }
     if (
       entering &&
-      before < 0.59 &&
-      this.clock >= 0.59 &&
+      before < takeover.board &&
+      this.clock >= takeover.board &&
       this.boarding &&
       this.boarding.kind !== "player"
     )
@@ -512,6 +906,11 @@ export class OnFootController {
         : 1 - t;
       actor.root.position.y = this.ground - 0.43 * crouch;
       actor.leanIntoSeat(crouch);
+      if (this.approaching === "bike" || this.approaching === "scooter") {
+        const swing = Math.sin(Math.PI * crouch);
+        actor.root.position.y += 0.33 * swing;
+        actor.root.rotation.z += (i ? 1 : -1) * 0.27 * swing;
+      }
       if (this.approaching === "bus") {
         actor.root.position.y = this.ground + 1.1 * crouch;
         actor.root.position.x += Math.cos(p.yaw) * 0.95 * crouch;
@@ -532,12 +931,26 @@ export class OnFootController {
     }
   }
   reset() {
+    this.coasting = false;
+    this.insideHome = false;
+    this.boyActivity = "roaming";
+    this.boyActivityTimer = 0;
+    this.boyActivityBlend = 0;
+    this.boySipTimer = 0;
+    this.homeDoorCooldown = 0;
+    setHomeInteriorVisible(false);
     this.releaseTraffic();
     this.closing.fill(0);
     this.phase = "driving";
     this.boarding = undefined;
     this.coffee = this.blendTime = this.flash = this.cooldown = 0;
     this.hop = 1;
+    this.standUp();
+    this.attack = 0;
+    this.melee.reset();
+    this.recovery.reset();
+    this.partnerRecovery.reset();
+    this.touchGuard = false;
     this.bank = this.partnerBank = this.vx = this.vz = 0;
     this.group.visible = false;
     this.nearbyCar = null;
@@ -684,7 +1097,7 @@ export class OnFootController {
 
     // Street parked vehicles (autos, sedans, bikes, buses)
     for (const v of parked) {
-      if (v.detach === undefined && v.parked) continue;
+      if (v.stolen || (v.detach === undefined && v.parked)) continue;
       if (v.kind === "bus") {
         pushCapsule(v.x, v.z, v.yaw, 3.4, 1.28);
         continue;
@@ -739,6 +1152,10 @@ export class OnFootController {
     this.lastBump = Math.max(0, this.lastBump - dt);
     if (!this.active) return;
 
+    this.melee.tick(dt);
+    if (this.melee.freeze > 0) return;
+    this.recovery.tick(dt);
+    this.partnerRecovery.tick(dt);
     // Apply camera look (mouse drag / touch drag / keys)
     const lx = (input.lookX ?? 0) + this.lookDelta.x;
     const ly = (input.lookY ?? 0) + this.lookDelta.y;
@@ -755,12 +1172,20 @@ export class OnFootController {
     // Combine keyboard + mobile virtual joystick
     let mx = clamp(input.moveX + this.touchMove.x, -1, 1);
     let my = clamp(input.moveY + this.touchMove.y, -1, 1);
+    if (this.recovery.remaining > 0.32 || this.melee.dodge > 0) mx = my = 0;
     const mag = Math.hypot(mx, my);
     if (mag > 1) {
       mx /= mag;
       my /= mag;
     }
 
+    if (this.scene) {
+      if (mag > 0.08) this.standUp();
+      else {
+        this.together(dt);
+        return;
+      }
+    }
     if (this.canCancel && mag > 0.08) this.cancel();
     if (this.phase === "entering" || this.phase === "exiting") {
       this.transition(dt);
@@ -768,6 +1193,7 @@ export class OnFootController {
     }
     if (mag > 0.08) this.coffee = 0;
     this.coffee = Math.max(0, this.coffee - dt);
+    this.homeDoorCooldown = Math.max(0, this.homeDoorCooldown - dt);
     if (this.coffee > 0) this.camYaw += dt * 0.47;
     const sprinting =
       (input.sprint || this.touchSprint) && !this.tired && mag > 0.08;
@@ -778,10 +1204,10 @@ export class OnFootController {
     );
     if (!this.stamina) this.tired = true;
     else if (this.stamina > 0.28) this.tired = false;
-    if (this.hop < 0.48 && this.hop + dt >= 0.48) this.onLand?.();
+    if (this.hop < 0.56 && this.hop + dt >= 0.56) this.onLand?.();
     this.hop += dt;
     this.idle = mag > 0.08 ? 0 : this.idle + dt;
-    if (this.idle > 4 && dist(this.boy, this.girl) < 2) {
+    if (this.idle > 9 && dist(this.boy, this.girl) < 2) {
       this.celebrateAtVenue();
       this.idle = -4;
     }
@@ -793,30 +1219,77 @@ export class OnFootController {
 
     const previousX = this.boy.x,
       previousZ = this.boy.z;
+    if (this.boySipTimer > 0) {
+      this.boySipTimer = Math.max(0, this.boySipTimer - dt);
+    }
+    if (this.insideHome && this.boyActivity !== "roaming") {
+      this.boyActivityTimer += dt;
+      this.boyActivityBlend = Math.min(1, this.boyActivityBlend + dt * 2.6);
+      if (mag > 0.12 && this.boyActivityTimer > 0.22) {
+        this.standUpBoy();
+      } else if (
+        this.boyActivity === "making_coffee" &&
+        this.boyActivityTimer >= 2.6
+      ) {
+        this.boyActivity = "drinking_coffee";
+        this.boyActivityTimer = 0;
+        this.stamina = 1;
+        this.tired = false;
+      } else if (
+        this.boyActivity === "drinking_coffee" &&
+        this.boyActivityTimer >= 5.5
+      ) {
+        this.boyActivity = "roaming";
+        this.boyActivityTimer = 0;
+      }
+    }
+    const boyStationaryHome =
+      this.insideHome && this.boyActivity !== "roaming";
     // World-space momentum is independent of facing, so reversing first
     // brakes through zero instead of swinging around in a tight circle.
-    const airborne = this.hop < 0.48;
-    const response = airborne ? 1.8 : mag > 0.08 ? (sprinting ? 12.5 : 19) : 11;
+    const airborne = this.hop < 0.56;
+    const response =
+      this.melee.dodge > 0
+        ? 6
+        : airborne
+          ? 1.8
+          : mag > 0.08
+            ? sprinting
+              ? 12.5
+              : 19
+            : 11;
     const gain = 1 - Math.exp(-response * dt);
     const sin = Math.sin(this.camYaw),
       cos = Math.cos(this.camYaw);
-    const speed = maxSpeed * clamp((mag - 0.08) / 0.92, 0, 1);
+    const speed = boyStationaryHome
+      ? 0
+      : maxSpeed * clamp((mag - 0.08) / 0.92, 0, 1);
     const norm = speed / Math.min(1, mag || 1);
     const tx = (sin * my + cos * mx) * norm;
     const tz = (-cos * my + sin * mx) * norm;
-    const dx = tx * dt + ((this.vx - tx) * gain) / response;
-    const dz = tz * dt + ((this.vz - tz) * gain) / response;
-    this.vx += (tx - this.vx) * gain;
-    this.vz += (tz - this.vz) * gain;
+    const dx = boyStationaryHome
+      ? 0
+      : tx * dt + ((this.vx - tx) * gain) / response;
+    const dz = boyStationaryHome
+      ? 0
+      : tz * dt + ((this.vz - tz) * gain) / response;
+    this.vx = boyStationaryHome ? 0 : this.vx + (tx - this.vx) * gain;
+    this.vz = boyStationaryHome ? 0 : this.vz + (tz - this.vz) * gain;
     if (speed > 0) {
       const turn = angle(Math.atan2(tx, -tz) - this.boy.yaw);
       this.bank -= clamp(turn, -1, 1) * dt * this.boy.speed * 0.18;
       this.boy.yaw += turn * (1 - Math.exp(-dt * (airborne ? 5 : 13)));
     }
-    Object.assign(
-      this.boy,
-      resolve(previousX + dx, previousZ + dz, PLAYER_RADIUS),
-    );
+    if (!boyStationaryHome) {
+      Object.assign(
+        this.boy,
+        resolve(
+          previousX + dx + this.recovery.x * dt,
+          previousZ + dz + this.recovery.z * dt,
+          PLAYER_RADIUS,
+        ),
+      );
+    }
 
     const deck = deckAt(this.walkRoads(loaded), this.boy, this.boy.yaw);
     if (
@@ -853,7 +1326,8 @@ export class OnFootController {
           const maxRate = (sprinting ? 2.0 : 1.55) * speedFactor;
           const lateralWeight = clamp(Math.abs(mx) * 1.15, 0.35, 1);
           const step = clamp(
-            yawDiff * (1 - Math.exp(-dt * (sprinting ? 3.2 : 2.4) * lateralWeight)),
+            yawDiff *
+              (1 - Math.exp(-dt * (sprinting ? 3.2 : 2.4) * lateralWeight)),
             -maxRate * dt,
             maxRate * dt,
           );
@@ -910,6 +1384,16 @@ export class OnFootController {
         );
         person.x = pushed.x;
         person.z = pushed.z;
+        if (this.lastBump <= 0) {
+          const strength = impulse(v.speed, v.kind);
+          (person === this.boy ? this.recovery : this.partnerRecovery).impact(
+            dx,
+            dz,
+            strength,
+          );
+          if (person === this.boy && strength > 2.5)
+            this.melee.hit(strength * 2.5);
+        }
         v.speed = Math.min(v.speed, 1.5);
         if (this.lastBump <= 0) {
           this.lastBump = 0.7;
@@ -945,7 +1429,14 @@ export class OnFootController {
       bz = this.boy.z - car.z;
     const lateral = gx * cs + gz * sn,
       along = gx * sn - gz * cs;
-    if (
+    if (this.insideHome) {
+      // Inside our home, the girl moves independently (lying on bed, sitting on sofa,
+      // making filter coffee, or bringing coffee when asked) while the boy roams freely.
+      this.girlRoutine.step(this.girl, this.boy, dt, () => {
+        this.giveBoyCoffee();
+        this.onHomeCoffeeReady?.();
+      });
+    } else if (
       lateral * (bx * cs + bz * sn) < 0 &&
       Math.abs(along) <
         (this.slot ? fleet[this.slot].length / 2 + 0.74 : 2.78) &&
@@ -969,6 +1460,15 @@ export class OnFootController {
       );
     } else stepCompanionAI(this.girl, this.boy, dt, resolve);
 
+    if (this.partnerRecovery.remaining)
+      Object.assign(
+        this.girl,
+        resolve(
+          this.girl.x + this.partnerRecovery.x * dt,
+          this.girl.z + this.partnerRecovery.z * dt,
+          PLAYER_RADIUS,
+        ),
+      );
     this.avoid?.(this.girl);
     if (this.ground > 0.6) {
       const under = deckAt(
@@ -991,6 +1491,43 @@ export class OnFootController {
       -0.1,
       0.1,
     );
+    if (this.atHome > 0) {
+      if (mag > 0.08) this.coffee = 0;
+      this.atHome = mag > 0.08 ? 0 : Math.max(0, this.atHome - dt);
+      const face = Math.atan2(
+        this.girl.x - this.boy.x,
+        this.boy.z - this.girl.z,
+      );
+      this.boy.yaw += angle(face - this.boy.yaw) * (1 - Math.exp(-dt * 9));
+      this.girl.yaw +=
+        angle(face + Math.PI - this.girl.yaw) * (1 - Math.exp(-dt * 9));
+    }
+    if (this.attack > 0) {
+      const actor = this.leftJab ? this.girl : this.boy;
+      actor.yaw = this.facing;
+      if (
+        this.attack > this.melee.duration * 0.5 &&
+        this.attack - dt <= this.melee.duration * 0.5
+      ) {
+        if (
+          this.onStrike?.(
+            actor,
+            this.facing,
+            this.melee.power,
+            this.melee.reach,
+          )
+        ) {
+          this.flash = this.melee.heavy ? 0.22 : 0.14;
+          this.melee.freeze = this.melee.heavy ? 0.075 : 0.05;
+        }
+      }
+      this.attack = Math.max(0, this.attack - dt);
+      if (!this.attack && this.melee.queued >= 0) {
+        const q = this.melee.queued;
+        this.melee.queued = -1;
+        this.startStrike(!!(q % 2), q >= 2);
+      }
+    }
     // Update 3D skeletal actors
     this.boyActor.update(
       this.boy.x,
@@ -1024,19 +1561,114 @@ export class OnFootController {
       this.partnerBank,
       partnerSpeed,
     );
-    // Hold hands smoothly when strolling side-by-side without Shift (release when jogging or stopped)
+    if (this.attack > 0)
+      (this.leftJab ? this.girlActor : this.boyActor).strike(
+        this.facing,
+        1 - this.attack / this.melee.duration,
+        this.melee.combo,
+        this.melee.heavy,
+        this.melee.move,
+      );
+    if (this.atHome > 0) {
+      const affection = Math.sin((this.atHome * Math.PI) / 3.6);
+      this.boyActor.leanIntoSeat(affection * 0.32);
+      this.girlActor.leanIntoSeat(affection * 0.38);
+    }
+    const wantStance =
+      !this.insideHome &&
+      this.melee.inStance &&
+      !this.attack &&
+      !this.melee.guard &&
+      this.boy.speed < 3.4;
+    this.stanceBlend = clamp(
+      this.stanceBlend + (wantStance ? 1 : -1) * dt * 6,
+      0,
+      1,
+    );
+    this.boyActor.react(
+      this.recovery.tilt,
+      this.melee.guard && !this.attack,
+      this.melee.dodge,
+      this.stanceBlend,
+    );
+    this.girlActor.react(this.partnerRecovery.tilt, false, 0);
+
+    // Apply independent indoor poses (sofa sitting, bed lying, filter coffee brewing/sipping)
+    if (this.insideHome) {
+      const counterWorld = {
+        x: PORCH.x + HOME_SPOTS.kitchenCounter.x,
+        y: HOME_SPOTS.kitchenCounter.y,
+        z: PORCH.z + HOME_SPOTS.kitchenCounter.z,
+      };
+      if (this.boyActivity === "sitting_sofa") {
+        this.boyActor.poseSit(
+          this.boyActivityBlend,
+          HOME_SPOTS.sofaBoy.seatY,
+          this.boyActivityTimer,
+        );
+        if (this.boySipTimer > 0) {
+          this.boyActor.poseCoffee(6 - this.boySipTimer, "sip");
+        }
+      } else if (this.boyActivity === "lying_bed") {
+        this.boyActor.poseLie(
+          this.boyActivityBlend,
+          HOME_SPOTS.bedBoy.bedY,
+          this.boyActivityTimer,
+        );
+      } else if (this.boyActivity === "making_coffee") {
+        this.boyActor.poseCoffee(this.boyActivityTimer, "brew", counterWorld);
+      } else if (this.boyActivity === "drinking_coffee") {
+        this.boyActor.poseCoffee(this.boyActivityTimer, "sip");
+      }
+
+      const ga = this.girlRoutine.activity;
+      if (ga === "lying_bed") {
+        this.girlActor.poseLie(
+          this.girlRoutine.blend,
+          HOME_SPOTS.bedGirl.bedY,
+          this.girlRoutine.timer,
+        );
+      } else if (ga === "sitting_sofa") {
+        this.girlActor.poseSit(
+          this.girlRoutine.blend,
+          HOME_SPOTS.sofaGirl.seatY,
+          this.girlRoutine.timer,
+        );
+      } else if (ga === "making_coffee") {
+        const mode =
+          this.girlRoutine.requestedByBoy || this.girlRoutine.timer < 5.5
+            ? "brew"
+            : "sip";
+        this.girlActor.poseCoffee(
+          this.girlRoutine.timer,
+          mode,
+          mode === "brew" ? counterWorld : undefined,
+        );
+      } else if (ga === "serving_coffee") {
+        this.girlActor.poseCoffee(this.girlRoutine.timer, "carry");
+      }
+    }
+
+    // Hold hands smoothly when strolling side-by-side outside without Shift
     const pairDx = this.girl.x - this.boy.x;
     const pairDz = this.girl.z - this.boy.z;
     const pairDist = Math.hypot(pairDx, pairDz);
     const aligned =
-      this.hop > 0.63 && Math.abs(angle(this.boy.yaw - this.girl.yaw)) < 0.75;
+      this.hop > 0.72 && Math.abs(angle(this.boy.yaw - this.girl.yaw)) < 0.75;
     const wantHold =
+      !this.insideHome &&
+      !this.melee.active &&
+      !this.recovery.remaining &&
+      !this.partnerRecovery.remaining &&
+      !this.melee.guard &&
+      !this.attack &&
+      !this.atHome &&
       !sprinting &&
-      this.boy.speed > 0.15 &&
+      this.handsEnabled &&
       this.boy.speed < 3.3 &&
       this.girl.speed < 3.45 &&
       pairDist >= 0.46 &&
-      pairDist <= 1.05 &&
+      pairDist <= 0.82 &&
       aligned;
     const blendRate = wantHold ? 4.5 : aligned && !sprinting ? 6 : 13;
     this.handHoldBlend = clamp(
@@ -1089,7 +1721,7 @@ export class OnFootController {
       this.claspPos.z += fwdZ * (0.07 + swing);
       this.claspPos.y =
         (this.boyShoulder.y + this.girlShoulder.y) * 0.5 -
-        0.51 +
+        0.45 +
         Math.abs(swing) * 0.22;
 
       // Place each wrist naturally above the palm clasp so palms (Middle1) touch cleanly
@@ -1143,7 +1775,9 @@ export class OnFootController {
     for (const ev of extraVehicles) {
       if (Math.abs(this.ground - ev.y) > 1.2) continue;
       const reach =
-        ev.kind === "personal" ? 3.7 : TRAFFIC_VEHICLE_SPECS[ev.slot].doorRadius;
+        ev.kind === "personal"
+          ? 3.7
+          : TRAFFIC_VEHICLE_SPECS[ev.slot].doorRadius;
       const d = dist(this.boy, ev);
       if (d <= reach && (!closest || d < closest.distance - 0.35)) {
         closest =
@@ -1171,14 +1805,11 @@ export class OnFootController {
       }
     }
     for (const v of parkedCars) {
-      if (this.ground > 1 || !v.parked || !v.detach) continue;
+      if (this.ground > 1 || !v.parked || v.stolen || !v.detach) continue;
       const slot = selectTrafficGlbSlot(v);
       const spec = TRAFFIC_VEHICLE_SPECS[slot];
       const d = dist(this.boy, v);
-      if (
-        d <= spec.doorRadius &&
-        (!closest || d < closest.distance - 0.35)
-      ) {
+      if (d <= spec.doorRadius && (!closest || d < closest.distance - 0.35)) {
         closest = {
           kind: "parked",
           label: spec.label,
@@ -1194,8 +1825,11 @@ export class OnFootController {
     for (const v of trafficCars) {
       const slot = selectTrafficGlbSlot(v);
       const spec = TRAFFIC_VEHICLE_SPECS[slot];
-      const maxHijackSpeed = slot === "bike" || slot === "scooter" ? 10.5 : 6.5;
-      if (v.speed > maxHijackSpeed || Math.abs(this.ground - (v.y ?? 0)) > 1.2)
+      const maxHijackSpeed = takeover.maxSpeed;
+      if (
+        Math.abs(v.speed) > maxHijackSpeed ||
+        Math.abs(this.ground - (v.y ?? 0)) > 1.2
+      )
         continue;
       const d = dist(this.boy, v);
       if (d <= spec.doorRadius && (!closest || d < closest.distance - 0.35)) {
@@ -1261,6 +1895,58 @@ export class OnFootController {
         }
       }
     }
+    // Seamless walk-through home doorway (both auto walk-in/out AND pressing E work).
+    // Placed right before venue detection so teleporting updates boy/girl & nearbyVenue
+    // cleanly on the same frame without stride/follow spikes.
+    if (this.phase === "on_foot" && !this.scene && this.homeDoorCooldown <= 0) {
+      if (
+        !this.insideHome &&
+        this.ground < 1 &&
+        Math.abs(this.boy.x - PORCH.x) <= 0.95 &&
+        this.boy.z >= PORCH.z + 1.45 &&
+        this.boy.z <= PORCH.z + 2.25 &&
+        (tz > 0.15 || dz > 0.005)
+      ) {
+        if (this.onHomeDoor) this.onHomeDoor("enter");
+        else this.enterHomeInterior();
+      } else if (
+        this.insideHome &&
+        Math.abs(this.boy.x - PORCH.x) <= 0.95 &&
+        this.boy.z >= PORCH.z + 2.65 &&
+        this.boy.z <= PORCH.z + 3.28 &&
+        (tz < -0.15 || dz < -0.005)
+      ) {
+        if (this.onHomeDoor) this.onHomeDoor("exit");
+        else this.exitHomeInterior();
+      }
+    }
+    if (this.insideHome) {
+      const prompt = resolveHomePrompt(
+        this.boy,
+        this.girl,
+        this.boyActivity,
+        this.girlRoutine,
+      );
+      if (prompt) {
+        venue = {
+          ...HOME,
+          x: prompt.x,
+          z: prompt.z,
+          action: prompt.action,
+          homeAction: prompt.kind,
+          isCafeNarwaria: false,
+        };
+      }
+    } else if (this.ground < 1 && dist(this.boy, FRONT_DOOR_OUTSIDE) < 3.6) {
+      venue = {
+        ...HOME,
+        ...FRONT_DOOR_OUTSIDE,
+        action: "Enter Home",
+        isCafeNarwaria: false,
+      };
+    } else if (dist(this.boy, DRIVEWAY) < 3) {
+      venue = { ...HOME, ...DRIVEWAY, action: "Garage", isCafeNarwaria: false };
+    }
     this.nearbyVenue = venue;
   }
 
@@ -1271,20 +1957,51 @@ export class OnFootController {
     dt: number,
     snap = false,
   ) {
+    if (this.scene) {
+      const spot = rooms[this.scene],
+        x = PORCH.x + spot.x,
+        z = PORCH.z + spot.z;
+      const swing = 0.38 * Math.sin(this.elapsed * 0.32);
+      if (this.scene === "kitchen")
+        this.cameraTarget.set(x - 1.76, 1.84, z - 1.45 + swing);
+      else
+        this.cameraTarget.set(
+          x + swing,
+          1.64,
+          z - (this.scene === "bedroom" ? 1.66 : 2.25),
+        );
+      camera.position.lerp(this.cameraTarget, 1 - Math.exp(-dt * 6));
+      camera.lookAt(x, this.scene === "lounge" ? 1.05 : 1.31, z);
+      camera.fov = 63;
+      camera.updateProjectionMatrix();
+      return;
+    }
     const sin = Math.sin(this.camYaw);
     const cos = Math.cos(this.camYaw);
-    // Center smoothly on the couple midpoint (70% boy / 30% girl) when close so both stay
-    // framed cleanly from EVERY 360° angle (behind, front face-on, left, right, high)
+    // Center on the boy inside our home (since the girl roams independently between rooms),
+    // and smoothly frame the couple midpoint outside when strolling close together.
     const coupleDist = Math.hypot(
       this.girl.x - this.boy.x,
       this.girl.z - this.boy.z,
     );
-    const pairBlend = coupleDist < 3.6 ? 0.32 * (1 - coupleDist / 4.2) : 0;
+    const pairBlend =
+      !this.insideHome && coupleDist < 3.6 ? 0.32 * (1 - coupleDist / 4.2) : 0;
     const lookX = this.boy.x + (this.girl.x - this.boy.x) * pairBlend;
-    const lookY = this.ground + 1.44;
-    const lookZ = this.boy.z + (this.girl.z - this.boy.z) * pairBlend;
+    const lookY =
+      this.ground +
+      (this.insideHome && this.boyActivity === "lying_bed"
+        ? 0.98
+        : this.insideHome && this.boyActivity === "sitting_sofa"
+          ? 1.12
+          : 1.44);
+    const lookZ =
+      this.boy.z +
+      (this.girl.z - this.boy.z) * pairBlend +
+      (this.insideHome && this.boyActivity === "lying_bed" ? 0.72 : 0);
 
-    const maxDist = 3.15 - 0.65 * Math.sin((this.coffee * Math.PI) / 3);
+    const maxDist =
+      (this.insideHome ? 2.72 : 3.15) -
+      0.65 * Math.sin((this.coffee * Math.PI) / 3);
     const horiz = Math.cos(this.camPitch) * maxDist;
     const height = Math.sin(this.camPitch) * maxDist + 0.48;
 
@@ -1302,15 +2019,16 @@ export class OnFootController {
       }
     }
 
-    const targetPos = new T.Vector3(
+    const targetPos = this.cameraTarget.set(
       lookX + dirX * safeT,
       Math.max(0.55, lookY + height * safeT),
       lookZ + dirZ * safeT,
     );
-    if (snap) camera.position.copy(targetPos);
+    if (this.room) targetPos.y = Math.min(2.9, targetPos.y);
+    if (snap || this.room) camera.position.copy(targetPos);
     else camera.position.lerp(targetPos, 1 - Math.exp(-dt * 12));
 
-    camera.fov += (55 - camera.fov) * Math.min(1, dt * 8);
+    camera.fov += ((this.room ? 71 : 55) - camera.fov) * Math.min(1, dt * 8);
     camera.updateProjectionMatrix();
     camera.lookAt(lookX, lookY - 0.14, lookZ);
   }

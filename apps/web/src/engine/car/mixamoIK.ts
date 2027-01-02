@@ -65,7 +65,10 @@ const _qRef = new T.Quaternion();
 const _qOrigA = new T.Quaternion();
 const _qOrigB = new T.Quaternion();
 
-function collectFingers(scene: T.Object3D, side: "Left" | "Right"): FingerBones {
+function collectFingers(
+  scene: T.Object3D,
+  side: "Left" | "Right",
+): FingerBones {
   const grab = (finger: string) => {
     const out: T.Object3D[] = [];
     for (const seg of ["1", "2", "3"]) {
@@ -81,6 +84,75 @@ function collectFingers(scene: T.Object3D, side: "Left" | "Right"): FingerBones 
     pinky: grab("Pinky"),
     thumb: grab("Thumb"),
   };
+}
+
+const basis = new WeakMap<T.Object3D, T.Quaternion>();
+const curls = new WeakMap<T.Object3D, T.Vector3>();
+const frame = new T.Matrix4(),
+  lateral = new T.Vector3(),
+  normal = new T.Vector3();
+function orientation(f: T.Vector3, up: T.Vector3, out: T.Quaternion) {
+  lateral.crossVectors(f, up).normalize();
+  normal.crossVectors(lateral, f).normalize();
+  return out.setFromRotationMatrix(frame.makeBasis(lateral, f, normal));
+}
+function calibrate(
+  scene: T.Object3D,
+  foot: T.Object3D | undefined,
+  toe: T.Object3D | undefined,
+  hand: T.Object3D | undefined,
+  f: FingerBones,
+  side: number,
+) {
+  const pos = (o: T.Object3D) => o.getWorldPosition(new T.Vector3());
+  const up = new T.Vector3(0, 1, 0).applyQuaternion(
+    scene.getWorldQuaternion(new T.Quaternion()),
+  );
+  function cache(b: T.Object3D, dir: T.Vector3, n: T.Vector3) {
+    const inv = b.getWorldQuaternion(new T.Quaternion()).invert();
+    basis.set(
+      b,
+      orientation(
+        dir.normalize().applyQuaternion(inv),
+        n.clone().applyQuaternion(inv),
+        new T.Quaternion(),
+      ).invert(),
+    );
+  }
+  if (foot && toe) cache(foot, pos(toe).sub(pos(foot)).projectOnPlane(up), up);
+  if (!hand || !f.index[0] || !f.middle[0] || !f.pinky[0]) return;
+  const forward = pos(f.middle[0]).sub(pos(hand)).normalize();
+  const palm = pos(f.pinky[0])
+    .sub(pos(f.index[0]))
+    .cross(forward)
+    .normalize()
+    .multiplyScalar(side);
+  cache(hand, forward, palm);
+  for (const chain of [f.index, f.middle, f.ring, f.pinky, f.thumb]) {
+    for (const joint of chain) {
+      const dir = joint.children.length
+        ? pos(joint.children[0]).sub(pos(joint))
+        : new T.Vector3(0, 1, 0).applyQuaternion(
+            joint.getWorldQuaternion(new T.Quaternion()),
+          );
+      const toward =
+        chain === f.thumb
+          ? pos(f.middle[0])
+              .sub(pos(joint))
+              .normalize()
+              .addScaledVector(palm, 0.65)
+          : palm;
+      curls.set(
+        joint,
+        dir
+          .cross(toward)
+          .normalize()
+          .applyQuaternion(
+            joint.getWorldQuaternion(new T.Quaternion()).invert(),
+          ),
+      );
+    }
+  }
 }
 
 export function collectMixamoBones(
@@ -169,6 +241,23 @@ export function collectMixamoBones(
       if (h > 0.04 && h < 0.2) bones.rawAnkleHeight = h;
     }
   }
+  scene.updateWorldMatrix(true, true);
+  calibrate(
+    scene,
+    bones.leftFoot,
+    bones.leftToe,
+    bones.leftHand,
+    leftFingers,
+    1,
+  );
+  calibrate(
+    scene,
+    bones.rightFoot,
+    bones.rightToe,
+    bones.rightHand,
+    rightFingers,
+    -1,
+  );
   return bones;
 }
 
@@ -197,6 +286,10 @@ export function rotateBoneInRef(
 
 // Analytical 2-bone IK solver with 0.985 max-reach soft clamp & pole-vector roll.
 // Uses pure 1-axis anatomical hinge on Mixamo elbows (local Z) and knees (local X).
+const reach = new WeakMap<
+  T.Object3D,
+  { reached: boolean; reachRatio: number }
+>();
 export function solveTwoBoneLimbIK(
   upper: T.Object3D | undefined,
   mid: T.Object3D | undefined,
@@ -224,6 +317,12 @@ export function solveTwoBoneLimbIK(
   const rawD = _toT.length();
   if (rawD < 1e-5) return;
 
+  let result = reach.get(end);
+  if (!result) {
+    result = { reached: false, reachRatio: 0 };
+    reach.set(end, result);
+  }
+  result.reachRatio = rawD / (l1 + l2);
   // Soft clamp at 0.985 * (l1 + l2) to prevent straight-limb popping / NaNs
   const d = clamp(rawD, Math.abs(l1 - l2) + 0.03, (l1 + l2) * 0.985);
   const cosMid = clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1);
@@ -279,108 +378,64 @@ export function solveTwoBoneLimbIK(
     mid.quaternion.slerpQuaternions(_qOrigB, mid.quaternion, blend);
   }
   upper.updateMatrixWorld(true);
+  result.reached =
+    _e.setFromMatrixPosition(end.matrixWorld).distanceToSquared(targetWorld) <
+    0.000025;
+  return result;
 }
 
-// Level foot/ankle so the boot sole sits parallel to a peg, floorboard, or road plane.
+// Desired world frame * inverse local rest frame preserves the anatomical
+// ankle-to-toe slope and the mirrored palm normals of the two hands.
+function align(b: T.Object3D | undefined, f: T.Vector3, n: T.Vector3) {
+  if (!b?.parent) return;
+  const inverse = basis.get(b);
+  if (
+    !inverse ||
+    f.lengthSq() < 1e-8 ||
+    _cross.crossVectors(f, n).lengthSq() < 1e-8
+  )
+    return;
+  orientation(_vD.copy(f).normalize(), n, _qWorld).multiply(inverse);
+  b.parent.getWorldQuaternion(_qParent);
+  b.quaternion.copy(_qParent.invert()).multiply(_qWorld).normalize();
+  b.updateMatrixWorld(true);
+}
 export function alignFootToSurface(
   foot: T.Object3D | undefined,
   toe: T.Object3D | undefined,
-  forwardWorld: T.Vector3,
-  upWorld: T.Vector3,
+  f: T.Vector3,
+  up: T.Vector3,
 ) {
-  if (!foot || !toe || !foot.parent) return;
-  foot.updateWorldMatrix(true, true);
-  _vA.setFromMatrixPosition(foot.matrixWorld);
-  _vB.setFromMatrixPosition(toe.matrixWorld);
-  _vC.subVectors(_vB, _vA);
-  if (_vC.lengthSq() < 1e-6) return;
-  _vC.normalize();
-
-  _vD.copy(forwardWorld).normalize();
-  _qDelta.setFromUnitVectors(_vC, _vD);
-  foot.parent.getWorldQuaternion(_qParent);
-  _qParentInv.copy(_qParent).invert();
-  foot.getWorldQuaternion(_qWorld);
-  _qWorld.premultiply(_qDelta);
-  foot.quaternion.copy(_qParentInv).multiply(_qWorld);
-  foot.updateMatrixWorld(true);
-
-  // Remove any sideways ankle roll by aligning Mixamo Foot local +Z (top of foot) with upWorld
-  foot.getWorldQuaternion(_qWorld);
-  _curPole.set(0, 0, 1).applyQuaternion(_qWorld);
-  _curPole.addScaledVector(_vD, -_curPole.dot(_vD));
-  _wantPole.copy(upWorld).addScaledVector(_vD, -upWorld.dot(_vD));
-  if (_curPole.lengthSq() > 1e-6 && _wantPole.lengthSq() > 1e-6) {
-    _curPole.normalize();
-    _wantPole.normalize();
-    const dot = clamp(_curPole.dot(_wantPole), -1, 1);
-    _cross.crossVectors(_curPole, _wantPole);
-    const roll = Math.atan2(_cross.dot(_vD), dot);
-    _qDelta.setFromAxisAngle(_vD, roll);
-    foot.getWorldQuaternion(_qWorld);
-    _qWorld.premultiply(_qDelta);
-    foot.quaternion.copy(_qParentInv).multiply(_qWorld);
-    foot.updateMatrixWorld(true);
-  }
+  if (toe) align(foot, f, up);
 }
-
-// Orient wrist/hand cleanly toward a desired knuckle forward vector & palm-down normal.
 export function alignWristToTarget(
   hand: T.Object3D | undefined,
-  fingerTipRef: T.Object3D | undefined,
-  forwardWorld: T.Vector3,
-  palmDownWorld: T.Vector3,
+  ref: T.Object3D | undefined,
+  f: T.Vector3,
+  palm: T.Vector3,
 ) {
-  if (!hand || !fingerTipRef || !hand.parent) return;
-  hand.updateWorldMatrix(true, true);
-  _vA.setFromMatrixPosition(hand.matrixWorld);
-  _vB.setFromMatrixPosition(fingerTipRef.matrixWorld);
-  _vC.subVectors(_vB, _vA);
-  if (_vC.lengthSq() < 1e-6) return;
-  _vC.normalize();
-
-  _vD.copy(forwardWorld).normalize();
-  _qDelta.setFromUnitVectors(_vC, _vD);
-  hand.parent.getWorldQuaternion(_qParent);
-  _qParentInv.copy(_qParent).invert();
-  hand.getWorldQuaternion(_qWorld);
-  _qWorld.premultiply(_qDelta);
-  hand.quaternion.copy(_qParentInv).multiply(_qWorld);
-  hand.updateMatrixWorld(true);
-
-  // Roll wrist so palm normal (Mixamo Hand local +Z) aligns with palmDownWorld
-  hand.getWorldQuaternion(_qWorld);
-  _curPole.set(0, 0, 1).applyQuaternion(_qWorld);
-  _curPole.addScaledVector(_vD, -_curPole.dot(_vD));
-  _wantPole.copy(palmDownWorld).addScaledVector(_vD, -palmDownWorld.dot(_vD));
-  if (_curPole.lengthSq() > 1e-6 && _wantPole.lengthSq() > 1e-6) {
-    _curPole.normalize();
-    _wantPole.normalize();
-    const dot = clamp(_curPole.dot(_wantPole), -1, 1);
-    _cross.crossVectors(_curPole, _wantPole);
-    const roll = Math.atan2(_cross.dot(_vD), dot);
-    _qDelta.setFromAxisAngle(_vD, roll);
-    hand.getWorldQuaternion(_qWorld);
-    _qWorld.premultiply(_qDelta);
-    hand.quaternion.copy(_qParentInv).multiply(_qWorld);
-    hand.updateMatrixWorld(true);
-  }
+  if (ref) align(hand, f, palm);
 }
+export const alignWristToGrip = alignWristToTarget;
 
+const fingerKeys = ["index", "middle", "ring", "pinky"] as const;
 const FINGER_CURLS: Record<
   FingerPreset,
-  { segs: readonly [number, number, number]; thumb: readonly [number, number, number] }
+  {
+    segs: readonly [number, number, number];
+    thumb: readonly [number, number, number];
+  }
 > = {
   grip_tight: {
-    segs: [1.12, 1.32, 0.96],
+    segs: [1.045, 1.305, 0.96],
     thumb: [0.42, 0.55, 0.45],
   },
   hold_soft: {
-    segs: [0.42, 0.52, 0.34],
+    segs: [0.49, 0.66, 0.42],
     thumb: [0.2, 0.25, 0.18],
   },
   relaxed: {
-    segs: [0.24, 0.32, 0.2],
+    segs: [0.314, 0.42, 0.28],
     thumb: [0.12, 0.16, 0.1],
   },
 };
@@ -392,9 +447,9 @@ export function applyFingerCurlPreset(
   restPose: Map<T.Object3D, T.Quaternion>,
 ) {
   const cfg = FINGER_CURLS[preset];
-  const groups = [fingers.index, fingers.middle, fingers.ring, fingers.pinky];
+  const groups = fingerKeys;
   for (let g = 0; g < groups.length; g++) {
-    const chain = groups[g];
+    const chain = fingers[groups[g]];
     // Slight natural cascade: pinky curls slightly deeper than index
     const cascade = 1 + g * 0.05;
     for (let i = 0; i < chain.length; i++) {
@@ -402,16 +457,16 @@ export function applyFingerCurlPreset(
       const base = restPose.get(b);
       if (base) b.quaternion.copy(base);
       const rad = (cfg.segs[i] ?? 0.3) * cascade;
-      _qDelta.setFromAxisAngle(_axisX, rad);
+      _qDelta.setFromAxisAngle(curls.get(b) ?? _axisX, rad);
       b.quaternion.multiply(_qDelta);
     }
   }
-  const thumbSign = side === "left" ? 1 : -1;
+
   for (let i = 0; i < fingers.thumb.length; i++) {
     const b = fingers.thumb[i];
     const base = restPose.get(b);
     if (base) b.quaternion.copy(base);
-    _qDelta.setFromAxisAngle(_axisZ, thumbSign * (cfg.thumb[i] ?? 0.2));
+    _qDelta.setFromAxisAngle(curls.get(b) ?? _axisZ, cfg.thumb[i] ?? 0.2);
     b.quaternion.multiply(_qDelta);
   }
 }

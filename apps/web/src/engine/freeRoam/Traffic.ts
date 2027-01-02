@@ -279,49 +279,12 @@ function applyTintedGlassWindow(
   mat.needsUpdate = true;
 }
 
-export async function createBorrowedVehicleMesh(
-  slot: TrafficGlbSlot,
+function buildBorrowedVehicleMeshFromAsset(
+  slot: Exclude<TrafficGlbSlot, "supercar">,
+  asset: LoadedTrafficAsset,
   paintIndex = 0,
   variantId?: string,
-): Promise<T.Group | null> {
-  if (slot === "supercar") {
-    const hex = "#" + trafficPaintTint("supercar", paintIndex).toString(16).padStart(6, "0");
-    const built = await parkedHeroModel(hex, false, true);
-    if (!built) return null;
-    const group = new T.Group();
-    group.name = "BorrowedVehicle-supercar";
-    group.add(built.group);
-    group.userData.releaseHero = built.release;
-    group.userData.wheels = built.wheels;
-    built.group.traverse((o) => {
-      if (!(o instanceof T.Mesh)) return;
-      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-        if (m instanceof T.MeshPhysicalMaterial && /Body_Color/i.test(m.name)) {
-          group.userData.bodyMat = m;
-        }
-      }
-    });
-    const headMat = new T.MeshBasicMaterial({ color: 0xfff5d6, toneMapped: false });
-    const brakeMat = new T.MeshBasicMaterial({ color: 0xff261b, toneMapped: false });
-    const headGroup = new T.Group();
-    const brakeGroup = new T.Group();
-    for (const s of [-1, 1]) {
-      const h = new T.Mesh(new T.BoxGeometry(0.26, 0.1, 0.05), headMat);
-      h.position.set(s * 0.65, 0.6, -2.06);
-      headGroup.add(h);
-      const b = new T.Mesh(new T.BoxGeometry(0.28, 0.12, 0.05), brakeMat);
-      b.position.set(s * 0.66, 0.78, 2.09);
-      brakeGroup.add(b);
-    }
-    headGroup.visible = false;
-    brakeGroup.visible = false;
-    group.add(headGroup, brakeGroup);
-    group.userData.headLights = headGroup;
-    group.userData.brakeLights = brakeGroup;
-    return group;
-  }
-  const asset = await loadTrafficAsset(slot);
-  if (!asset) return null;
+): T.Group {
   const group = new T.Group();
   group.name = "BorrowedVehicle-" + slot;
   const regType = slotToRegistryType(slot);
@@ -388,6 +351,25 @@ export async function createBorrowedVehicleMesh(
   group.userData.bodyMesh = chassisMesh;
   group.userData.wheels = wheels;
   group.userData.variantId = resolvedVariantId;
+  if(slot==="bike"||slot==="auto"){
+    // Small contact hardware absent from the baked street models.
+    const bar=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,10),new T.MeshStandardMaterial({color:0x24282d,metalness:.45,roughness:.56}),3);
+    const part=new T.Object3D();
+    function rail(i:number,y:number,z:number,width:number,r:number){
+      part.position.set(0,y,z);part.rotation.z=Math.PI/2;
+      part.scale.set(r,width,r);part.updateMatrix();bar.setMatrixAt(i,part.matrix);
+    }
+    if(slot==="bike"){
+      rail(0,.269,-.035,.56,.016);rail(1,.227,.455,.66,.016);
+      bar.count=2;
+    }else{
+      rail(0,.87,-.61,.54,.019);
+      part.rotation.z=0;part.position.set(0,.765,-.61);
+      part.scale.set(.026,.21,.026);part.updateMatrix();bar.setMatrixAt(1,part.matrix);
+      bar.count=2;
+    }
+    group.add(bar);
+  }
 
   // Working front LED headlights & rear brake lights on every player-driven borrowed vehicle
   const bus = slot === "bus";
@@ -414,7 +396,7 @@ export async function createBorrowedVehicleMesh(
         : 0.76;
   const brakeY = bus ? 1.08 : bike ? 0.76 : auto ? 0.62 : 0.78;
 
-  const headMat = new T.MeshBasicMaterial({
+  const headMat = auto || slot==='bike' ? null : new T.MeshBasicMaterial({
     color: 0xfff5d6,
     toneMapped: false,
   });
@@ -425,9 +407,9 @@ export async function createBorrowedVehicleMesh(
   const headGroup = new T.Group();
   const brakeGroup = new T.Group();
   if (bike) {
-    const h = new T.Mesh(new T.BoxGeometry(0.16, 0.14, 0.05), headMat);
+    if(headMat){const h = new T.Mesh(new T.BoxGeometry(0.16, 0.14, 0.05), headMat);
     h.position.set(0, headY, frontZ);
-    headGroup.add(h);
+    headGroup.add(h);}
     const b = new T.Mesh(new T.BoxGeometry(0.14, 0.11, 0.05), brakeMat);
     b.position.set(0, brakeY, backZ);
     brakeGroup.add(b);
@@ -435,12 +417,12 @@ export async function createBorrowedVehicleMesh(
     const hSide = bus ? 0.94 : auto ? 0.42 : 0.66;
     const bSide = bus ? 1.02 : auto ? 0.46 : 0.64;
     for (const s of [-1, 1]) {
-      const h = new T.Mesh(
+      if(headMat){const h = new T.Mesh(
         new T.BoxGeometry(bus ? 0.28 : auto ? 0.16 : 0.3, 0.12, 0.05),
         headMat,
       );
       h.position.set(s * hSide, headY, frontZ);
-      headGroup.add(h);
+      headGroup.add(h);}
       const b = new T.Mesh(
         new T.BoxGeometry(bus || auto ? 0.16 : 0.38, 0.13, 0.05),
         brakeMat,
@@ -493,6 +475,63 @@ export async function createBorrowedVehicleMesh(
     group.add(leftBar, rightBar);
   }
   return group;
+}
+
+export function createBorrowedVehicleMeshSync(
+  slot: TrafficGlbSlot,
+  paintIndex = 0,
+  variantId?: string,
+): T.Group | null {
+  if (slot === "supercar") return null;
+  const asset = getLoadedTrafficAsset(slot);
+  if (!asset) return null;
+  return buildBorrowedVehicleMeshFromAsset(slot, asset, paintIndex, variantId);
+}
+
+export async function createBorrowedVehicleMesh(
+  slot: TrafficGlbSlot,
+  paintIndex = 0,
+  variantId?: string,
+): Promise<T.Group | null> {
+  if (slot === "supercar") {
+    const hex = "#" + trafficPaintTint("supercar", paintIndex).toString(16).padStart(6, "0");
+    const built = await parkedHeroModel(hex, false, true);
+    if (!built) return null;
+    const group = new T.Group();
+    group.name = "BorrowedVehicle-supercar";
+    group.add(built.group);
+    group.userData.releaseHero = built.release;
+    group.userData.wheels = built.wheels;
+    built.group.traverse((o) => {
+      if (!(o instanceof T.Mesh)) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (m instanceof T.MeshPhysicalMaterial && /Body_Color/i.test(m.name)) {
+          group.userData.bodyMat = m;
+        }
+      }
+    });
+    const headMat = new T.MeshBasicMaterial({ color: 0xfff5d6, toneMapped: false });
+    const brakeMat = new T.MeshBasicMaterial({ color: 0xff261b, toneMapped: false });
+    const headGroup = new T.Group();
+    const brakeGroup = new T.Group();
+    for (const s of [-1, 1]) {
+      const h = new T.Mesh(new T.BoxGeometry(0.26, 0.1, 0.05), headMat);
+      h.position.set(s * 0.65, 0.6, -2.06);
+      headGroup.add(h);
+      const b = new T.Mesh(new T.BoxGeometry(0.28, 0.12, 0.05), brakeMat);
+      b.position.set(s * 0.66, 0.78, 2.09);
+      brakeGroup.add(b);
+    }
+    headGroup.visible = false;
+    brakeGroup.visible = false;
+    group.add(headGroup, brakeGroup);
+    group.userData.headLights = headGroup;
+    group.userData.brakeLights = brakeGroup;
+    return group;
+  }
+  const asset = getLoadedTrafficAsset(slot) ?? (await loadTrafficAsset(slot));
+  if (!asset) return null;
+  return buildBorrowedVehicleMeshFromAsset(slot, asset, paintIndex, variantId);
 }
 
 export function selectTrafficGlbSlot(v: Driver): TrafficGlbSlot {
@@ -1313,6 +1352,7 @@ export class Traffic {
         this.drawCar(v, lodRange > 0 && d < Math.max(lodRange, 130), d);
     }
     for (const v of this.flow.parked) {
+      if (v.stolen) continue;
       const d = dist(v, p);
       if (!v.detach && d < range) this.drawCar(v, d < lodRange, d);
     }

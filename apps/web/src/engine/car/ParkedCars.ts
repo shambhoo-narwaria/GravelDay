@@ -13,6 +13,12 @@ import {
   type LoadedTrafficAsset,
   type TrafficGlbSlot,
 } from "../freeRoam/Traffic";
+import {
+  VEHICLE_CONFIGS,
+  vehicleMaterialPool,
+  vehicleModelRegistry,
+  type AmbientVehicleTypeId,
+} from "../freeRoam/registry";
 
 export type ParkedKind = "auto" | "sedan" | "bike" | "bus";
 
@@ -27,8 +33,37 @@ type ParkedRow = {
 type BatchSpec = {
   slot: TrafficGlbSlot;
   emptyRide: boolean;
+  regType?: AmbientVehicleTypeId;
+  variantId?: string;
   rows: ParkedRow[];
 };
+
+function slotToAmbientType(slot: TrafficGlbSlot): AmbientVehicleTypeId | undefined {
+  if (slot === "suv") return "car";
+  if (slot === "bus" || slot === "auto" || slot === "bike" || slot === "scooter") {
+    return slot;
+  }
+  return undefined;
+}
+
+function pickDeterministicVariantId(
+  type: AmbientVehicleTypeId,
+  seed: number,
+): string {
+  const variants = VEHICLE_CONFIGS[type].variants;
+  const totalWeight = variants.reduce((sum, v) => sum + (v.spawnWeight ?? 0), 0);
+  const hash = (Math.imul((seed | 0) ^ 0x9e3779b9, 2654435761) >>> 0);
+  if (totalWeight <= 0) {
+    return variants[hash % variants.length].id;
+  }
+  let cursor = hash % totalWeight;
+  for (const variant of variants) {
+    const w = variant.spawnWeight ?? 0;
+    if (cursor < w) return variant.id;
+    cursor -= w;
+  }
+  return variants[0].id;
+}
 
 const HIDDEN_MATRIX = new T.Matrix4().makeScale(0, 0, 0);
 
@@ -61,7 +96,7 @@ export function createParkedDriver(
         : kind === "bus"
           ? "bus"
           : "car";
-  return {
+  const driver: Driver = {
     x,
     z,
     yaw: -yaw - Math.PI,
@@ -75,6 +110,12 @@ export function createParkedDriver(
     path: [],
     parked: true,
   };
+  const slot = selectTrafficGlbSlot(driver);
+  const regType = slotToAmbientType(slot);
+  if (regType) {
+    driver.variantId = pickDeterministicVariantId(regType, seed);
+  }
+  return driver;
 }
 
 export class ParkedCars {
@@ -93,10 +134,18 @@ export class ParkedCars {
     const vehicle = createParkedDriver(kind, x, z, yaw, seed);
     const slot = selectTrafficGlbSlot(vehicle);
     const emptyRide = slot === "bike" || slot === "scooter";
-    const key = emptyRide ? "empty-" + slot : slot;
+    const regType = slotToAmbientType(slot);
+    const baseKey = emptyRide ? "empty-" + slot : slot;
+    const key = vehicle.variantId ? `${baseKey}:${vehicle.variantId}` : baseKey;
     let batch = this.batches.get(key);
     if (!batch) {
-      batch = { slot, emptyRide, rows: [] };
+      batch = {
+        slot,
+        emptyRide,
+        regType,
+        variantId: vehicle.variantId,
+        rows: [],
+      };
       this.batches.set(key, batch);
     }
     this.vehicles.push(vehicle);
@@ -126,13 +175,31 @@ export class ParkedCars {
 
       const mount = (asset: LoadedTrafficAsset, isAsync: boolean) => {
         if (isAsync && !root.parent) return;
+        let mat: T.Material = asset.material;
+        let usesPoolMaterial = false;
+        if (batch.regType && batch.variantId) {
+          vehicleMaterialPool.buildAll(vehicleModelRegistry);
+          const cached = vehicleMaterialPool.get(batch.regType, batch.variantId);
+          if (cached?.primary) {
+            mat = cached.primary;
+            usesPoolMaterial = true;
+          }
+        }
         const mesh = new T.InstancedMesh(
           asset.geometry,
-          asset.material,
+          mat,
           batch.rows.length,
         );
-        mesh.name = "parked-" + (batch.emptyRide ? "empty-" : "") + batch.slot;
+        mesh.name =
+          "parked-" +
+          (batch.emptyRide ? "empty-" : "") +
+          batch.slot +
+          (batch.variantId ? "-" + batch.variantId : "");
         mesh.userData.parked = true;
+        if (usesPoolMaterial) mesh.userData.sharedPoolMaterial = true;
+        if (mat instanceof T.MeshPhysicalMaterial && mat.transparent) {
+          mesh.renderOrder = 2;
+        }
         mesh.matrixAutoUpdate = false;
         const color = new T.Color();
         batch.rows.forEach((row, i) => {
@@ -141,7 +208,9 @@ export class ParkedCars {
             mesh.instanceMatrix.needsUpdate = true;
           };
           mesh.setMatrixAt(i, row.detached ? HIDDEN_MATRIX : row.matrix);
-          mesh.setColorAt(i, color.setHex(row.tint));
+          if (!usesPoolMaterial) {
+            mesh.setColorAt(i, color.setHex(row.tint));
+          }
         });
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
